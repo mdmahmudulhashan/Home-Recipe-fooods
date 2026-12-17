@@ -226,7 +226,7 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'ইউজার পারমিশন ও পাসওয়ার্ড রিসেট' : 'নতুন ইউজার তৈরি করুন'}
@@ -426,9 +426,6 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
           <h2 className="text-lg font-bold text-[#1C1917]">
             সিস্টেম অ্যাক্টিভিটি ও অডিট লগ (Activity Log)
           </h2>
-          <p className="text-xs text-[#57534E] mt-0.5">
-            সিস্টেমের সকল গুরুত্বপূর্ণ পরিবর্তন স্বয়ংক্রিয়ভাবে এখানে লিপিবদ্ধ হয়। অডিট লগ কেউ মুছে ফেলতে বা পরিবর্তন করতে পারে না।
-          </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
@@ -486,7 +483,9 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
                 {filteredLogs.map((l) => (
                   <tr key={l.id} className="hover:bg-[#FAF9F6] transition-colors">
                     <td className="py-3 px-4 font-mono-num text-[#57534E] whitespace-nowrap">
-                      {new Date(l.createdAt).toLocaleString('bn-BD')}
+                      {l.createdAt && !Number.isNaN(new Date(l.createdAt).getTime())
+                        ? new Date(l.createdAt).toLocaleString('bn-BD')
+                        : '-'}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-[#1C1917]">{l.userName}</div>

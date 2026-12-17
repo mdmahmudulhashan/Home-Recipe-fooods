@@ -116,9 +116,6 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
       <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-[#1C1917]">বিভাগ ব্যবস্থাপনা (Departments)</h2>
-          <p className="text-xs text-[#57534E] mt-0.5">
-            হোম রেসিপি ফুডস্-এর সকল বিভাগ এবং নিযুক্ত ম্যানেজারদের তালিকা
-          </p>
         </div>
         {!isManager && (
           <button
@@ -201,7 +198,7 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
             <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'বিভাগ সম্পাদনা করুন' : 'নতুন বিভাগ যোগ করুন'}
@@ -384,7 +381,6 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
       <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-[#1C1917]">পদবি ব্যবস্থাপনা (Designations)</h2>
-          <p className="text-xs text-[#57534E] mt-0.5">প্রতিষ্ঠানের সকল পদবির তালিকা ও কর্মচারী সংখ্যা</p>
         </div>
         {!isManager && (
           <button
@@ -471,7 +467,7 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'পদবি সম্পাদনা করুন' : 'নতুন পদবি যোগ করুন'}

@@ -331,6 +331,19 @@ export const employeeService = {
     });
   },
 
+  async bulkUpdateFridayPolicy(
+    apiFetch: ApiFetcher,
+    payload: {
+      departmentPolicies: Record<string, boolean>;
+      onlyDocIds?: string[];
+    }
+  ) {
+    return await apiFetch<any>('/api/employees/bulk-friday-policy', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async settleFinalSalary(apiFetch: ApiFetcher, id: number) {
     return await apiFetch<any>(`/api/employees/${id}/settle-final-salary`, {
       method: 'POST',

@@ -75,9 +75,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <h2 className="text-lg font-bold text-[#1C1917]">
               আর্থিক ও উপস্থিতি রিপোর্ট (HR & Financial Reports)
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              বিভাগভিত্তিক, মাসিক এবং কর্মচারীভিত্তিক পূর্ণাঙ্গ বেতন, মাসিক বোনাস ও কর্তন বিবরণী
-            </p>
           </div>
           <button
             onClick={() => window.print()}
@@ -289,7 +286,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <tr>
                   <th className="py-3 px-3">কর্মচারী</th>
                   <th className="py-3 px-3">বিভাগ</th>
-                  <th className="py-3 px-3 text-right">মোট দিন</th>
+                  <th className="py-3 px-3 text-right">কার্যদিবস (মোট দিন)</th>
                   <th className="py-3 px-3 text-right">উপস্থিত দিন</th>
                   <th className="py-3 px-3 text-right">অনুপস্থিত</th>
                   <th className="py-3 px-3 text-right">ছুটি</th>

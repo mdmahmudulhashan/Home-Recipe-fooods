@@ -69,7 +69,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
 
   const filteredSnacks = useMemo(() => {
     return snacksList.filter((s) => {
-      if (!s.date.startsWith(ymPrefix)) return false;
+      if (!String(s.date || '').startsWith(ymPrefix)) return false;
       if (deptFilter !== 'ALL' && String(s.departmentId) !== deptFilter) return false;
       if (empFilter !== 'ALL' && String(s.employeeId) !== empFilter) return false;
       return true;
@@ -129,9 +129,6 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
             <h2 className="text-lg font-bold text-[#1C1917]">
               নাস্তা ক্রয় ব্যবস্থাপনা (Snack Purchase)
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              কর্মচারীদের মাসিক নাস্তা ক্রয়ের মোট টাকা স্বয়ংক্রিয়ভাবে পাওনা বেতন থেকে কর্তন করা হয়।
-            </p>
           </div>
           <div className="flex items-center gap-3">
             <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-3.5 py-1.5 text-right">
@@ -142,8 +139,10 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
             </div>
             <button
               onClick={() => {
+                const firstActive =
+                  employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
                 setEditingId(null);
-                setEmployeeId(employeesList[0]?.id ? String(employeesList[0].id) : '');
+                setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
                 setDate(getDhakaTodayYMD());
                 setItemDescription('নাস্তা ক্রয়');
                 setQuantity('1');
@@ -297,7 +296,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'নাস্তা ক্রয় সম্পাদনা করুন' : 'নতুন নাস্তা ক্রয় যুক্ত করুন'}
@@ -463,7 +462,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
 
   const filteredAdvances = useMemo(() => {
     return advancesList.filter((a) => {
-      if (!a.date.startsWith(ymPrefix)) return false;
+      if (!String(a.date || '').startsWith(ymPrefix)) return false;
       if (deptFilter !== 'ALL' && String(a.departmentId) !== deptFilter) return false;
       if (empFilter !== 'ALL' && String(a.employeeId) !== empFilter) return false;
       return true;
@@ -524,9 +523,6 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
             <h2 className="text-lg font-bold text-[#1C1917]">
               অগ্রিম টাকা ব্যবস্থাপনা (Advance Money)
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              একজন কর্মচারী মাসে একাধিকবার অগ্রিম নিতে পারেন। মাসের মোট অগ্রিম টাকা স্বয়ংক্রিয়ভাবে বেতন থেকে কর্তন হবে।
-            </p>
           </div>
           <div className="flex items-center gap-3">
             <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-3.5 py-1.5 text-right">
@@ -537,8 +533,10 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
             </div>
             <button
               onClick={() => {
+                const firstActive =
+                  employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
                 setEditingId(null);
-                setEmployeeId(employeesList[0]?.id ? String(employeesList[0].id) : '');
+                setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
                 setDate(getDhakaTodayYMD());
                 setAmount('1000');
                 setReason('জরুরি প্রয়োজন');
@@ -684,7 +682,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'অগ্রিম টাকা সম্পাদনা করুন' : 'অগ্রিম টাকা প্রদান রেকর্ড করুন'}

@@ -83,7 +83,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const isManager = user?.role === 'MANAGER';
 
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'all' | 'settings'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'all' | 'settings'>(
+    isManager && initialTab === 'settings' ? 'dashboard' : initialTab
+  );
 
   // Data States
   const [employeesList, setEmployeesList] = useState<IdCardEmployeeData[]>([]);
@@ -192,16 +194,21 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     loadData();
   }, []);
 
+  useEffect(() => {
+    setPage(1);
+    setSelectedIds([]);
+  }, [search, deptFilter, desigFilter, statusFilter]);
+
   // Filtered Employees
   const filteredEmployees = useMemo(() => {
     return employeesList.filter((emp) => {
       const q = search.trim().toLowerCase();
       if (q) {
         const match =
-          emp.fullName.toLowerCase().includes(q) ||
-          emp.employeeCode.toLowerCase().includes(q) ||
-          emp.mobile.toLowerCase().includes(q) ||
-          (emp.bloodGroup && emp.bloodGroup.toLowerCase().includes(q));
+          String(emp.fullName || '').toLowerCase().includes(q) ||
+          String(emp.employeeCode || '').toLowerCase().includes(q) ||
+          String(emp.mobile || '').toLowerCase().includes(q) ||
+          (emp.bloodGroup && String(emp.bloodGroup).toLowerCase().includes(q));
         if (!match) return false;
       }
 
@@ -367,12 +374,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     }
   };
 
-  // Toggle Bulk Selection
+  // Toggle Bulk Selection (page-scoped without dropping selections on other pages)
   const toggleSelectAll = () => {
-    if (selectedIds.length === paginatedEmployees.length) {
-      setSelectedIds([]);
+    const pageIds = paginatedEmployees.map((e) => e.id);
+    const allPageSelected =
+      pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+    if (allPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
     } else {
-      setSelectedIds(paginatedEmployees.map((e) => e.id));
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
     }
   };
 
@@ -391,11 +401,8 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             <div className="p-2 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D]">
               <IdCard className="w-5 h-5" />
             </div>
-            <h1>এমপ্লয়ি আইডি কার্ড ম্যানেজমেন্ট সিস্টেম</h1>
+            <h1>এমপ্লয়ি আইডি কার্ড</h1>
           </div>
-          <p className="text-xs text-[#57534E] mt-1">
-            হোম রেসিপি ফুডস্ এর অফিসিয়াল স্ট্যান্ডার্ড CR80 ফরম্যাট (54mm × 85.6mm) স্বয়ংক্রিয় কার্ড জেনারেটর
-          </p>
         </div>
 
         {/* Navigation Actions */}
@@ -822,7 +829,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         type="checkbox"
                         checked={
                           paginatedEmployees.length > 0 &&
-                          selectedIds.length === paginatedEmployees.length
+                          paginatedEmployees.every((e) => selectedIds.includes(e.id))
                         }
                         onChange={toggleSelectAll}
                         className="rounded border-[#D6D3D1] text-[#14532D] focus:ring-[#14532D]"

@@ -21,7 +21,7 @@ export interface MonthCalendarSummary {
   dates: string[]; // all YYYY-MM-DD dates in month
   fridays: string[]; // all Friday YYYY-MM-DD dates in month
   totalFridays: number; // 4 or 5
-  totalWorkingDays: number; // totalCalendarDays - totalFridays
+  totalWorkingDays: number; // Equal to totalCalendarDays — Friday is a normal working day
 }
 
 export interface DhakaDateParts {
@@ -145,7 +145,7 @@ export function getMonthCalendarSummary(
   const dates = getMonthDatesYMD(safeYear, safeMonth);
   const fridays = dates.filter((d) => isFridayYMD(d));
   const totalFridays = fridays.length;
-  const totalWorkingDays = Math.max(0, totalCalendarDays - totalFridays);
+  const totalWorkingDays = totalCalendarDays;
 
   return {
     year: safeYear,

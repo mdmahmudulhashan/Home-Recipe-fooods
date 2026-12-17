@@ -90,6 +90,14 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingId && !employeeId) {
+      showToast('অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।', 'error');
+      return;
+    }
+    if (startDate && endDate && endDate < startDate) {
+      showToast('শেষ তারিখ শুরুর তারিখের পূর্বে হতে পারবে না।', 'error');
+      return;
+    }
     try {
       if (editingId) {
         await leaveService.update(apiFetch, editingId, {
@@ -139,14 +147,13 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">ছুটি ব্যবস্থাপনা (Leave Management)</h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              অনুমোদিত ছুটি কখনোই অনুপস্থিতি হিসেবে গণ্য হবে না। তবে শুক্রবারে ছুটি থাকলে সেদিনের ওভারটাইম যুক্ত হবে না।
-            </p>
           </div>
           <button
             onClick={() => {
+              const firstActive =
+                employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
               setEditingId(null);
-              setEmployeeId(employeesList[0]?.id ? String(employeesList[0].id) : '');
+              setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
               setLeaveType('Casual');
               setIsPaid(true);
               setStartDate(todayStr);
@@ -321,7 +328,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'ছুটির রেকর্ড সম্পাদনা করুন' : 'নতুন ছুটি যোগ করুন'}
@@ -558,6 +565,14 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingId && !employeeId) {
+      showToast('অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।', 'error');
+      return;
+    }
+    if (!editingId && date && endDate && endDate < date) {
+      showToast('শেষ তারিখ শুরুর তারিখের পূর্বে হতে পারবে না।', 'error');
+      return;
+    }
     try {
       if (editingId) {
         await absenceService.update(apiFetch, editingId, { date, reason });
@@ -604,15 +619,14 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
             <h2 className="text-lg font-bold text-[#1C1917]">
               উপস্থিতি ও অনুপস্থিতি ব্যবস্থাপনা (Attendance & Absence)
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              সক্রিয় কর্মচারীগণ ডিফল্টভাবে উপস্থিত থাকেন। মাসিক ক্যালেন্ডার অনুযায়ী প্রকৃত শুক্রবার (৪ বা ৫ দিন) ও কার্যদিবস হিসাব হয়।
-            </p>
           </div>
           <button
             onClick={() => {
               const today = getDhakaTodayYMD();
+              const firstActive =
+                employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
               setEditingId(null);
-              setEmployeeId(employeesList[0]?.id ? String(employeesList[0].id) : '');
+              setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
               setDate(today);
               setEndDate(today);
               setReason('ব্যক্তিগত কারণে অনুপস্থিত');
@@ -888,7 +902,9 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                       <td className="py-3 px-4 text-xs text-[#1C1917]">{ab.reason}</td>
                       <td className="py-3 px-4 text-xs text-[#57534E]">{ab.addedByName}</td>
                       <td className="py-3 px-4 text-xs font-mono-num text-[#78716C]">
-                        {new Date(ab.createdAt).toLocaleString('bn-BD')}
+                        {ab.createdAt && !Number.isNaN(new Date(ab.createdAt).getTime())
+                          ? new Date(ab.createdAt).toLocaleString('bn-BD')
+                          : '-'}
                       </td>
                       {!isManager && (
                         <td className="py-3 px-4 text-right">
@@ -927,7 +943,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'অনুপস্থিতি সম্পাদনা করুন' : 'অনুপস্থিতি রেকর্ড যুক্ত করুন'}

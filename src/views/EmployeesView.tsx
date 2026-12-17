@@ -21,6 +21,7 @@ import { FinalSettlementSlipModal } from '../components/FinalSettlementSlipModal
 import { RehireModal } from '../components/RehireModal.tsx';
 import { OptimizedImageUploader } from '../components/OptimizedImageUploader.tsx';
 import { BulkEmployeeImportModal } from '../components/BulkEmployeeImportModal.tsx';
+import { BulkFridayPolicyModal } from '../components/BulkFridayPolicyModal.tsx';
 import { formatEmployeeNumberDisplay } from '../shared/profileCompleteness.ts';
 import { getDhakaTodayYMD } from '../shared/dhakaCalendar.ts';
 import {
@@ -95,8 +96,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
-  // Bulk Import Modal (Super Admin Only)
+  // Bulk Import & Bulk Friday Policy Modals
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkPolicyOpen, setBulkPolicyOpen] = useState(false);
 
   // Add/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -160,16 +162,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         const q = search.trim().toLowerCase();
         if (q) {
           const match =
-            emp.fullName.toLowerCase().includes(q) ||
-            emp.employeeCode.toLowerCase().includes(q) ||
+            String(emp.fullName || '').toLowerCase().includes(q) ||
+            String(emp.employeeCode || '').toLowerCase().includes(q) ||
             (emp.officialEmployeeNumber &&
               String(emp.officialEmployeeNumber).toLowerCase().includes(q)) ||
-            (emp.branchName && emp.branchName.toLowerCase().includes(q)) ||
+            (emp.branchName && String(emp.branchName).toLowerCase().includes(q)) ||
             (emp.systemEmployeeId &&
               String(emp.systemEmployeeId).toLowerCase().includes(q)) ||
-            emp.mobile.toLowerCase().includes(q) ||
-            (emp.emergencyContact && emp.emergencyContact.toLowerCase().includes(q)) ||
-            (emp.nid && emp.nid.toLowerCase().includes(q));
+            String(emp.mobile || '').toLowerCase().includes(q) ||
+            (emp.emergencyContact && String(emp.emergencyContact).toLowerCase().includes(q)) ||
+            (emp.nid && String(emp.nid).toLowerCase().includes(q));
           if (!match) return false;
         }
         if (deptFilter !== 'ALL' && String(emp.departmentId) !== deptFilter) return false;
@@ -337,20 +339,26 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">কর্মচারী ব্যবস্থাপনা</h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              সক্রিয় ও অব্যাহতিপ্রাপ্ত কর্মচারীদের তথ্য, মাসিক বোনাস, সার্ভিস রেকর্ড এবং চূড়ান্ত নিষ্পত্তি
-            </p>
           </div>
           {!isManager && (
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
               {isSuperAdmin && (
-                <button
-                  onClick={() => setBulkImportOpen(true)}
-                  className="px-4 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <FileSpreadsheet className="w-4 h-4 text-[#14532D]" />
-                  <span>একসঙ্গে কর্মচারী যোগ করুন (Bulk Import)</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => setBulkPolicyOpen(true)}
+                    className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <FileText className="w-4 h-4 text-[#14532D]" />
+                    <span>শুক্রবার নীতি (বাল্ক)</span>
+                  </button>
+                  <button
+                    onClick={() => setBulkImportOpen(true)}
+                    className="px-4 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-[#14532D]" />
+                    <span>একসঙ্গে কর্মচারী যোগ করুন (Bulk Import)</span>
+                  </button>
+                </>
               )}
               <button
                 onClick={handleOpenAdd}
@@ -579,7 +587,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-lg bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-center text-xs font-bold text-[#B91C1C] shrink-0">
-                            {emp.fullName.charAt(0)}
+                            {emp.fullName?.charAt(0) || 'ক'}
                           </div>
                         )}
                         <button
@@ -741,7 +749,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                             />
                           ) : (
                             <div className="w-8 h-8 rounded-lg bg-[#FAF9F6] border border-[#E5E7EB] flex items-center justify-center text-xs font-bold text-[#14532D] shrink-0">
-                              {emp.fullName.charAt(0)}
+                              {emp.fullName?.charAt(0) || 'ক'}
                             </div>
                           )}
                           <div>
@@ -1273,9 +1281,6 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     <div className="font-semibold text-[#1C1917]">
                       শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য *
                     </div>
-                    <p className="text-[10px] text-[#57534E] mt-0.5">
-                      হ্যাঁ হলে শুক্রবারে দায়িত্ব পালনের জন্য অতিরিক্ত বেতন যুক্ত হবে; না হলে শুক্রবারে কাজ করলেও অতিরিক্ত দিন যুক্ত হবে না।
-                    </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
@@ -1360,11 +1365,8 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 <div className="sm:col-span-3 border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
                   <div>
                     <div className="font-bold text-slate-800">
-                      ভবিষ্যৎ বায়োমেট্রিক হাজিরা প্রস্তুতি (Biometric Readiness — ঐচ্ছিক)
+                      বায়োমেট্রিক হাজিরা প্রস্তুতি (ঐচ্ছিক)
                     </div>
-                    <p className="text-[11px] text-slate-500">
-                      ভবিষ্যতে Face Recognition ও Fingerprint মেশিন যুক্ত করলে এখান থেকে আইডি ও লোকেশন সংযুক্ত করা যাবে। এটি Employee Number-এর সাথে অভিন্ন নয়।
-                    </p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
@@ -1483,16 +1485,27 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         onConfirm={handleDelete}
       />
 
-      {/* Bulk Employee Import Modal (Super Admin Only) */}
+      {/* Bulk Employee Import & Bulk Friday Policy Modals (Super Admin Only) */}
       {isSuperAdmin && (
-        <BulkEmployeeImportModal
-          open={bulkImportOpen}
-          onClose={() => setBulkImportOpen(false)}
-          existingEmployees={employeesList}
-          apiFetch={apiFetch}
-          onImportComplete={() => loadData()}
-          showToast={showToast}
-        />
+        <>
+          <BulkEmployeeImportModal
+            open={bulkImportOpen}
+            onClose={() => setBulkImportOpen(false)}
+            existingEmployees={employeesList}
+            apiFetch={apiFetch}
+            onImportComplete={() => loadData()}
+            showToast={showToast}
+          />
+          <BulkFridayPolicyModal
+            open={bulkPolicyOpen}
+            onClose={() => setBulkPolicyOpen(false)}
+            employeesList={employeesList}
+            departmentsList={departmentsList}
+            apiFetch={apiFetch}
+            onComplete={() => loadData()}
+            showToast={showToast}
+          />
+        </>
       )}
 
       {/* Employee Termination Modal */}

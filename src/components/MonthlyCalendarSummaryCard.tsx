@@ -75,8 +75,8 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-[#57534E]">
-              গ্রেগরিয়ান ক্যালেন্ডার অনুযায়ী হিসাব ({calendar.firstDate} হতে {calendar.lastDate})
+            <p className="text-[11px] text-[#57534E] font-mono-num">
+              {calendar.firstDate} — {calendar.lastDate}
             </p>
           </div>
         </div>
@@ -118,7 +118,7 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
           <div className="text-lg font-bold font-mono-num text-[#1C1917] mt-0.5">
             {calendar.totalWorkingDays} দিন
           </div>
-          <div className="text-[11px] text-[#57534E] mt-0.5">শনি–বৃহস্পতিবার</div>
+          <div className="text-[11px] text-[#57534E] mt-0.5">সপ্তাহের ৭ দিন (শুক্রবারসহ)</div>
         </div>
 
         <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">

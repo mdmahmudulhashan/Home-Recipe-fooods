@@ -119,9 +119,11 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   const [selectedCalcYear, setSelectedCalcYear] = useState<number>(dhakaNow.year);
   const [selectedCalcMonth, setSelectedCalcMonth] = useState<number>(dhakaNow.month);
 
-  const loadProfileData = (yr?: number, mo?: number) => {
+  const loadProfileData = (yr?: number, mo?: number, silent = false) => {
     if (!employeeId) return;
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     setError('');
     employeeService
       .getProfile(apiFetch, employeeId, yr, mo)
@@ -145,10 +147,16 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
         }
       })
       .catch((err) => {
-        setError(err.message || 'প্রোফাইল লোড করতে সমস্যা হয়েছে।');
+        if (!silent) {
+          setError(err.message || 'প্রোফাইল লোড করতে সমস্যা হয়েছে।');
+        } else {
+          showToast(err.message || 'প্রোফাইল রিফ্রেশ করতে সমস্যা হয়েছে।', 'error');
+        }
       })
       .finally(() => {
-        setLoading(false);
+        if (!silent) {
+          setLoading(false);
+        }
       });
   };
 
@@ -263,7 +271,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
       });
       setIsQuickEditing(false);
       showToast('কর্মচারীর তথ্য সফলভাবে আপডেট করা হয়েছে।', 'success');
-      loadProfileData(selectedCalcYear, selectedCalcMonth);
+      loadProfileData(selectedCalcYear, selectedCalcMonth, true);
       onUpdated?.();
     } catch (err: any) {
       showToast(err.message || 'তথ্য আপডেট করতে সমস্যা হয়েছে।', 'error');
@@ -287,11 +295,23 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
         employeeCode: e.employeeCode,
         monthlyBonus: cleanBonus,
       });
+      setData((prev: any) =>
+        prev?.employee
+          ? {
+              ...prev,
+              employee: {
+                ...prev.employee,
+                monthlyBonus: cleanBonus,
+              },
+            }
+          : prev
+      );
+      setEditForm((prev) => (prev ? { ...prev, monthlyBonus: cleanBonus } : prev));
       showToast(
         `মাসিক বোনাস ${formatTaka(cleanBonus)} হিসেবে সফলভাবে সংরক্ষণ করা হয়েছে।`,
         'success'
       );
-      loadProfileData(selectedCalcYear, selectedCalcMonth);
+      loadProfileData(selectedCalcYear, selectedCalcMonth, true);
       onUpdated?.();
     } catch (err: any) {
       showToast(err.message || 'মাসিক বোনাস আপডেট করতে সমস্যা হয়েছে।', 'error');
@@ -307,13 +327,30 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
       showToast('অনুগ্রহ করে হ্যাঁ অথবা না নির্বাচন করুন।', 'error');
       return;
     }
+    const prevChoice = fridayPolicyDraft;
+    const prevEmployee = data.employee;
+    const eligible = nextChoice === 'YES';
+
     setFridayPolicyDraft(nextChoice);
+    setData((prev: any) =>
+      prev?.employee
+        ? {
+            ...prev,
+            employee: {
+              ...prev.employee,
+              fridayBonusEligible: eligible,
+              fridayBonusPolicyVerified: true,
+            },
+          }
+        : prev
+    );
+    setEditForm((prev) =>
+      prev ? { ...prev, fridayBonusEligible: nextChoice } : prev
+    );
     setSavingFridayPolicy(true);
     try {
-      const e = data.employee;
-      const eligible = nextChoice === 'YES';
-      await employeeService.update(apiFetch, e.id, {
-        employeeCode: e.employeeCode,
+      await employeeService.update(apiFetch, prevEmployee.id, {
+        employeeCode: prevEmployee.employeeCode,
         fridayBonusEligible: eligible,
         fridayBonusPolicyVerified: true,
       });
@@ -323,9 +360,14 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
           : 'শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য নয় (না) হিসেবে সংরক্ষিত হয়েছে।',
         'success'
       );
-      loadProfileData(selectedCalcYear, selectedCalcMonth);
+      loadProfileData(selectedCalcYear, selectedCalcMonth, true);
       onUpdated?.();
     } catch (err: any) {
+      setFridayPolicyDraft(prevChoice);
+      setData((prev: any) => (prev ? { ...prev, employee: prevEmployee } : prev));
+      setEditForm((prev) =>
+        prev ? { ...prev, fridayBonusEligible: prevChoice } : prev
+      );
       showToast(err.message || 'শুক্রবার নীতি আপডেট করতে সমস্যা হয়েছে।', 'error');
     } finally {
       setSavingFridayPolicy(false);
@@ -1137,15 +1179,16 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                               )}
                             </div>
                             <p className="text-[11px] text-[#57534E]">
-                              &lsquo;হ্যাঁ&rsquo; নির্ধারিত থাকলে শুক্রবারে দায়িত্ব পালন করলে অতিরিক্ত ১ দিনের বেতন যুক্ত হবে। &lsquo;না&rsquo; হলে শুক্রবারে কাজ করলেও অতিরিক্ত দিন বা বেতন যোগ হবে না।
+                              শুক্রবারে উপস্থিত থাকলে অতিরিক্ত ১ দিনের বেতন যুক্ত হবে।
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
                             <button
                               type="button"
+                              aria-pressed={fridayPolicyDraft === 'YES'}
                               onClick={() => handleSaveFridayPolicy('YES')}
                               disabled={savingFridayPolicy}
-                              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+                              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer disabled:opacity-60 ${
                                 fridayPolicyDraft === 'YES'
                                   ? 'bg-[#14532D] border-[#14532D] text-white'
                                   : 'bg-white border-[#D6D3D1] text-[#1C1917] hover:bg-[#F0FDF4]'
@@ -1155,9 +1198,10 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             </button>
                             <button
                               type="button"
+                              aria-pressed={fridayPolicyDraft === 'NO'}
                               onClick={() => handleSaveFridayPolicy('NO')}
                               disabled={savingFridayPolicy}
-                              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+                              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer disabled:opacity-60 ${
                                 fridayPolicyDraft === 'NO'
                                   ? 'bg-[#1C1917] border-[#1C1917] text-white'
                                   : 'bg-white border-[#D6D3D1] text-[#1C1917] hover:bg-[#F5F4EF]'
@@ -1174,7 +1218,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                               মাসিক বোনাস সেটিং (চুল কাটার বোনাস)
                             </h4>
                             <p className="text-[11px] text-[#57534E]">
-                              প্রতি মাসে একবার মূল বেতন ও শুক্রবার ওভারটাইমের সাথে যুক্ত হয় (ডিফল্ট ১৫০ টাকা; প্রয়োজনে ০ বা কাস্টম পরিমাণ দিন)। ব্যক্তিগত তথ্য বা পূর্বের চূড়ান্তকৃত মাসের হিসাবে প্রভাব পড়বে না।
+                              ডিফল্ট ১৫০ ৳; প্রয়োজনে ০ বা কাস্টম পরিমাণ নির্ধারণ করুন।
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1417,7 +1461,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <span className="font-mono-num text-emerald-700 font-semibold">
-                                      {h.rehiredAt?.split('T')[0] || '-'}
+                                      {h.rehireDate || h.rehiredAt?.split('T')[0] || '-'}
                                     </span>
                                     {h.rehireNotes && (
                                       <div className="text-[11px] text-slate-500 mt-0.5">
@@ -1608,7 +1652,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] text-[#57534E] mt-0.5">
-                          ক্যালেন্ডার দিন: {calc.totalCalendarDays} দিন · শুক্রবার: {calc.totalFridaysInMonth} টি · কার্যদিবস: {calc.totalWorkingDaysInMonth} দিন
+                          ক্যালেন্ডার দিন: {calc.totalCalendarDays} দিন · কার্যদিবস: {calc.totalWorkingDaysInMonth} দিন · শুক্রবার: {calc.totalFridaysInMonth} টি
                           {calc.isLeapYearMonth ? ' · লিপ ইয়ার (২৯ দিন)' : ''}
                         </p>
                       </div>
@@ -1618,7 +1662,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           onChange={(e) => {
                             const nextMonth = Number(e.target.value);
                             setSelectedCalcMonth(nextMonth);
-                            loadProfileData(selectedCalcYear, nextMonth);
+                            loadProfileData(selectedCalcYear, nextMonth, true);
                           }}
                           className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
                         >
@@ -1633,7 +1677,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           onChange={(e) => {
                             const nextYear = Number(e.target.value);
                             setSelectedCalcYear(nextYear);
-                            loadProfileData(nextYear, selectedCalcMonth);
+                            loadProfileData(nextYear, selectedCalcMonth, true);
                           }}
                           className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono-num"
                         >
@@ -1768,7 +1812,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-[#57534E]">অন্যান্য প্রযোজ্য বেতন ও কর্তন</div>
+                        <div className="text-xs text-[#57534E]">মূল ক্যালেন্ডার দিনের বেতন</div>
                         <div className="font-mono-num font-semibold text-[#1C1917]">
                           {formatTaka(
                             calc.regularSalary ??
@@ -1832,8 +1876,8 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                       </div>
                       <div className="text-[11px] text-[#57534E]">
                         {calc.isFinalizedSnapshot
-                          ? 'এই মাসের সংরক্ষিত স্ন্যাপশট অপরিবর্তিত থাকবে; পরিবর্তন করলে পরবর্তী অসংরক্ষিত মাসগুলোতে প্রযোজ্য হবে।'
-                          : 'বোনাস পরিবর্তন করলে এই মাসের লাইভ হিসাবে তাৎক্ষণিকভাবে সমন্বয় হবে।'}
+                          ? 'সংরক্ষিত স্ন্যাপশট অপরিবর্তিত থাকবে।'
+                          : 'বোনাস পরিবর্তন করলে এই মাসের হিসাবে তাৎক্ষণিকভাবে সমন্বয় হবে।'}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">

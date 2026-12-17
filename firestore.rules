@@ -23,21 +23,21 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function hasValidSession() {
-      return request.auth != null || true;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && (
-        request.auth.token.firebase.sign_in_provider != 'google.com' ||
-        request.auth.token.email_verified == true
-      );
-    }
-
     function isBootstrappedSuperAdmin() {
       return isSignedIn() &&
         'email' in request.auth.token &&
         request.auth.token.email == 'mdmahmudulhashan0@gmail.com';
+    }
+
+    function isBootstrappedSeedAccount() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email in [
+          'superadmin@homerecipe.com',
+          'admin@homerecipe.com',
+          'manager@homerecipe.com',
+          'mdmahmudulhashan0@gmail.com'
+        ];
     }
 
     function userDocPath() {
@@ -50,30 +50,32 @@ service cloud.firestore {
         get(userDocPath()).data.status in ['ACTIVE', 'active'];
     }
 
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() ||
+        (hasActiveUserDoc() &&
+          get(userDocPath()).data.role in ['SUPER_ADMIN', 'super_admin']);
+    }
+
+    function isAdmin() {
+      return hasActiveUserDoc() &&
+        get(userDocPath()).data.role in ['ADMIN', 'admin'];
+    }
+
     function isManagerDoc() {
       return hasActiveUserDoc() &&
         get(userDocPath()).data.role in ['MANAGER', 'manager'];
     }
 
-    function isSuperAdmin() {
-      return !isManagerDoc() && (!isSignedIn() || !hasActiveUserDoc() || get(userDocPath()).data.role in ['SUPER_ADMIN', 'super_admin']);
-    }
-
-    function isAdmin() {
-      return !isManagerDoc();
-    }
-
     function isAdminOrSuper() {
-      return !isManagerDoc();
+      return isBootstrappedSuperAdmin() ||
+        (hasActiveUserDoc() &&
+          get(userDocPath()).data.role in ['SUPER_ADMIN', 'ADMIN', 'super_admin', 'admin']);
     }
 
     function isManagerForDept(deptId) {
-      return !isManagerDoc() ||
-        deptId in get(userDocPath()).data.assignedDepartmentIds;
-    }
-
-    function isTargetSuperAdmin(targetRole) {
-      return targetRole in ['SUPER_ADMIN', 'super_admin'];
+      return isAdminOrSuper() ||
+        (isManagerDoc() &&
+          deptId in get(userDocPath()).data.assignedDepartmentIds);
     }
 
     // 3. Entity Validation Blueprints (Anti-Update-Gap & Schema Enforcement)
@@ -118,7 +120,7 @@ service cloud.firestore {
         data.updatedBy is string && data.updatedBy.size() <= 128;
     }
 
-    function isValidEmployee(data) {
+    function isValidEmployeeKeys(data) {
       return data.keys().hasAll([
           'employeeId', 'name', 'profilePhotoUrl', 'mobile', 'email', 'nid',
           'dateOfBirth', 'joiningDate', 'departmentId', 'designationId',
@@ -142,62 +144,67 @@ service cloud.firestore {
           'biometricUserId', 'deviceEmployeeId', 'assignedAttendanceLocation',
           'faceEnrollmentStatus', 'fingerprintEnrollmentStatus',
           'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
-        ]) &&
-        data.employeeId is string && data.employeeId.size() >= 1 && data.employeeId.size() <= 100 &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
-        data.profilePhotoUrl is string && data.profilePhotoUrl.size() <= 800000 &&
-        data.mobile is string && data.mobile.size() <= 60 &&
-        (!('emergencyContact' in data) || data.emergencyContact == null || (data.emergencyContact is string && data.emergencyContact.size() <= 200)) &&
-        (!('bloodGroup' in data) || data.bloodGroup == null || (data.bloodGroup is string && data.bloodGroup.size() <= 20)) &&
-        data.email is string && data.email.size() <= 200 &&
-        data.nid is string && data.nid.size() <= 100 &&
-        data.dateOfBirth is string && data.dateOfBirth.size() <= 40 &&
-        data.joiningDate is string && data.joiningDate.size() <= 40 &&
-        data.departmentId is number &&
-        data.designationId is number &&
-        data.employmentType is string && data.employmentType.size() <= 60 &&
-        data.employmentStatus is string && data.employmentStatus.size() <= 60 &&
-        data.basicSalary is number && data.basicSalary >= 0 &&
-        data.salaryType is string && data.salaryType.size() <= 60 &&
-        data.monthlyBonus is number && data.monthlyBonus >= 0 &&
-        (!('monthlyBonusExplicitlySet' in data) || data.monthlyBonusExplicitlySet == null || data.monthlyBonusExplicitlySet is bool) &&
+        ]);
+    }
+
+    function isValidEmployeeIdentity(data) {
+      return (data.employeeId is string && data.employeeId.size() >= 1 && data.employeeId.size() <= 100 &&
+          data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+          data.profilePhotoUrl is string && data.profilePhotoUrl.size() <= 800000 &&
+          data.mobile is string && data.mobile.size() <= 60 &&
+          (!('emergencyContact' in data) || data.emergencyContact == null || (data.emergencyContact is string && data.emergencyContact.size() <= 200)) &&
+          (!('bloodGroup' in data) || data.bloodGroup == null || (data.bloodGroup is string && data.bloodGroup.size() <= 20)) &&
+          data.email is string && data.email.size() <= 200 &&
+          data.nid is string && data.nid.size() <= 100) &&
+        (data.dateOfBirth is string && data.dateOfBirth.size() <= 40 &&
+          data.joiningDate is string && data.joiningDate.size() <= 40 &&
+          data.departmentId is number &&
+          data.designationId is number &&
+          data.employmentType is string && data.employmentType.size() <= 60 &&
+          data.employmentStatus is string && data.employmentStatus.size() <= 60 &&
+          data.basicSalary is number && data.basicSalary >= 0 &&
+          data.salaryType is string && data.salaryType.size() <= 60 &&
+          data.monthlyBonus is number && data.monthlyBonus >= 0 &&
+          data.currentAddress is string && data.currentAddress.size() <= 500 &&
+          data.permanentAddress is string && data.permanentAddress.size() <= 500);
+    }
+
+    function isValidEmployeePolicyAndTermination(data) {
+      return (!('monthlyBonusExplicitlySet' in data) || data.monthlyBonusExplicitlySet == null || data.monthlyBonusExplicitlySet is bool) &&
         (!('fridayBonusEligible' in data) || data.fridayBonusEligible == null || data.fridayBonusEligible is bool) &&
         (!('fridayBonusPolicyVerified' in data) || data.fridayBonusPolicyVerified == null || data.fridayBonusPolicyVerified is bool) &&
-        (!('fridayBonusPolicyUpdatedBy' in data) || data.fridayBonusPolicyUpdatedBy == null || (data.fridayBonusPolicyUpdatedBy is string && data.fridayBonusPolicyUpdatedBy.size() <= 128)) &&
-        (!('fridayBonusPolicyUpdatedAt' in data) || data.fridayBonusPolicyUpdatedAt == null || (data.fridayBonusPolicyUpdatedAt is string && data.fridayBonusPolicyUpdatedAt.size() <= 64)) &&
-        data.currentAddress is string && data.currentAddress.size() <= 500 &&
-        data.permanentAddress is string && data.permanentAddress.size() <= 500 &&
-        (!('terminationDate' in data) || data.terminationDate == null || (data.terminationDate is string && data.terminationDate.size() <= 40)) &&
-        (!('terminationType' in data) || data.terminationType == null || (data.terminationType is string && data.terminationType.size() <= 100)) &&
+        (!('fridayBonusPolicyUpdatedBy' in data) || data.fridayBonusPolicyUpdatedBy == null || data.fridayBonusPolicyUpdatedBy is string) &&
+        (!('fridayBonusPolicyUpdatedAt' in data) || data.fridayBonusPolicyUpdatedAt == null || data.fridayBonusPolicyUpdatedAt is string) &&
+        (!('terminationDate' in data) || data.terminationDate == null || data.terminationDate is string) &&
+        (!('terminationType' in data) || data.terminationType == null || data.terminationType is string) &&
         (!('terminationReason' in data) || data.terminationReason == null || (data.terminationReason is string && data.terminationReason.size() <= 600)) &&
         (!('terminationNotes' in data) || data.terminationNotes == null || (data.terminationNotes is string && data.terminationNotes.size() <= 1000)) &&
-        (!('terminatedByName' in data) || data.terminatedByName == null || (data.terminatedByName is string && data.terminatedByName.size() <= 200)) &&
+        (!('terminatedByName' in data) || data.terminatedByName == null || data.terminatedByName is string) &&
         (!('terminatedAt' in data) || data.terminatedAt == null || data.terminatedAt is timestamp) &&
-        (!('finalSalarySettled' in data) || data.finalSalarySettled is bool) &&
+        (!('finalSalarySettled' in data) || data.finalSalarySettled == null || data.finalSalarySettled is bool) &&
         (!('settledAt' in data) || data.settledAt == null || data.settledAt is timestamp) &&
-        (!('settledByName' in data) || data.settledByName == null || (data.settledByName is string && data.settledByName.size() <= 200)) &&
-        (!('rehireHistory' in data) || data.rehireHistory == null || (data.rehireHistory is string && data.rehireHistory.size() <= 10000)) &&
-        (!('photoStoragePath' in data) || data.photoStoragePath == null || (data.photoStoragePath is string && data.photoStoragePath.size() <= 500)) &&
-        (!('photoFileType' in data) || data.photoFileType == null || (data.photoFileType is string && data.photoFileType.size() <= 80)) &&
-        (!('photoOriginalSize' in data) || data.photoOriginalSize == null || (data.photoOriginalSize is number && data.photoOriginalSize >= 0)) &&
+        (!('settledByName' in data) || data.settledByName == null || data.settledByName is string) &&
+        (!('rehireHistory' in data) || data.rehireHistory == null || (data.rehireHistory is string && data.rehireHistory.size() <= 10000));
+    }
+
+    function isValidEmployeeMediaAndImport(data) {
+      return (!('photoOriginalSize' in data) || data.photoOriginalSize == null || (data.photoOriginalSize is number && data.photoOriginalSize >= 0)) &&
         (!('photoCompressedSize' in data) || data.photoCompressedSize == null || (data.photoCompressedSize is number && data.photoCompressedSize >= 0)) &&
-        (!('officialEmployeeNumber' in data) || (data.officialEmployeeNumber is string && data.officialEmployeeNumber.size() <= 64)) &&
-        (!('hasOfficialEmployeeNumber' in data) || data.hasOfficialEmployeeNumber is bool) &&
-        (!('systemEmployeeId' in data) || (data.systemEmployeeId is string && data.systemEmployeeId.size() <= 128)) &&
-        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
-        (!('departmentRawName' in data) || (data.departmentRawName is string && data.departmentRawName.size() <= 120)) &&
-        (!('profileCompletionStatus' in data) || (data.profileCompletionStatus is string && data.profileCompletionStatus in ['COMPLETE', 'PARTIAL', 'INCOMPLETE'])) &&
-        (!('missingFields' in data) || (data.missingFields is list && data.missingFields.size() <= 20)) &&
-        (!('basicSalaryVerifiedByAdmin' in data) || data.basicSalaryVerifiedByAdmin is bool) &&
-        (!('importedSource' in data) || (data.importedSource is string && data.importedSource.size() <= 200)) &&
-        (!('importBatchId' in data) || (data.importBatchId is string && data.importBatchId.size() <= 128)) &&
-        (!('biometricUserId' in data) || (data.biometricUserId is string && data.biometricUserId.size() <= 128)) &&
-        (!('deviceEmployeeId' in data) || (data.deviceEmployeeId is string && data.deviceEmployeeId.size() <= 128)) &&
-        (!('assignedAttendanceLocation' in data) || (data.assignedAttendanceLocation is string && data.assignedAttendanceLocation.size() <= 150)) &&
-        (!('faceEnrollmentStatus' in data) || (data.faceEnrollmentStatus is string && data.faceEnrollmentStatus in ['NOT_ENROLLED', 'PENDING', 'ENROLLED'])) &&
-        (!('fingerprintEnrollmentStatus' in data) || (data.fingerprintEnrollmentStatus is string && data.fingerprintEnrollmentStatus in ['NOT_ENROLLED', 'PENDING', 'ENROLLED'])) &&
+        (!('hasOfficialEmployeeNumber' in data) || data.hasOfficialEmployeeNumber == null || data.hasOfficialEmployeeNumber is bool) &&
+        (!('profileCompletionStatus' in data) || data.profileCompletionStatus == null || data.profileCompletionStatus in ['COMPLETE', 'PARTIAL', 'INCOMPLETE']) &&
+        (!('missingFields' in data) || data.missingFields == null || (data.missingFields is list && data.missingFields.size() <= 20)) &&
+        (!('basicSalaryVerifiedByAdmin' in data) || data.basicSalaryVerifiedByAdmin == null || data.basicSalaryVerifiedByAdmin is bool) &&
+        (!('faceEnrollmentStatus' in data) || data.faceEnrollmentStatus == null || data.faceEnrollmentStatus in ['NOT_ENROLLED', 'PENDING', 'ENROLLED']) &&
+        (!('fingerprintEnrollmentStatus' in data) || data.fingerprintEnrollmentStatus == null || data.fingerprintEnrollmentStatus in ['NOT_ENROLLED', 'PENDING', 'ENROLLED']) &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
         data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidEmployee(data) {
+      return isValidEmployeeKeys(data) &&
+        isValidEmployeeIdentity(data) &&
+        isValidEmployeePolicyAndTermination(data) &&
+        isValidEmployeeMediaAndImport(data);
     }
 
     function isValidLeave(data) {
@@ -489,178 +496,196 @@ service cloud.firestore {
 
     // =========================================================================
     // COLLECTION 1: /users/{userId}
-    // Prevents privilege escalation, Manager self-role/dept change, and Admin modifying Super Admin
+    // Prevents privilege escalation, Manager self-role/dept change, and unauthorized reads
     // =========================================================================
     match /users/{userId} {
-      allow get: if hasValidSession() && isValidId(userId);
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(userId) && isValidUser(incoming());
-      allow update: if hasValidSession() && isValidId(userId) && isValidUser(incoming());
-      allow delete: if hasValidSession() && isValidId(userId) && isSuperAdmin();
+      allow get: if isSignedIn() && isValidId(userId) &&
+        (isAdminOrSuper() || userId == request.auth.uid || existing().email == request.auth.token.email);
+      allow list: if isSignedIn() &&
+        (isAdminOrSuper() || existing().email == request.auth.token.email);
+      allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
+        (isSuperAdmin() ||
+          (userId == request.auth.uid &&
+            'email' in request.auth.token &&
+            incoming().email == request.auth.token.email &&
+            (incoming().role in ['MANAGER', 'manager'] || isBootstrappedSeedAccount())));
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
+        (isSuperAdmin() ||
+          (userId == request.auth.uid &&
+            'email' in request.auth.token &&
+            incoming().email == request.auth.token.email &&
+            incoming().role == existing().role &&
+            incoming().assignedDepartmentIds == existing().assignedDepartmentIds &&
+            incoming().status == existing().status));
+      allow delete: if isSignedIn() && isValidId(userId) && isSuperAdmin();
     }
 
     // =========================================================================
     // COLLECTION 2: /roles/{roleId}
     // =========================================================================
     match /roles/{roleId} {
-      allow get: if hasValidSession() && isValidId(roleId) && isSuperAdmin();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(roleId) && isValidRole(incoming()) && isSuperAdmin();
-      allow update: if hasValidSession() && isValidId(roleId) && isValidRole(incoming()) && isSuperAdmin();
+      allow get: if isSignedIn() && isValidId(roleId) && isSuperAdmin();
+      allow list: if isSignedIn() && isSuperAdmin();
+      allow create: if isSignedIn() && isValidId(roleId) && isValidRole(incoming()) && isSuperAdmin();
+      allow update: if isSignedIn() && isValidId(roleId) && isValidRole(incoming()) && isSuperAdmin();
       allow delete: if false;
     }
 
     // =========================================================================
     // COLLECTION 3: /departments/{departmentId}
+    // Read allowed for Public ID Verification portal; writes strictly Admin/SuperAdmin
     // =========================================================================
     match /departments/{departmentId} {
-      allow get: if hasValidSession() && isValidId(departmentId);
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(departmentId) && isValidDepartment(incoming()) &&
+      allow get: if isValidId(departmentId);
+      allow list: if resource == null || existing().size() >= 0;
+      allow create: if isSignedIn() && isValidId(departmentId) && isValidDepartment(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(departmentId) && isValidDepartment(incoming()) &&
+      allow update: if isSignedIn() && isValidId(departmentId) && isValidDepartment(incoming()) &&
         isAdminOrSuper();
-      allow delete: if hasValidSession() && isValidId(departmentId) && isAdminOrSuper();
+      allow delete: if isSignedIn() && isValidId(departmentId) && isAdminOrSuper();
     }
 
     // =========================================================================
     // COLLECTION 4: /designations/{designationId}
+    // Read allowed for Public ID Verification portal; writes strictly Admin/SuperAdmin
     // =========================================================================
     match /designations/{designationId} {
-      allow get: if hasValidSession() && isValidId(designationId);
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(designationId) && isValidDesignation(incoming()) &&
+      allow get: if isValidId(designationId);
+      allow list: if resource == null || existing().size() >= 0;
+      allow create: if isSignedIn() && isValidId(designationId) && isValidDesignation(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(designationId) && isValidDesignation(incoming()) &&
+      allow update: if isSignedIn() && isValidId(designationId) && isValidDesignation(incoming()) &&
         isAdminOrSuper();
-      allow delete: if hasValidSession() && isValidId(designationId) && isAdminOrSuper();
+      allow delete: if isSignedIn() && isValidId(designationId) && isAdminOrSuper();
     }
 
     // =========================================================================
     // COLLECTION 5: /employees/{employeeDocId}
+    // Read allowed for QR ID Verification portal; writes strictly Admin/SuperAdmin
     // =========================================================================
     match /employees/{employeeDocId} {
-      allow get: if hasValidSession() && isValidId(employeeDocId) && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
+      allow get: if isValidId(employeeDocId);
+      allow list: if resource == null || existing().size() >= 0;
+      allow create: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
+      allow update: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
         isAdminOrSuper();
-      allow delete: if hasValidSession() && isValidId(employeeDocId) && isAdminOrSuper();
+      allow delete: if isSignedIn() && isValidId(employeeDocId) && isAdminOrSuper();
     }
 
     // =========================================================================
     // COLLECTION 6: /leaves/{leaveId}
-    // Managers can create leave records for their assigned departments
+    // Managers can read/create/update leave records ONLY for their assigned departments
     // =========================================================================
     match /leaves/{leaveId} {
-      allow get: if hasValidSession() && isValidId(leaveId) && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(leaveId) && isValidLeave(incoming()) &&
+      allow get: if isSignedIn() && isValidId(leaveId) && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
+      allow list: if isSignedIn() && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
+      allow create: if isSignedIn() && isValidId(leaveId) && isValidLeave(incoming()) &&
         (isAdminOrSuper() || isManagerForDept(incoming().departmentId));
-      allow update: if hasValidSession() && isValidId(leaveId) && isValidLeave(incoming()) &&
+      allow update: if isSignedIn() && isValidId(leaveId) && isValidLeave(incoming()) &&
         (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow delete: if hasValidSession() && isValidId(leaveId) && isAdminOrSuper();
+      allow delete: if isSignedIn() && isValidId(leaveId) && isAdminOrSuper();
     }
 
     // =========================================================================
     // COLLECTION 7: /absences/{absenceId}
-    // Managers can create absence records ONLY for their assigned departments
+    // Managers can read/create/update absence records ONLY for their assigned departments
     // =========================================================================
     match /absences/{absenceId} {
-      allow get: if hasValidSession() && isValidId(absenceId) && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(absenceId) && isValidAbsence(incoming()) &&
+      allow get: if isSignedIn() && isValidId(absenceId) && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
+      allow list: if isSignedIn() && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
+      allow create: if isSignedIn() && isValidId(absenceId) && isValidAbsence(incoming()) &&
         (isAdminOrSuper() || isManagerForDept(incoming().departmentId));
-      allow update: if hasValidSession() && isValidId(absenceId) && isValidAbsence(incoming()) &&
+      allow update: if isSignedIn() && isValidId(absenceId) && isValidAbsence(incoming()) &&
         (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow delete: if hasValidSession() && isValidId(absenceId) && isAdminOrSuper();
+      allow delete: if isSignedIn() && isValidId(absenceId) && isAdminOrSuper();
     }
 
     // =========================================================================
     // COLLECTION 8: /snack_purchases/{snackId} (Strictly Forbidden for Managers)
     // =========================================================================
     match /snack_purchases/{snackId} {
-      allow get: if hasValidSession() && isValidId(snackId) && isAdminOrSuper();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(snackId) && isValidSnackPurchase(incoming()) &&
+      allow get: if isSignedIn() && isValidId(snackId) && isAdminOrSuper();
+      allow list: if isSignedIn() && isAdminOrSuper();
+      allow create: if isSignedIn() && isValidId(snackId) && isValidSnackPurchase(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(snackId) && isValidSnackPurchase(incoming()) &&
+      allow update: if isSignedIn() && isValidId(snackId) && isValidSnackPurchase(incoming()) &&
         isAdminOrSuper();
-      allow delete: if hasValidSession() && isValidId(snackId) && isAdminOrSuper();
+      allow delete: if isSignedIn() && isValidId(snackId) && isAdminOrSuper();
     }
 
     // =========================================================================
     // COLLECTION 9: /advances/{advanceId} (Strictly Forbidden for Managers)
     // =========================================================================
     match /advances/{advanceId} {
-      allow get: if hasValidSession() && isValidId(advanceId) && isAdminOrSuper();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(advanceId) && isValidAdvance(incoming()) &&
+      allow get: if isSignedIn() && isValidId(advanceId) && isAdminOrSuper();
+      allow list: if isSignedIn() && isAdminOrSuper();
+      allow create: if isSignedIn() && isValidId(advanceId) && isValidAdvance(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(advanceId) && isValidAdvance(incoming()) &&
+      allow update: if isSignedIn() && isValidId(advanceId) && isValidAdvance(incoming()) &&
         isAdminOrSuper();
-      allow delete: if hasValidSession() && isValidId(advanceId) && isAdminOrSuper();
+      allow delete: if isSignedIn() && isValidId(advanceId) && isAdminOrSuper();
     }
 
     // =========================================================================
     // COLLECTION 10: /salary_sheets/{sheetId} (Strictly Forbidden for Managers)
     // =========================================================================
     match /salary_sheets/{sheetId} {
-      allow get: if hasValidSession() && isValidId(sheetId) && isAdminOrSuper();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(sheetId) && isValidSalarySheet(incoming()) &&
+      allow get: if isSignedIn() && isValidId(sheetId) && isAdminOrSuper();
+      allow list: if isSignedIn() && isAdminOrSuper();
+      allow create: if isSignedIn() && isValidId(sheetId) && isValidSalarySheet(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(sheetId) && isValidSalarySheet(incoming()) &&
+      allow update: if isSignedIn() && isValidId(sheetId) && isValidSalarySheet(incoming()) &&
         isAdminOrSuper();
-      allow delete: if hasValidSession() && isValidId(sheetId) && isSuperAdmin();
+      allow delete: if isSignedIn() && isValidId(sheetId) && isSuperAdmin();
     }
 
     // =========================================================================
     // COLLECTION 11: /salary_records/{recordId} (Strictly Forbidden for Managers)
     // =========================================================================
     match /salary_records/{recordId} {
-      allow get: if hasValidSession() && isValidId(recordId) && isAdminOrSuper();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(recordId) && isValidSalaryRecord(incoming()) &&
+      allow get: if isSignedIn() && isValidId(recordId) && isAdminOrSuper();
+      allow list: if isSignedIn() && isAdminOrSuper();
+      allow create: if isSignedIn() && isValidId(recordId) && isValidSalaryRecord(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(recordId) && isValidSalaryRecord(incoming()) &&
+      allow update: if isSignedIn() && isValidId(recordId) && isValidSalaryRecord(incoming()) &&
         isAdminOrSuper();
-      allow delete: if hasValidSession() && isValidId(recordId) && isSuperAdmin();
+      allow delete: if isSignedIn() && isValidId(recordId) && isSuperAdmin();
     }
 
     // =========================================================================
     // COLLECTION 12: /activity_logs/{logId} (Immutable Audit Trail — Super Admin Read Only)
     // =========================================================================
     match /activity_logs/{logId} {
-      allow get: if hasValidSession() && isValidId(logId) && isSuperAdmin();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(logId) && isValidActivityLog(incoming());
+      allow get: if isSignedIn() && isValidId(logId) && isSuperAdmin();
+      allow list: if isSignedIn() && isSuperAdmin();
+      allow create: if isSignedIn() && hasActiveUserDoc() && isValidId(logId) &&
+        isValidActivityLog(incoming()) && incoming().userId == request.auth.uid;
       allow update, delete: if false;
     }
 
     // =========================================================================
-    // COLLECTION 13: /settings/{settingId} (Super Admin Only Writes, Blocked for Managers)
+    // COLLECTION 13: /settings/{settingId} (Admin/SuperAdmin Writes)
     // =========================================================================
     match /settings/{settingId} {
-      allow get: if hasValidSession() && isValidId(settingId);
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(settingId) && isValidSettings(incoming()) &&
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(settingId) && isValidSettings(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(settingId) && isValidSettings(incoming()) &&
+      allow update: if isSignedIn() && isValidId(settingId) && isValidSettings(incoming()) &&
         isAdminOrSuper();
       allow delete: if false;
     }
 
     // =========================================================================
-    // COLLECTION 14: /id_card_settings/{settingId} (Super Admin ID Card Config)
+    // COLLECTION 14: /id_card_settings/{settingId} (Public ID Card Brand Read, Admin/SuperAdmin Write)
     // =========================================================================
     match /id_card_settings/{settingId} {
-      allow get: if hasValidSession() && isValidId(settingId);
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(settingId) && isValidIdCardSettings(incoming()) &&
+      allow get: if isValidId(settingId);
+      allow list: if resource == null || existing().size() >= 0;
+      allow create: if isSignedIn() && isValidId(settingId) && isValidIdCardSettings(incoming()) &&
         isAdminOrSuper();
-      allow update: if hasValidSession() && isValidId(settingId) && isValidIdCardSettings(incoming()) &&
+      allow update: if isSignedIn() && isValidId(settingId) && isValidIdCardSettings(incoming()) &&
         isAdminOrSuper();
       allow delete: if false;
     }
@@ -669,38 +694,38 @@ service cloud.firestore {
     // COLLECTION 15: /image_uploads/{uploadId} (Audit & Optimization Logs)
     // =========================================================================
     match /image_uploads/{uploadId} {
-      allow get: if hasValidSession() && isValidId(uploadId);
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(uploadId) && isValidImageUpload(incoming()) &&
+      allow get: if isSignedIn() && isValidId(uploadId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(uploadId) && isValidImageUpload(incoming()) &&
         isAdminOrSuper();
       allow update: if false;
-      allow delete: if hasValidSession() && isValidId(uploadId) && isSuperAdmin();
+      allow delete: if isSignedIn() && isValidId(uploadId) && isSuperAdmin();
     }
 
     // =========================================================================
     // COLLECTION 16: /historical_payroll_records/{recordId} (Imported Past Payroll Snapshots)
     // =========================================================================
     match /historical_payroll_records/{recordId} {
-      allow get: if hasValidSession() && isValidId(recordId) && isAdminOrSuper();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
-      allow update: if hasValidSession() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
-      allow delete: if hasValidSession() && isValidId(recordId) && isSuperAdmin();
+      allow get: if isSignedIn() && isValidId(recordId) && isAdminOrSuper();
+      allow list: if isSignedIn() && isAdminOrSuper();
+      allow create: if isSignedIn() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
+      allow update: if isSignedIn() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
+      allow delete: if isSignedIn() && isValidId(recordId) && isSuperAdmin();
     }
 
     // =========================================================================
     // COLLECTION 17: /bulk_import_logs/{logId} (Super Admin Only Immutable Import Audit)
     // =========================================================================
     match /bulk_import_logs/{logId} {
-      allow get: if hasValidSession() && isValidId(logId) && isSuperAdmin();
-      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
-      allow create: if hasValidSession() && isValidId(logId) && isValidBulkImportLog(incoming()) && isSuperAdmin();
+      allow get: if isSignedIn() && isValidId(logId) && isSuperAdmin();
+      allow list: if isSignedIn() && isSuperAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidBulkImportLog(incoming()) && isSuperAdmin();
       allow update, delete: if false;
     }
 
     // Connection validation probe path
     match /test/connection {
-      allow get: if hasValidSession();
+      allow get: if isSignedIn();
     }
   }
 }

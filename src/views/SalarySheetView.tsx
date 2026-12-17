@@ -213,11 +213,9 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
     const headers = [
       'ক্রমিক',
       'কর্মচারীর নাম',
-      'কর্মচারী আইডি',
-      'বিভাগ',
       'মূল বেতন (৳)',
       'দৈনিক বেতন (৳)',
-      'মাসের মোট দিন',
+      'মাসের কার্যদিবস',
       'মোট শুক্রবার',
       'মাসিক বোনাস (৳)',
       'মোট Salary (৳)',
@@ -232,11 +230,10 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
       const monthFridays =
         Number(r.totalFridaysInMonth) || calendarSummary.totalFridays;
       const displayEmpCode = r.officialEmployeeNumber || r.employeeCode || '';
+      const nameWithMeta = `${r.fullName || ''} (${displayEmpCode} · ${r.departmentName || 'অনির্ধারিত'})`;
       return [
         idx + 1,
-        r.fullName || '',
-        displayEmpCode,
-        r.departmentName || 'অনির্ধারিত',
+        nameWithMeta,
         Number(r.basicSalary) || 0,
         Number(r.dailySalary) || 0,
         monthTotalDays,
@@ -254,8 +251,6 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
     const totalLine = [
       '',
       `সর্বমোট (${rows.length} জন)`,
-      '',
-      '',
       currentTotals.basicSalary,
       '',
       calendarSummary.totalCalendarDays,
@@ -301,6 +296,47 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
     payableSalary: rows.reduce((s, r) => s + (Number(r.payableSalary) || 0), 0),
   };
 
+  const standardTotalPayableDays =
+    calendarSummary.totalWorkingDays + calendarSummary.totalFridays;
+
+  const renderMonthlySalarySummarySection = (compact = false) => (
+    <div
+      className={`border border-[#D6D3D1] rounded-lg bg-[#FAF9F6] ${
+        compact ? 'p-3 mb-4' : 'p-4 mb-5 print:p-3 print:mb-3'
+      }`}
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3">
+        <div className="bg-white border border-[#E5E7EB] rounded-md px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#57534E]">
+            মাসের কার্যদিবস:
+          </span>
+          <span className="text-sm font-bold font-mono-num text-[#1C1917]">
+            {calendarSummary.totalWorkingDays} দিন
+          </span>
+        </div>
+
+        <div className="bg-white border border-[#E5E7EB] rounded-md px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#57534E]">
+            মোট শুক্রবার:
+          </span>
+          <span className="text-sm font-bold font-mono-num text-[#14532D]">
+            {calendarSummary.totalFridays}টি
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-2.5 pt-2.5 border-t border-[#E5E7EB] flex flex-col sm:flex-row print:flex-row sm:items-center justify-between gap-1.5 text-xs">
+        <div className="font-bold text-[#1C1917]">
+          মোট বেতনের দিন = মাসের কার্যদিবস + মোট শুক্রবার
+        </div>
+        <div className="font-mono-num font-bold text-[#14532D]">
+          {calendarSummary.totalWorkingDays} + {calendarSummary.totalFridays} ={' '}
+          {standardTotalPayableDays} দিন
+        </div>
+      </div>
+    </div>
+  );
+
   const renderSignatureSection = () => (
     <div className="print-signature-section grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 sm:gap-8 mt-10 pt-4 text-xs text-[#1C1917]">
       {[
@@ -341,7 +377,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
             <th className="py-2.5 px-3 border-r border-[#E5E7EB] min-w-[190px]">কর্মচারীর নাম</th>
             <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">মূল বেতন</th>
             <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">দৈনিক বেতন</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-center whitespace-nowrap">মাসের মোট দিন</th>
+            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-center whitespace-nowrap">মাসের কার্যদিবস</th>
             <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-center whitespace-nowrap">মোট শুক্রবার</th>
             <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">
               মাসিক বোনাস
@@ -546,9 +582,6 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              প্রকৃত মাসিক ক্যালেন্ডার দিন, কর্মচারীভিত্তিক শুক্রবার নীতি, উপস্থিতি ও মাসিক বোনাস অনুযায়ী স্বয়ংক্রিয় হিসাব
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -619,12 +652,12 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         {/* Summary Metric Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
           <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
-            <span className="text-[11px] text-[#57534E] font-medium">নির্বাচিত মাসের মোট দিন</span>
+            <span className="text-[11px] text-[#57534E] font-medium">নির্বাচিত মাসের কার্যদিবস</span>
             <div className="text-lg font-bold font-mono-num text-[#1C1917] mt-0.5">
-              {calendarSummary.totalCalendarDays} দিন
+              {calendarSummary.totalWorkingDays} দিন
             </div>
             <div className="text-[10px] text-[#57534E] font-mono-num">
-              শুক্রবার {calendarSummary.totalFridays} টি · কার্যদিবস {calendarSummary.totalWorkingDays} দিন
+              মোট দিন {calendarSummary.totalCalendarDays} · শুক্রবার {calendarSummary.totalFridays} টি (সাধারণ কর্মদিবস)
             </div>
           </div>
           <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
@@ -773,13 +806,13 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
           <span>বেতন, শুক্রবার নীতি ও বোনাস হিসাব:</span>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#1C1917] font-mono-num">
-          <span>মাসের দিন: {calendarSummary.totalCalendarDays} ({calendarSummary.totalFridays} শুক্রবার)</span>
+          <span>মাসের দিন ও কার্যদিবস: {calendarSummary.totalCalendarDays} দিন ({calendarSummary.totalFridays} শুক্রবার)</span>
           <span>·</span>
-          <span>হিসাবকৃত দিন = প্রযোজ্য ক্যালেন্ডার দিন + শুক্রবার অতিরিক্ত (হ্যাঁ নীতিতে)</span>
+          <span>বেতনের দিন = মাসের দিন ({calendarSummary.totalCalendarDays}) + প্রযোজ্য শুক্রবার ডিউটি</span>
           <span>·</span>
-          <span>দৈনিক = Basic / 30</span>
+          <span>মোট Salary = (দৈনিক × বেতনের দিন) + মাসিক বোনাস</span>
           <span>·</span>
-          <span>সর্বশেষ প্রদেয় = (বেতন + শুক্রবার অতিরিক্ত + বোনাস) - (অগ্রিম + নাস্তা)</span>
+          <span>সর্বশেষ প্রদেয় = মোট Salary - (অগ্রিম + নাস্তা)</span>
         </div>
       </div>
 
@@ -794,11 +827,13 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
             {sheetData?.companyAddress || 'চট্টগ্রাম, বাংলাদেশ'}
           </p>
           <div className="mt-2 inline-block px-4 py-1 border border-[#1C1917] rounded text-xs font-bold text-[#1C1917]">
-            মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month)} {year} (মোট দিন:{' '}
-            {calendarSummary.totalCalendarDays} · শুক্রবার: {calendarSummary.totalFridays} টি) · বিভাগ:{' '}
+            মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month)} {year} (মোট দিন ও কার্যদিবস:{' '}
+            {calendarSummary.totalWorkingDays} · শুক্রবার: {calendarSummary.totalFridays} টি) · বিভাগ:{' '}
             {isSyncedWithSelection ? sheetData?.departmentName || 'সকল বিভাগ' : 'সকল বিভাগ'}
           </div>
         </div>
+
+        {renderMonthlySalarySummarySection(false)}
 
         {loading || !isSyncedWithSelection ? (
           <div className="py-12 text-center text-sm text-[#57534E]">
@@ -856,11 +891,13 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                     {sheetData?.companyAddress || 'চট্টগ্রাম, বাংলাদেশ'}
                   </p>
                   <p className="text-xs font-bold text-[#1C1917] mt-1">
-                    মাসিক সেলারি শিট — {getMonthLabel(month)} {year} (মোট দিন:{' '}
-                    {calendarSummary.totalCalendarDays} · শুক্রবার: {calendarSummary.totalFridays} টি) · বিভাগ:{' '}
+                    মাসিক সেলারি শিট — {getMonthLabel(month)} {year} (মোট দিন ও কার্যদিবস:{' '}
+                    {calendarSummary.totalWorkingDays} · শুক্রবার: {calendarSummary.totalFridays} টি) · বিভাগ:{' '}
                     {sheetData?.departmentName || 'সকল বিভাগ'}
                   </p>
                 </div>
+
+                {renderMonthlySalarySummarySection(true)}
 
                 {renderSalaryTable(true)}
 

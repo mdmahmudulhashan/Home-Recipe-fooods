@@ -99,19 +99,19 @@ export interface MonthlyCalculationResult {
   year: number;
   isLeapYearMonth: boolean;
   totalCalendarDays: number; // Actual days in Gregorian month (28/29/30/31)
-  totalWorkingDaysInMonth: number; // Non-Friday calendar days in month
+  totalWorkingDaysInMonth: number; // Equal to totalCalendarDays (all 7 days including Friday are working days)
   fridayDatesInMonth: string[]; // Actual Friday YYYY-MM-DD dates in month
   basicSalary: number;
   dailySalary: number;
   standardRegularDays: number; // Actual calendar days in month (or scheduled calendar days in service for partial month)
-  regularAbsenceDays: number; // Absences on non-Fridays
+  regularAbsenceDays: number; // Absences on Sat-Thu working days
   fridayAbsenceDays: number; // Absences on Fridays
   totalAbsenceDays: number; // All absences in the month (excluding approved leave)
   approvedPaidLeaveDays: number;
   approvedUnpaidLeaveDays: number;
-  regularLeaveDays: number; // Approved leaves (paid + unpaid) on non-Fridays
-  regularUnpaidLeaveDays: number; // Unpaid leave on non-Fridays
-  regularPresentDays: number; // Non-Friday days actually present in service
+  regularLeaveDays: number; // Approved leaves (paid + unpaid) on Sat-Thu working days
+  regularUnpaidLeaveDays: number; // Unpaid leave on Sat-Thu working days
+  regularPresentDays: number; // Sat-Thu working days actually present in service
   totalFridaysInMonth: number; // Actual count of Fridays (4 or 5)
   fridayLeaveDays: number; // Approved leaves falling on Fridays
   fridayNotInServiceDays: number; // Fridays before joining or after termination
@@ -630,18 +630,20 @@ export function calculateEmployeeMonthlySalary(
     );
   }
 
-  // Final Payable Days = Base Payable Days + Friday Extra Payable Days (NEVER double-counted)
+  // Final Payable Days = Base Payable Days (Total Calendar Days minus regular absences/unpaid leaves) + Eligible Friday Duty Days
   const totalDays = regularPaidDays + fridayExtraPayableDays;
 
   const exactDaily =
     employee.salaryType === 'Daily' ? basicSalary : basicSalary / standardMonthDays;
 
-  const regularSalary = Math.round(exactDaily * regularPaidDays);
+  // Total Salary base = Daily Salary × Total Payable Days (computed once without split-rounding drift)
+  const totalDaysPay = Math.round(exactDaily * totalDays);
   const overtimePay = Math.round(exactDaily * fridayExtraPayableDays);
+  const regularSalary = Math.max(0, totalDaysPay - overtimePay);
 
   // Bonus: For active full-month employees, standard monthlyBonus; for terminated/inactive employees, 0
   const effectiveBonus = isTerminatedThisMonth || isInactiveEmployee ? 0 : Math.round(monthlyBonus);
-  const grossSalary = regularSalary + overtimePay + effectiveBonus;
+  const grossSalary = totalDaysPay + effectiveBonus;
 
   // Sum Advances for the selected month (strictly up to lastDayOfMonth and terminationDate)
   const totalAdvance = employeeAdvances

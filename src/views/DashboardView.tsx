@@ -68,9 +68,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <h2 className="text-lg font-bold text-[#1C1917]">
             আজকের সার্বিক উপস্থিতির সারসংক্ষেপ ({data.todayDate})
           </h2>
-          <p className="text-xs text-[#57534E] mt-0.5">
-            সকল সক্রিয় কর্মচারী ডিফল্টভাবে উপস্থিত হিসেবে গণ্য হন; শুধুমাত্র অনুপস্থিতি বা অনুমোদিত ছুটি থাকলে স্ট্যাটাস পরিবর্তিত হয়।
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button

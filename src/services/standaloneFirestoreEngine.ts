@@ -10,7 +10,8 @@
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signInAnonymously,
+  deleteUser,
+  signOut,
 } from 'firebase/auth';
 import {
   collection,
@@ -282,10 +283,24 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
         query(collection(firestoreDb, 'users'), where('email', '==', email))
       );
       if (!emailSnap.empty) {
-        matchedEmailDoc = emailSnap.docs[0].data();
+        const chosen =
+          emailSnap.docs.find((d) => d.id === resolvedUid) ||
+          emailSnap.docs.find(
+            (d) => String(d.data().status || '').toUpperCase() === 'ACTIVE'
+          ) ||
+          emailSnap.docs[0];
+        matchedEmailDoc = chosen.data();
       }
     } catch {
       // ignore
+    }
+  }
+
+  if (!known && !matchedEmailDoc && email !== 'mdmahmudulhashan0@gmail.com') {
+    if (snap && snap.exists()) {
+      matchedEmailDoc = snap.data();
+    } else {
+      throw new Error('অনুমোদিত অ্যাকাউন্ট পাওয়া যায়নি।');
     }
   }
 
@@ -295,7 +310,7 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
       ? (String(matchedEmailDoc.role).toUpperCase() as 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER')
       : email === 'mdmahmudulhashan0@gmail.com'
       ? 'SUPER_ADMIN'
-      : 'SUPER_ADMIN');
+      : 'MANAGER');
   let userName =
     known?.name ||
     matchedEmailDoc?.name ||
@@ -306,7 +321,11 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
     (Array.isArray(matchedEmailDoc?.assignedDepartmentIds)
       ? matchedEmailDoc.assignedDepartmentIds.map(Number)
       : []);
-  let userStatus = matchedEmailDoc?.status || 'ACTIVE';
+  let userStatus = String(matchedEmailDoc?.status || 'ACTIVE').toUpperCase();
+
+  if (userStatus !== 'ACTIVE') {
+    throw new Error('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় রয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
+  }
 
   if (!snap || !snap.exists()) {
     try {
@@ -325,21 +344,20 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
     }
   } else {
     const d = snap.data();
-    // If logging in with a specific account email on this Firebase session, sync the role to match the account
-    if ((known || matchedEmailDoc) && email && d.email !== email) {
-      userRole =
-        known?.role ||
-        (String(matchedEmailDoc?.role || 'MANAGER').toUpperCase() as
-          | 'SUPER_ADMIN'
-          | 'ADMIN'
-          | 'MANAGER');
-      userName = known?.name || matchedEmailDoc?.name || userName;
-      assignedDepartmentIds =
-        known?.assignedDepartmentIds ||
-        (Array.isArray(matchedEmailDoc?.assignedDepartmentIds)
-          ? matchedEmailDoc.assignedDepartmentIds.map(Number)
-          : []);
-      userStatus = matchedEmailDoc?.status || 'ACTIVE';
+    const docRole = String(d.role || 'MANAGER').toUpperCase();
+    const docDepts = Array.isArray(d.assignedDepartmentIds)
+      ? d.assignedDepartmentIds.map(Number)
+      : [];
+    const needsSync =
+      (known || matchedEmailDoc) &&
+      email &&
+      (d.email !== email ||
+        docRole !== userRole ||
+        d.name !== userName ||
+        String(d.status || 'ACTIVE').toUpperCase() !== userStatus ||
+        JSON.stringify(docDepts) !== JSON.stringify(assignedDepartmentIds));
+
+    if (needsSync) {
       try {
         await setDoc(userRef, {
           uid: resolvedUid,
@@ -348,6 +366,7 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
           role: userRole,
           assignedDepartmentIds,
           status: userStatus,
+          ...(d.passwordHint ? { passwordHint: d.passwordHint } : {}),
           createdAt: d.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -355,15 +374,12 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
         // Proceed with resolved account profile
       }
     } else {
-      const rawRole = String(d.role || 'SUPER_ADMIN').toUpperCase();
-      if (rawRole === 'ADMIN' || rawRole === 'MANAGER' || rawRole === 'SUPER_ADMIN') {
-        userRole = rawRole;
+      if (docRole === 'ADMIN' || docRole === 'MANAGER' || docRole === 'SUPER_ADMIN') {
+        userRole = docRole;
       }
       userName = d.name || userName;
-      assignedDepartmentIds = Array.isArray(d.assignedDepartmentIds)
-        ? d.assignedDepartmentIds.map(Number)
-        : [];
-      userStatus = d.status || 'ACTIVE';
+      assignedDepartmentIds = docDepts;
+      userStatus = String(d.status || 'ACTIVE').toUpperCase();
     }
   }
 
@@ -1042,55 +1058,85 @@ export async function handleStandaloneApiRequest(
     if (isKnownAccount && pwd !== '123456') {
       throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
     }
+    if (pwd.length < 6) {
+      throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
+    }
 
     setActiveLoginEmail(cleanEmail);
 
     let userCredential: any = null;
+    let newlyCreatedAuthAccount = false;
     try {
       userCredential = await signInWithEmailAndPassword(auth, cleanEmail, pwd);
     } catch {
       try {
         userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, pwd);
+        newlyCreatedAuthAccount = true;
       } catch {
-        try {
-          userCredential = await signInAnonymously(auth);
-        } catch {
-          // Proceed with direct Firestore /users verification when Firebase Console providers are not enabled
-          userCredential = null;
-        }
+        userCredential = null;
       }
     }
 
-    // If not one of the 3 default accounts, verify if this email exists in Firestore /users collection
+    if (!userCredential?.user) {
+      setActiveLoginEmail(null);
+      throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
+    }
+
+    // Verify account authorization against Firestore /users collection (strict allowlist)
     if (!isKnownAccount) {
       try {
         const emailSnap = await getDocs(
           query(collection(firestoreDb, 'users'), where('email', '==', cleanEmail))
         );
-        if (!emailSnap.empty) {
-          const foundUser = emailSnap.docs[0].data();
-          if (foundUser.passwordHint && foundUser.passwordHint !== pwd) {
-            throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
+        if (emailSnap.empty) {
+          if (newlyCreatedAuthAccount && userCredential?.user) {
+            try {
+              await deleteUser(userCredential.user);
+            } catch {
+              // ignore cleanup error
+            }
           }
-          if (String(foundUser.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
-            throw new Error('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় রয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
+          await signOut(auth).catch(() => {});
+          setActiveLoginEmail(null);
+          throw new Error('অনুমোদিত অ্যাকাউন্ট পাওয়া যায়নি বা ভুল পাসওয়ার্ড প্রদান করা হয়েছে।');
+        }
+        const matchedDoc =
+          emailSnap.docs.find((d) => d.id === userCredential.user.uid) ||
+          emailSnap.docs.find(
+            (d) => String(d.data().status || '').toUpperCase() === 'ACTIVE'
+          ) ||
+          emailSnap.docs[0];
+        const foundUser = matchedDoc.data();
+        if (String(foundUser.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+          await signOut(auth).catch(() => {});
+          setActiveLoginEmail(null);
+          throw new Error('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় রয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
+        }
+        if (newlyCreatedAuthAccount && foundUser.passwordHint && foundUser.passwordHint !== pwd) {
+          try {
+            await deleteUser(userCredential.user);
+          } catch {
+            // ignore
           }
-        } else if (pwd.length < 6) {
+          await signOut(auth).catch(() => {});
+          setActiveLoginEmail(null);
           throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
         }
       } catch (verifyErr: any) {
         if (
           verifyErr?.message?.includes('ভুল ইমেইল') ||
-          verifyErr?.message?.includes('নিষ্ক্রিয়')
+          verifyErr?.message?.includes('নিষ্ক্রিয়') ||
+          verifyErr?.message?.includes('অনুমোদিত')
         ) {
           throw verifyErr;
         }
+        await signOut(auth).catch(() => {});
+        setActiveLoginEmail(null);
+        throw new Error('অ্যাকাউন্ট যাচাই করা যায়নি। পুনরায় চেষ্টা করুন।');
       }
     }
 
-    const token = userCredential?.user
-      ? await userCredential.user.getIdToken()
-      : `firestore_session_${Date.now()}`;
+    const token = await userCredential.user.getIdToken();
     const profile = await ensureFirestoreUserAndSeed(cleanEmail);
 
     await writeActivityLog({
@@ -1981,6 +2027,139 @@ export async function handleStandaloneApiRequest(
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  if (pathname === '/api/employees/bulk-friday-policy' && method === 'POST') {
+    if (currentUser.role !== 'SUPER_ADMIN' && currentUser.role !== 'ADMIN') {
+      throw new Error('শুধুমাত্র সুপার অ্যাডমিন বা অ্যাডমিন এই বাল্ক আপডেট করতে পারবেন।');
+    }
+    const departmentPolicies: Record<string, boolean> =
+      body.departmentPolicies && typeof body.departmentPolicies === 'object'
+        ? body.departmentPolicies
+        : {};
+    const onlyDocIds = Array.isArray(body.onlyDocIds)
+      ? new Set(body.onlyDocIds.map(String))
+      : null;
+
+    const empSnap = await getDocs(collection(firestoreDb, 'employees'));
+    const activeDocs = empSnap.docs.filter((d) => {
+      if (d.data().employmentStatus === 'Deleted') return false;
+      if (onlyDocIds && !onlyDocIds.has(d.id)) return false;
+      return true;
+    });
+
+    const isDriverDept = (deptName: string) => {
+      const n = String(deptName || '').trim().toLowerCase();
+      return n === 'ড্রাইভার' || n === 'driver' || n.includes('ড্রাইভার') || n.includes('driver');
+    };
+
+    const nowIso = new Date().toISOString();
+    const targets = activeDocs.map((d) => {
+      const data = d.data();
+      const deptId = Number(data.departmentId || 0);
+      const deptName = deptMap[deptId] || String(data.departmentRawName || '').trim() || 'অনির্ধারিত';
+      const hasExplicitDeptSetting = Object.prototype.hasOwnProperty.call(
+        departmentPolicies,
+        String(deptId)
+      );
+      const eligible = hasExplicitDeptSetting
+        ? Boolean(departmentPolicies[String(deptId)])
+        : !isDriverDept(deptName);
+
+      return {
+        docId: d.id,
+        employeeId: String(data.employeeId || d.id),
+        fullName: String(data.name || ''),
+        deptId,
+        deptName,
+        eligible,
+      };
+    });
+
+    let updatedCount = 0;
+    const failures: Array<{
+      docId: string;
+      employeeId: string;
+      fullName: string;
+      departmentName: string;
+      error: string;
+    }> = [];
+
+    const chunkSize = 400;
+    for (let i = 0; i < targets.length; i += chunkSize) {
+      const chunk = targets.slice(i, i + chunkSize);
+      const batch = writeBatch(firestoreDb);
+      for (const t of chunk) {
+        batch.update(doc(firestoreDb, 'employees', t.docId), {
+          fridayBonusEligible: t.eligible,
+          fridayBonusPolicyVerified: true,
+          fridayBonusPolicyUpdatedBy: currentUser.uid,
+          fridayBonusPolicyUpdatedAt: nowIso,
+          updatedBy: currentUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      try {
+        await batch.commit();
+        updatedCount += chunk.length;
+      } catch {
+        // Fallback to per-document updates so one error doesn't block all rows
+        for (const t of chunk) {
+          try {
+            await updateDoc(doc(firestoreDb, 'employees', t.docId), {
+              fridayBonusEligible: t.eligible,
+              fridayBonusPolicyVerified: true,
+              fridayBonusPolicyUpdatedBy: currentUser.uid,
+              fridayBonusPolicyUpdatedAt: nowIso,
+              updatedBy: currentUser.uid,
+              updatedAt: serverTimestamp(),
+            });
+            updatedCount++;
+          } catch (singleErr: any) {
+            failures.push({
+              docId: t.docId,
+              employeeId: t.employeeId,
+              fullName: t.fullName,
+              departmentName: t.deptName,
+              error: singleErr?.message || 'ফায়ারস্টোরে আপডেট ব্যর্থ হয়েছে',
+            });
+          }
+        }
+      }
+    }
+
+    const postSnap = await getDocs(collection(firestoreDb, 'employees'));
+    const postDocs = postSnap.docs.filter((d) => d.data().employmentStatus !== 'Deleted');
+    let yesCount = 0;
+    let noCount = 0;
+    let unassignedCount = 0;
+    for (const d of postDocs) {
+      const data = d.data();
+      if (data.fridayBonusEligible === true) yesCount++;
+      else if (data.fridayBonusEligible === false) noCount++;
+      else unassignedCount++;
+    }
+
+    await writeActivityLog({
+      user: currentUser,
+      action: `বিভাগ অনুযায়ী Friday Bonus Policy বাল্ক আপডেট: ${updatedCount} জন সফল, ${failures.length} জন ব্যর্থ`,
+      module: 'কর্মচারীগণ',
+      recordId: `bulk_friday_policy_${nowIso.slice(0, 10)}`,
+      newValue: `মোট: ${postDocs.length} জন · হ্যাঁ: ${yesCount} · না: ${noCount} · অনির্ধারিত: ${unassignedCount}`,
+    });
+
+    return {
+      totalTargeted: targets.length,
+      updatedCount,
+      failedCount: failures.length,
+      failures,
+      summary: {
+        totalEmployees: postDocs.length,
+        yesCount,
+        noCount,
+        unassignedCount,
+      },
+    };
+  }
+
   // 6. Employees CRUD (Cloud Firestore /employees)
   if (pathname === '/api/employees') {
     if (method === 'GET') {
@@ -2508,28 +2687,109 @@ export async function handleStandaloneApiRequest(
         officialEmployeeNumber,
       });
 
-      const firestorePayload = {
-        ...existingData,
-        employeeId: cleanCode,
-        name: nextName,
+      const nextFridayBonusEligible =
+        body.fridayBonusEligible !== undefined
+          ? body.fridayBonusEligible === true
+            ? true
+            : body.fridayBonusEligible === false
+            ? false
+            : null
+          : existingData.fridayBonusEligible === true
+          ? true
+          : existingData.fridayBonusEligible === false
+          ? false
+          : null;
+
+      const nextFridayBonusPolicyVerified =
+        body.fridayBonusEligible !== undefined
+          ? body.fridayBonusEligible === true || body.fridayBonusEligible === false
+          : existingData.fridayBonusPolicyVerified === true ||
+            existingData.fridayBonusEligible === true ||
+            existingData.fridayBonusEligible === false;
+
+      const fridayPolicyUpdatedFields: Record<string, any> =
+        body.fridayBonusEligible !== undefined &&
+        (body.fridayBonusEligible === true || body.fridayBonusEligible === false)
+          ? {
+              fridayBonusPolicyUpdatedBy: String(currentUser.uid).slice(0, 128),
+              fridayBonusPolicyUpdatedAt: new Date().toISOString().slice(0, 64),
+            }
+          : existingData.fridayBonusPolicyUpdatedBy || existingData.fridayBonusPolicyUpdatedAt
+          ? {
+              ...(existingData.fridayBonusPolicyUpdatedBy
+                ? {
+                    fridayBonusPolicyUpdatedBy: String(
+                      existingData.fridayBonusPolicyUpdatedBy
+                    ).slice(0, 128),
+                  }
+                : {}),
+              ...(existingData.fridayBonusPolicyUpdatedAt
+                ? {
+                    fridayBonusPolicyUpdatedAt: String(
+                      existingData.fridayBonusPolicyUpdatedAt
+                    ).slice(0, 64),
+                  }
+                : {}),
+            }
+          : {};
+
+      const preservedOptionalMeta: Record<string, any> = {};
+      if ('terminationDate' in existingData)
+        preservedOptionalMeta.terminationDate = existingData.terminationDate ?? null;
+      if ('terminationType' in existingData)
+        preservedOptionalMeta.terminationType = existingData.terminationType ?? null;
+      if ('terminationReason' in existingData)
+        preservedOptionalMeta.terminationReason = existingData.terminationReason ?? null;
+      if ('terminationNotes' in existingData)
+        preservedOptionalMeta.terminationNotes = existingData.terminationNotes ?? null;
+      if ('terminatedByName' in existingData)
+        preservedOptionalMeta.terminatedByName = existingData.terminatedByName ?? null;
+      if ('terminatedAt' in existingData)
+        preservedOptionalMeta.terminatedAt = existingData.terminatedAt ?? null;
+      if ('finalSalarySettled' in existingData)
+        preservedOptionalMeta.finalSalarySettled = Boolean(existingData.finalSalarySettled);
+      if ('settledAt' in existingData)
+        preservedOptionalMeta.settledAt = existingData.settledAt ?? null;
+      if ('settledByName' in existingData)
+        preservedOptionalMeta.settledByName = existingData.settledByName ?? null;
+      if ('rehireHistory' in existingData)
+        preservedOptionalMeta.rehireHistory = existingData.rehireHistory ?? null;
+      if (existingData.departmentRawName)
+        preservedOptionalMeta.departmentRawName = String(
+          existingData.departmentRawName
+        ).slice(0, 120);
+      if (existingData.importedSource)
+        preservedOptionalMeta.importedSource = String(existingData.importedSource).slice(0, 200);
+      if (existingData.importBatchId)
+        preservedOptionalMeta.importBatchId = String(existingData.importBatchId).slice(0, 128);
+
+      const firestorePayload: Record<string, any> = {
+        ...preservedOptionalMeta,
+        employeeId: cleanCode.slice(0, 100),
+        name: nextName.slice(0, 200),
         profilePhotoUrl: nextPhoto,
-        mobile: nextMobile,
+        mobile: nextMobile.slice(0, 60),
         emergencyContact: nextEmergency,
         bloodGroup: String(
           body.bloodGroup ?? target.bloodGroup ?? existingData.bloodGroup ?? 'A+'
         )
           .trim()
           .slice(0, 20),
-        email: String(body.email ?? target.email ?? '').trim(),
-        nid: nextNid,
-        dateOfBirth: nextDob,
-        joiningDate: nextJoining,
+        email: String(body.email ?? target.email ?? '').trim().slice(0, 200),
+        nid: nextNid.slice(0, 100),
+        dateOfBirth: nextDob.slice(0, 40),
+        joiningDate: nextJoining.slice(0, 40),
         departmentId: Number(body.departmentId ?? target.departmentId),
         designationId: Number(body.designationId ?? target.designationId),
-        employmentType: String(body.employmentType ?? target.employmentType ?? 'Full Time'),
-        employmentStatus: String(body.employmentStatus ?? target.employmentStatus ?? 'Active'),
+        employmentType: String(body.employmentType ?? target.employmentType ?? 'Full Time').slice(
+          0,
+          60
+        ),
+        employmentStatus: String(
+          body.employmentStatus ?? target.employmentStatus ?? 'Active'
+        ).slice(0, 60),
         basicSalary: Math.max(0, Number(body.basicSalary ?? target.basicSalary ?? 0)),
-        salaryType: String(body.salaryType ?? target.salaryType ?? 'Monthly'),
+        salaryType: String(body.salaryType ?? target.salaryType ?? 'Monthly').slice(0, 60),
         monthlyBonus:
           body.monthlyBonus !== undefined && body.monthlyBonus !== null && body.monthlyBonus !== ''
             ? Math.max(0, Math.round(Number(body.monthlyBonus) || 0))
@@ -2540,33 +2800,11 @@ export async function handleStandaloneApiRequest(
           body.monthlyBonus !== undefined && body.monthlyBonus !== null && body.monthlyBonus !== ''
             ? true
             : existingData.monthlyBonusExplicitlySet === true,
-        fridayBonusEligible:
-          body.fridayBonusEligible !== undefined
-            ? body.fridayBonusEligible === true
-              ? true
-              : body.fridayBonusEligible === false
-              ? false
-              : null
-            : existingData.fridayBonusEligible === true
-            ? true
-            : existingData.fridayBonusEligible === false
-            ? false
-            : null,
-        fridayBonusPolicyVerified:
-          body.fridayBonusEligible !== undefined
-            ? body.fridayBonusEligible === true || body.fridayBonusEligible === false
-            : existingData.fridayBonusPolicyVerified === true ||
-              existingData.fridayBonusEligible === true ||
-              existingData.fridayBonusEligible === false,
-        ...(body.fridayBonusEligible !== undefined &&
-        (body.fridayBonusEligible === true || body.fridayBonusEligible === false)
-          ? {
-              fridayBonusPolicyUpdatedBy: currentUser.uid,
-              fridayBonusPolicyUpdatedAt: new Date().toISOString(),
-            }
-          : {}),
-        currentAddress: nextCurrentAddr,
-        permanentAddress: nextPermanentAddr,
+        fridayBonusEligible: nextFridayBonusEligible,
+        fridayBonusPolicyVerified: nextFridayBonusPolicyVerified,
+        ...fridayPolicyUpdatedFields,
+        currentAddress: nextCurrentAddr.slice(0, 500),
+        permanentAddress: nextPermanentAddr.slice(0, 500),
         officialEmployeeNumber: officialEmployeeNumber.slice(0, 64),
         hasOfficialEmployeeNumber,
         systemEmployeeId: String(
@@ -2582,7 +2820,7 @@ export async function handleStandaloneApiRequest(
             ? Boolean(body.basicSalaryVerifiedByAdmin)
             : existingData.basicSalaryVerifiedByAdmin !== false,
         profileCompletionStatus: completeness.status,
-        missingFields: completeness.missingFields,
+        missingFields: completeness.missingFields.slice(0, 20),
         biometricUserId: String(
           body.biometricUserId ?? existingData.biometricUserId ?? ''
         )
@@ -2598,48 +2836,83 @@ export async function handleStandaloneApiRequest(
         )
           .trim()
           .slice(0, 150),
-        faceEnrollmentStatus: String(
-          body.faceEnrollmentStatus ?? existingData.faceEnrollmentStatus ?? 'NOT_ENROLLED'
-        ),
-        fingerprintEnrollmentStatus: String(
-          body.fingerprintEnrollmentStatus ??
-            existingData.fingerprintEnrollmentStatus ??
-            'NOT_ENROLLED'
-        ),
+        faceEnrollmentStatus: ['NOT_ENROLLED', 'PENDING', 'ENROLLED'].includes(
+          String(body.faceEnrollmentStatus ?? existingData.faceEnrollmentStatus ?? 'NOT_ENROLLED')
+        )
+          ? String(body.faceEnrollmentStatus ?? existingData.faceEnrollmentStatus ?? 'NOT_ENROLLED')
+          : 'NOT_ENROLLED',
+        fingerprintEnrollmentStatus: ['NOT_ENROLLED', 'PENDING', 'ENROLLED'].includes(
+          String(
+            body.fingerprintEnrollmentStatus ??
+              existingData.fingerprintEnrollmentStatus ??
+              'NOT_ENROLLED'
+          )
+        )
+          ? String(
+              body.fingerprintEnrollmentStatus ??
+                existingData.fingerprintEnrollmentStatus ??
+                'NOT_ENROLLED'
+            )
+          : 'NOT_ENROLLED',
         photoStoragePath: String(
           body.photoStoragePath ?? target.photoStoragePath ?? existingData.photoStoragePath ?? ''
         ).slice(0, 480),
         photoFileType: String(
           body.photoFileType ?? target.photoFileType ?? existingData.photoFileType ?? ''
         ).slice(0, 60),
-        photoOriginalSize: Number(
-          body.photoOriginalSize ?? target.photoOriginalSize ?? existingData.photoOriginalSize ?? 0
+        photoOriginalSize: Math.max(
+          0,
+          Number(
+            body.photoOriginalSize ??
+              target.photoOriginalSize ??
+              existingData.photoOriginalSize ??
+              0
+          ) || 0
         ),
-        photoCompressedSize: Number(
-          body.photoCompressedSize ??
-            target.photoCompressedSize ??
-            existingData.photoCompressedSize ??
-            0
+        photoCompressedSize: Math.max(
+          0,
+          Number(
+            body.photoCompressedSize ??
+              target.photoCompressedSize ??
+              existingData.photoCompressedSize ??
+              0
+          ) || 0
         ),
-        createdBy: existingData.createdBy || currentUser.uid,
-        updatedBy: currentUser.uid,
+        createdBy: String(existingData.createdBy || currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       await setDoc(docRef, firestorePayload);
 
+      const fridayPolicyChanged =
+        body.fridayBonusEligible !== undefined &&
+        body.fridayBonusEligible !== existingData.fridayBonusEligible;
+
       await writeActivityLog({
         user: currentUser,
-        action: 'কর্মচারীর তথ্য আপডেট করেছেন',
+        action: fridayPolicyChanged
+          ? `Friday Bonus Policy পরিবর্তন (${nextFridayBonusEligible ? 'হ্যাঁ' : 'না'})`
+          : 'কর্মচারীর তথ্য আপডেট করেছেন',
         module: 'কর্মচারীগণ',
         recordId: target.docId,
         employeeId: cleanCode,
-        newValue: `${firestorePayload.name} (${completeness.label})`,
+        previousValue: fridayPolicyChanged
+          ? existingData.fridayBonusEligible === true
+            ? 'হ্যাঁ'
+            : existingData.fridayBonusEligible === false
+            ? 'না'
+            : 'অনির্ধারিত'
+          : '',
+        newValue: fridayPolicyChanged
+          ? `${firestorePayload.name}: ${nextFridayBonusEligible ? 'হ্যাঁ' : 'না'}`
+          : `${firestorePayload.name} (${completeness.label})`,
       });
 
       return {
         id: target.id,
+        docId: target.docId,
         employeeCode: cleanCode,
         officialEmployeeNumber: firestorePayload.officialEmployeeNumber,
         hasOfficialEmployeeNumber: firestorePayload.hasOfficialEmployeeNumber,
@@ -3572,7 +3845,21 @@ export async function handleStandaloneApiRequest(
     const byEmail = new Map<string, any>();
     for (const u of rawUsers) {
       const key = u.email || u.docId;
-      byEmail.set(key, u);
+      const existing = byEmail.get(key);
+      if (!existing) {
+        byEmail.set(key, u);
+      } else {
+        const existingIsActive = String(existing.status).toUpperCase() === 'ACTIVE';
+        const currentIsActive = String(u.status).toUpperCase() === 'ACTIVE';
+        const currentIsAuthUid = !u.docId.startsWith('user_');
+        const existingIsAuthUid = !existing.docId.startsWith('user_');
+        if (
+          (currentIsActive && !existingIsActive) ||
+          (currentIsActive === existingIsActive && currentIsAuthUid && !existingIsAuthUid)
+        ) {
+          byEmail.set(key, u);
+        }
+      }
     }
     const usersList = ensureUniqueNumericIds(Array.from(byEmail.values()));
 
@@ -3635,10 +3922,11 @@ export async function handleStandaloneApiRequest(
         ? body.assignedDepartmentIds.map(Number)
         : existingData.assignedDepartmentIds || [];
 
+      const nextEmail = String(body.email ?? existingData.email ?? '').trim().toLowerCase();
       const payload: Record<string, any> = {
         uid: existingData.uid || docId,
         name: String(body.name ?? existingData.name ?? '').trim(),
-        email: String(body.email ?? existingData.email ?? '').trim().toLowerCase(),
+        email: nextEmail,
         role: String(body.role ?? existingData.role ?? 'MANAGER').toUpperCase(),
         assignedDepartmentIds,
         status: String(body.status ?? existingData.status ?? 'ACTIVE').toUpperCase(),
@@ -3653,6 +3941,28 @@ export async function handleStandaloneApiRequest(
       }
 
       await setDoc(docRef, payload);
+
+      // Sync any duplicate docs sharing this email (e.g. Firebase Auth UID doc + user_N)
+      if (nextEmail) {
+        const dupSnap = await getDocs(
+          query(collection(firestoreDb, 'users'), where('email', '==', nextEmail))
+        );
+        for (const dupDoc of dupSnap.docs) {
+          if (dupDoc.id === docId) continue;
+          const dupData = dupDoc.data();
+          await setDoc(doc(firestoreDb, 'users', dupDoc.id), {
+            uid: dupData.uid || dupDoc.id,
+            name: payload.name,
+            email: nextEmail,
+            role: payload.role,
+            assignedDepartmentIds,
+            status: payload.status,
+            ...(payload.passwordHint ? { passwordHint: payload.passwordHint } : {}),
+            createdAt: dupData.createdAt || serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
 
       await writeActivityLog({
         user: currentUser,
