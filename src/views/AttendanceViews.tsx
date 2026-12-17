@@ -1,14 +1,21 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Plus, Edit2, Trash2, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Calendar } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { getLeaveTypeLabel } from '../utils/formatters.ts';
+import { BENGALI_MONTHS, formatTaka, getLeaveTypeLabel } from '../utils/formatters.ts';
 import { calculateLeaveDaysCount, getDatesBetween, isFridayDate } from '../shared/salaryEngine.ts';
+import {
+  getDhakaNowParts,
+  getDhakaTodayYMD,
+  getSelectableYears,
+} from '../shared/dhakaCalendar.ts';
+import { MonthlyCalendarSummaryCard } from '../components/MonthlyCalendarSummaryCard.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import {
   leaveService,
   absenceService,
   employeeService,
   departmentService,
+  reportService,
 } from '../services/firebaseServices.ts';
 
 interface AttendanceProps {
@@ -30,14 +37,16 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState<'ALL' | 'CURRENT'>('ALL');
 
+  const initialDhakaToday = getDhakaTodayYMD();
+
   // Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [employeeId, setEmployeeId] = useState('');
   const [leaveType, setLeaveType] = useState('Casual');
   const [isPaid, setIsPaid] = useState(true);
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState(initialDhakaToday);
+  const [endDate, setEndDate] = useState(initialDhakaToday);
   const [reason, setReason] = useState('');
   const [status, setStatus] = useState('Approved');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
@@ -64,7 +73,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
     loadData();
   }, []);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getDhakaTodayYMD();
 
   const filteredLeaves = useMemo(() => {
     return leavesList.filter((l) => {
@@ -126,11 +135,11 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">ছুটি ব্যবস্থাপনা (Leave Management)</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-lg font-bold text-[#1C1917]">ছুটি ব্যবস্থাপনা (Leave Management)</h2>
+            <p className="text-xs text-[#57534E] mt-0.5">
               অনুমোদিত ছুটি কখনোই অনুপস্থিতি হিসেবে গণ্য হবে না। তবে শুক্রবারে ছুটি থাকলে সেদিনের ওভারটাইম যুক্ত হবে না।
             </p>
           </div>
@@ -146,7 +155,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
               setStatus('Approved');
               setModalOpen(true);
             }}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
           >
             <Plus className="w-4 h-4" />
             <span>ছুটি যোগ করুন</span>
@@ -154,13 +163,13 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg">
             <button
               onClick={() => setViewMode('ALL')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 viewMode === 'ALL'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#14532D] text-white font-semibold'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
               }`}
             >
               সকল ছুটির ইতিহাস
@@ -169,8 +178,8 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
               onClick={() => setViewMode('CURRENT')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 viewMode === 'CURRENT'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#14532D] text-white font-semibold'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
               }`}
             >
               বর্তমানে ছুটিতে থাকা কর্মচারী
@@ -181,7 +190,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+              className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
             >
               <option value="ALL">সকল বিভাগ</option>
               {departmentsList.map((d) => (
@@ -194,7 +203,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
             <select
               value={empFilter}
               onChange={(e) => setEmpFilter(e.target.value)}
-              className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+              className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
             >
               <option value="ALL">সকল কর্মচারী</option>
               {employeesList.map((e) => (
@@ -207,15 +216,15 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : filteredLeaves.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">কোনো ছুটির রেকর্ড পাওয়া যায়নি।</div>
+          <div className="p-10 text-center text-sm text-[#57534E]">কোনো ছুটির রেকর্ড পাওয়া যায়নি।</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-4">কর্মচারীর নাম</th>
                   <th className="py-3 px-4">বিভাগ</th>
@@ -229,41 +238,41 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                   {!isManager && <th className="py-3 px-4 text-right">অ্যাকশন</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {filteredLeaves.map((lv) => (
-                  <tr key={lv.id} className="hover:bg-slate-50">
+                  <tr key={lv.id} className="hover:bg-[#FAF9F6] transition-colors">
                     <td className="py-3 px-4">
                       <button
                         onClick={() => onSelectEmployee(lv.employeeId)}
-                        className="font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                        className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
                       >
                         {lv.employeeName}
                       </button>
-                      <div className="text-[11px] font-mono-num text-slate-400">
+                      <div className="text-[11px] font-mono-num text-[#78716C]">
                         {lv.employeeCode}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-slate-600 text-xs">{lv.departmentName}</td>
+                    <td className="py-3 px-4 text-[#57534E] text-xs">{lv.departmentName}</td>
                     <td className="py-3 px-4 text-xs">
-                      <div>{getLeaveTypeLabel(lv.leaveType)}</div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[#1C1917] font-medium">{getLeaveTypeLabel(lv.leaveType)}</div>
+                      <div className="text-[11px] text-[#78716C]">
                         {lv.isPaid ? 'সবেতন ছুটি (Paid)' : 'বিনা বেতনে (Unpaid)'}
                       </div>
                     </td>
-                    <td className="py-3 px-4 font-mono-num text-xs">{lv.startDate}</td>
-                    <td className="py-3 px-4 font-mono-num text-xs">{lv.endDate}</td>
-                    <td className="py-3 px-4 text-right font-mono-num font-semibold">
+                    <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{lv.startDate}</td>
+                    <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{lv.endDate}</td>
+                    <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#1C1917]">
                       {lv.totalDays} দিন
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">{lv.reason}</td>
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{lv.reason}</td>
                     <td className="py-3 px-4 text-xs">
                       <span
                         className={
                           lv.status === 'Approved'
-                            ? 'text-emerald-700 font-semibold'
+                            ? 'text-[#15803D] font-semibold'
                             : lv.status === 'Rejected'
-                            ? 'text-red-600 font-semibold'
-                            : 'text-amber-600 font-semibold'
+                            ? 'text-[#B91C1C] font-semibold'
+                            : 'text-[#B45309] font-semibold'
                         }
                       >
                         {lv.status === 'Approved'
@@ -273,7 +282,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                           : 'অপেক্ষমাণ'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-500">{lv.addedByName}</td>
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{lv.addedByName}</td>
                     {!isManager && (
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1">
@@ -289,13 +298,13 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                               setStatus(lv.status);
                               setModalOpen(true);
                             }}
-                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+                            className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => setDeleteTarget(lv)}
-                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md"
+                            className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -311,25 +320,25 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full p-6 shadow-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'ছুটির রেকর্ড সম্পাদনা করুন' : 'নতুন ছুটি যোগ করুন'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400">
+              <button onClick={() => setModalOpen(false)} className="text-[#57534E] hover:text-[#1C1917]">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
               {!editingId && (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">কর্মচারী *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
                   <select
                     required
                     value={employeeId}
                     onChange={(e) => setEmployeeId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="">নির্বাচন করুন</option>
                     {employeesList.map((emp) => (
@@ -343,11 +352,11 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ছুটির ধরন *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">ছুটির ধরন *</label>
                   <select
                     value={leaveType}
                     onChange={(e) => setLeaveType(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="Casual">Casual (নৈমিত্তিক)</option>
                     <option value="Sick">Sick (অসুস্থতাজনিত)</option>
@@ -357,11 +366,11 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">বেতন সমন্বয়</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">বেতন সমন্বয়</label>
                   <select
                     value={isPaid ? 'PAID' : 'UNPAID'}
                     onChange={(e) => setIsPaid(e.target.value === 'PAID')}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="PAID">সবেতন ছুটি (Paid Leave)</option>
                     <option value="UNPAID">বিনা বেতনে ছুটি (Unpaid Leave)</option>
@@ -371,51 +380,51 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">শুরুর তারিখ *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">শুরুর তারিখ *</label>
                   <input
                     type="date"
                     required
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">শেষ তারিখ *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">শেষ তারিখ *</label>
                   <input
                     type="date"
                     required
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                 </div>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex items-center justify-between">
-                <span className="text-slate-600">স্বয়ংক্রিয় হিসাবকৃত মোট ছুটির দিন:</span>
-                <span className="font-mono-num font-bold text-slate-900 text-sm">
+              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-3 flex items-center justify-between">
+                <span className="text-[#57534E]">স্বয়ংক্রিয় হিসাবকৃত মোট ছুটির দিন:</span>
+                <span className="font-mono-num font-bold text-[#1C1917] text-sm">
                   {computedDays} দিন
                 </span>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">ছুটির কারণ *</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">ছুটির কারণ *</label>
                 <input
                   type="text"
                   required
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">স্ট্যাটাস</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">স্ট্যাটাস</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                 >
                   <option value="Approved">Approved (অনুমোদিত)</option>
                   <option value="Pending">Pending (অপেক্ষমাণ)</option>
@@ -423,17 +432,17 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                 </select>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-lg"
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
                 >
                   সংরক্ষণ করুন
                 </button>
@@ -456,11 +465,18 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showToast }) => {
   const { apiFetch, user } = useAuth();
   const isManager = user?.role === 'MANAGER';
+  const dhakaNow = getDhakaNowParts();
 
   const [absencesList, setAbsencesList] = useState<any[]>([]);
   const [employeesList, setEmployeesList] = useState<any[]>([]);
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const [viewSection, setViewSection] = useState<'RECORDS' | 'MONTHLY'>('MONTHLY');
+  const [summaryMonth, setSummaryMonth] = useState(dhakaNow.month);
+  const [summaryYear, setSummaryYear] = useState(dhakaNow.year);
+  const [monthlySummary, setMonthlySummary] = useState<any>(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
 
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [empFilter, setEmpFilter] = useState('ALL');
@@ -470,10 +486,22 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [employeeId, setEmployeeId] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(dhakaNow.ymd);
+  const [endDate, setEndDate] = useState(dhakaNow.ymd);
   const [reason, setReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
+
+  const loadMonthlySummary = async (yr = summaryYear, mo = summaryMonth, dept = deptFilter) => {
+    setLoadingSummary(true);
+    try {
+      const res = await reportService.getMonthlyAttendanceSummary(apiFetch, yr, mo, dept);
+      setMonthlySummary(res);
+    } catch (err: any) {
+      showToast(err.message || 'মাসিক উপস্থিতি হিসাব লোড করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setLoadingSummary(false);
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -497,6 +525,10 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
     loadData();
   }, []);
 
+  useEffect(() => {
+    loadMonthlySummary(summaryYear, summaryMonth, deptFilter);
+  }, [summaryYear, summaryMonth, deptFilter]);
+
   const filteredAbsences = useMemo(() => {
     return absencesList.filter((a) => {
       if (deptFilter !== 'ALL' && String(a.departmentId) !== deptFilter) return false;
@@ -505,6 +537,14 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
       return true;
     });
   }, [absencesList, deptFilter, empFilter, dateFilter]);
+
+  const filteredMonthlyRows = useMemo(() => {
+    const rows: any[] = monthlySummary?.rows || [];
+    return rows.filter((r) => {
+      if (empFilter !== 'ALL' && String(r.employeeId) !== empFilter) return false;
+      return true;
+    });
+  }, [monthlySummary, empFilter]);
 
   const computedAbsenceDays = editingId ? 1 : calculateLeaveDaysCount(date, endDate);
   const rangeDates = useMemo(
@@ -537,7 +577,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
         );
       }
       setModalOpen(false);
-      await loadData();
+      await Promise.all([loadData(), loadMonthlySummary()]);
     } catch (err: any) {
       showToast(err.message, 'error');
     }
@@ -549,7 +589,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
       await absenceService.remove(apiFetch, deleteTarget.id);
       showToast('অনুপস্থিতির রেকর্ড মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
-      await loadData();
+      await Promise.all([loadData(), loadMonthlySummary()]);
     } catch (err: any) {
       showToast(err.message, 'error');
       setDeleteTarget(null);
@@ -558,19 +598,19 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              অনুপস্থিত ব্যবস্থাপনা (Absence Management)
+            <h2 className="text-lg font-bold text-[#1C1917]">
+              উপস্থিতি ও অনুপস্থিতি ব্যবস্থাপনা (Attendance & Absence)
             </h2>
-            <p className="text-xs text-slate-500">
-              সক্রিয় কর্মচারীগণ ডিফল্টভাবে উপস্থিত থাকেন। শুধুমাত্র অনুপস্থিত হলে এখানে রেকর্ড যোগ করুন (শুক্রবার অনুপস্থিত থাকলে ওভারটাইম কাটা যাবে)।
+            <p className="text-xs text-[#57534E] mt-0.5">
+              সক্রিয় কর্মচারীগণ ডিফল্টভাবে উপস্থিত থাকেন। মাসিক ক্যালেন্ডার অনুযায়ী প্রকৃত শুক্রবার (৪ বা ৫ দিন) ও কার্যদিবস হিসাব হয়।
             </p>
           </div>
           <button
             onClick={() => {
-              const today = new Date().toISOString().split('T')[0];
+              const today = getDhakaTodayYMD();
               setEditingId(null);
               setEmployeeId(employeesList[0]?.id ? String(employeesList[0].id) : '');
               setDate(today);
@@ -578,18 +618,73 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
               setReason('ব্যক্তিগত কারণে অনুপস্থিত');
               setModalOpen(true);
             }}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
           >
             <Plus className="w-4 h-4" />
             <span>অনুপস্থিতি যুক্ত করুন</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+        {/* Sub-view Switcher & Month/Year Picker */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-1 p-1 bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setViewSection('MONTHLY')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1.5 ${
+                viewSection === 'MONTHLY'
+                  ? 'bg-[#14532D] text-white font-semibold'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>মাসিক ক্যালেন্ডার ও উপস্থিতি হিসাব</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewSection('RECORDS')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                viewSection === 'RECORDS'
+                  ? 'bg-[#14532D] text-white font-semibold'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
+              }`}
+            >
+              অনুপস্থিতির রেকর্ড ({filteredAbsences.length})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={summaryMonth}
+              onChange={(e) => setSummaryMonth(Number(e.target.value))}
+              className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
+            >
+              {BENGALI_MONTHS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={summaryYear}
+              onChange={(e) => setSummaryYear(Number(e.target.value))}
+              className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white font-mono-num"
+            >
+              {getSelectableYears(summaryYear).map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             <option value="ALL">সকল বিভাগ</option>
             {departmentsList.map((d) => (
@@ -602,7 +697,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
           <select
             value={empFilter}
             onChange={(e) => setEmpFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             <option value="ALL">সকল কর্মচারী</option>
             {employeesList.map((e) => (
@@ -616,13 +711,16 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
             <input
               type="date"
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono-num"
+              onChange={(e) => {
+                setDateFilter(e.target.value);
+                if (e.target.value) setViewSection('RECORDS');
+              }}
+              className="w-full px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg font-mono-num"
             />
             {dateFilter && (
               <button
                 onClick={() => setDateFilter('')}
-                className="px-2.5 py-2 text-xs text-slate-600 bg-slate-100 rounded-lg"
+                className="px-2.5 py-2 text-xs text-[#1C1917] bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg"
               >
                 সব
               </button>
@@ -631,17 +729,120 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      {/* Dynamic Monthly Calendar Summary Card */}
+      <MonthlyCalendarSummaryCard
+        year={summaryYear}
+        month={summaryMonth}
+        rows={filteredMonthlyRows}
+        showOvertimePay={!isManager}
+      />
+
+      {/* Per-Employee Monthly Attendance & Friday Duty Table */}
+      {viewSection === 'MONTHLY' && (
+        <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
+          {loadingSummary ? (
+            <div className="p-8 text-center text-sm text-[#57534E]">
+              মাসিক ক্যালেন্ডার ও উপস্থিতি হিসাব হচ্ছে...
+            </div>
+          ) : filteredMonthlyRows.length === 0 ? (
+            <div className="p-10 text-center text-sm text-[#57534E]">
+              নির্বাচিত মাস ও ফিল্টারে কোনো কর্মচারীর তথ্য পাওয়া যায়নি।
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] font-semibold text-[#57534E]">
+                  <tr>
+                    <th className="py-3 px-3">কর্মচারী</th>
+                    <th className="py-3 px-3">বিভাগ</th>
+                    <th className="py-3 px-2.5 text-center">ক্যালেন্ডার দিন</th>
+                    <th className="py-3 px-2.5 text-center">মোট শুক্রবার</th>
+                    <th className="py-3 px-2.5 text-center">কার্যদিবস</th>
+                    <th className="py-3 px-2.5 text-center">উপস্থিতি</th>
+                    <th className="py-3 px-2.5 text-center">অনুপস্থিতি</th>
+                    <th className="py-3 px-2.5 text-center">ছুটি</th>
+                    <th className="py-3 px-2.5 text-center">শুক্র ডিউটি</th>
+                    <th className="py-3 px-2.5 text-center">শুক্র অনুপস্থিত</th>
+                    {!isManager && <th className="py-3 px-2.5 text-center">শুক্র নীতি</th>}
+                    <th className="py-3 px-2.5 text-center">শুক্র অতিরিক্ত দিন</th>
+                    {!isManager && (
+                      <th className="py-3 px-3 text-right">শুক্রবার অতিরিক্ত বেতন</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB] font-mono-num">
+                  {filteredMonthlyRows.map((row) => (
+                    <tr key={row.employeeId} className="hover:bg-[#FAF9F6] transition-colors">
+                      <td className="py-3 px-3 font-sans">
+                        <button
+                          onClick={() => onSelectEmployee(row.employeeId)}
+                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                        >
+                          {row.fullName}
+                        </button>
+                        <div className="text-[11px] font-mono-num text-[#78716C]">
+                          {row.employeeCode}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-sans text-[#57534E]">{row.departmentName}</td>
+                      <td className="py-3 px-2.5 text-center">{row.totalCalendarDays}</td>
+                      <td className="py-3 px-2.5 text-center">{row.totalFridaysInMonth}</td>
+                      <td className="py-3 px-2.5 text-center">{row.totalWorkingDaysInMonth}</td>
+                      <td className="py-3 px-2.5 text-center font-semibold text-[#1C1917]">
+                        {row.totalPresentDays}
+                      </td>
+                      <td className="py-3 px-2.5 text-center text-[#B91C1C] font-semibold">
+                        {row.totalAbsenceDays}
+                      </td>
+                      <td className="py-3 px-2.5 text-center text-[#B45309]">
+                        {row.approvedLeaveDays}
+                      </td>
+                      <td className="py-3 px-2.5 text-center font-semibold text-[#15803D]">
+                        {row.fridayWorkedDays}/{row.totalFridaysInMonth}
+                      </td>
+                      <td className="py-3 px-2.5 text-center text-[#78716C]">
+                        {row.fridayNotWorkedDays}
+                      </td>
+                      {!isManager && (
+                        <td className="py-3 px-2.5 text-center font-sans">
+                          {row.fridayBonusEligible === true ? (
+                            <span className="font-semibold text-[#15803D]">হ্যাঁ</span>
+                          ) : row.fridayBonusEligible === false ? (
+                            <span className="text-[#57534E]">না</span>
+                          ) : (
+                            <span className="font-semibold text-[#B45309]">যাচাই বাকি</span>
+                          )}
+                        </td>
+                      )}
+                      <td className="py-3 px-2.5 text-center font-bold text-[#14532D]">
+                        {row.fridayExtraPayableDays ?? row.approvedAdditionalDutyDays}
+                      </td>
+                      {!isManager && (
+                        <td className="py-3 px-3 text-right font-semibold text-[#14532D]">
+                          {formatTaka(row.overtimePay)}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {viewSection === 'RECORDS' && (
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : filteredAbsences.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-10 text-center text-sm text-[#57534E]">
             কোনো অনুপস্থিতির রেকর্ড পাওয়া যায়নি।
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-4">কর্মচারী</th>
                   <th className="py-3 px-4">বিভাগ</th>
@@ -653,40 +854,40 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                   {!isManager && <th className="py-3 px-4 text-right">অ্যাকশন</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {filteredAbsences.map((ab) => {
                   const isFri = isFridayDate(ab.date);
                   return (
-                    <tr key={ab.id} className="hover:bg-slate-50">
+                    <tr key={ab.id} className="hover:bg-[#FAF9F6] transition-colors">
                       <td className="py-3 px-4">
                         <button
                           onClick={() => onSelectEmployee(ab.employeeId)}
-                          className="font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
                         >
                           {ab.employeeName}
                         </button>
-                        <div className="text-[11px] font-mono-num text-slate-400">
+                        <div className="text-[11px] font-mono-num text-[#78716C]">
                           {ab.employeeCode}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{ab.departmentName}</td>
-                      <td className="py-3 px-4 font-mono-num text-xs font-semibold text-red-600">
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{ab.departmentName}</td>
+                      <td className="py-3 px-4 font-mono-num text-xs font-semibold text-[#B91C1C]">
                         {ab.date}
                       </td>
                       <td className="py-3 px-4 text-xs">
                         {isFri ? (
-                          <span className="text-amber-700 font-medium">
+                          <span className="text-[#B45309] font-medium">
                             শুক্রবার (১টি ওভারটাইম কর্তন)
                           </span>
                         ) : (
-                          <span className="text-slate-600">
+                          <span className="text-[#57534E]">
                             সাধারণ কর্মদিবস (১ দিন উপস্থিতি কর্তন)
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">{ab.reason}</td>
-                      <td className="py-3 px-4 text-xs text-slate-500">{ab.addedByName}</td>
-                      <td className="py-3 px-4 text-xs font-mono-num text-slate-400">
+                      <td className="py-3 px-4 text-xs text-[#1C1917]">{ab.reason}</td>
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{ab.addedByName}</td>
+                      <td className="py-3 px-4 text-xs font-mono-num text-[#78716C]">
                         {new Date(ab.createdAt).toLocaleString('bn-BD')}
                       </td>
                       {!isManager && (
@@ -701,13 +902,13 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                                 setReason(ab.reason);
                                 setModalOpen(true);
                               }}
-                              className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+                              className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
                             >
                               <Edit2 className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => setDeleteTarget(ab)}
-                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md"
+                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -722,27 +923,28 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
           </div>
         )}
       </div>
+      )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'অনুপস্থিতি সম্পাদনা করুন' : 'অনুপস্থিতি রেকর্ড যুক্ত করুন'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400">
+              <button onClick={() => setModalOpen(false)} className="text-[#57534E] hover:text-[#1C1917]">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
               {!editingId && (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">কর্মচারী *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
                   <select
                     required
                     value={employeeId}
                     onChange={(e) => setEmployeeId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="">নির্বাচন করুন</option>
                     {employeesList.map((emp) => (
@@ -756,16 +958,16 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
 
               {editingId ? (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">তারিখ *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">তারিখ *</label>
                   <input
                     type="date"
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                   {isFridayDate(date) && (
-                    <p className="text-[11px] text-amber-700 mt-1">
+                    <p className="text-[11px] text-[#B45309] mt-1">
                       নির্বাচিত তারিখটি শুক্রবার। এই তারিখে অনুপস্থিত থাকলে উক্ত কর্মচারীর ১টি শুক্রবারের ওভারটাইম কমে যাবে।
                     </p>
                   )}
@@ -774,7 +976,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
+                      <label className="block font-semibold text-[#1C1917] mb-1">
                         শুরুর তারিখ *
                       </label>
                       <input
@@ -788,11 +990,11 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                             setEndDate(nextStart);
                           }
                         }}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                        className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
+                      <label className="block font-semibold text-[#1C1917] mb-1">
                         শেষ তারিখ *
                       </label>
                       <input
@@ -801,20 +1003,20 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                         min={date}
                         value={endDate}
                         onChange={(e) => setEndDate(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                        className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                       />
                     </div>
                   </div>
 
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex items-center justify-between">
-                    <span className="text-slate-600">মোট অনুপস্থিতির দিন:</span>
-                    <span className="font-mono-num font-bold text-slate-900 text-sm">
+                  <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-3 flex items-center justify-between">
+                    <span className="text-[#57534E]">মোট অনুপস্থিতির দিন:</span>
+                    <span className="font-mono-num font-bold text-[#1C1917] text-sm">
                       {computedAbsenceDays} দিন
                     </span>
                   </div>
 
                   {hasFridayInRange && (
-                    <p className="text-[11px] text-amber-700">
+                    <p className="text-[11px] text-[#B45309]">
                       নির্বাচিত তারিখের মধ্যে শুক্রবার রয়েছে। শুক্রবারে অনুপস্থিত থাকলে উক্ত কর্মচারীর শুক্রবারের ওভারটাইম কমে যাবে।
                     </p>
                   )}
@@ -822,28 +1024,28 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
               )}
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">কারণ *</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">কারণ *</label>
                 <input
                   type="text"
                   required
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="যেমন: অসুস্থতা বা না জানিয়ে অনুপস্থিত"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-lg"
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
                 >
                   সংরক্ষণ করুন
                 </button>

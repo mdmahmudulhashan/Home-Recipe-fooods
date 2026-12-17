@@ -12,6 +12,7 @@ import {
   idCardService,
 } from '../services/firebaseServices.ts';
 import { OptimizedImageUploader } from '../components/OptimizedImageUploader.tsx';
+import { getDhakaDateYMDFromTimestamp } from '../shared/dhakaCalendar.ts';
 
 interface AdminViewProps {
   showToast: (msg: string, type?: 'success' | 'error') => void;
@@ -113,12 +114,12 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="text-lg font-bold text-[#1C1917]">
             ইউজার পারমিশন ও রোল ব্যবস্থাপনা (User Permissions)
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[#57534E] mt-0.5">
             শুধুমাত্র সুপার অ্যাডমিন নতুন অ্যাডমিন/ম্যানেজার তৈরি এবং বিভাগভিত্তিক পারমিশন নির্ধারণ করতে পারেন।
           </p>
         </div>
@@ -133,20 +134,20 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
             setStatus('ACTIVE');
             setModalOpen(true);
           }}
-          className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
+          className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>নতুন ইউজার তৈরি করুন</span>
         </button>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-6">নাম (Name)</th>
                   <th className="py-3 px-6">Email</th>
@@ -156,17 +157,17 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                   <th className="py-3 px-6 text-right">অ্যাকশন</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {usersList.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50">
-                    <td className="py-3.5 px-6 font-semibold text-slate-900">{u.name}</td>
-                    <td className="py-3.5 px-6 font-mono-num text-xs text-slate-600">
+                  <tr key={u.id} className="hover:bg-[#FAF9F6] transition-colors">
+                    <td className="py-3.5 px-6 font-semibold text-[#1C1917]">{u.name}</td>
+                    <td className="py-3.5 px-6 font-mono-num text-xs text-[#57534E]">
                       {u.email}
                     </td>
-                    <td className="py-3.5 px-6 text-xs font-semibold text-slate-800">
+                    <td className="py-3.5 px-6 text-xs font-semibold text-[#1C1917]">
                       {getRoleLabel(u.role)}
                     </td>
-                    <td className="py-3.5 px-6 text-xs text-slate-600">
+                    <td className="py-3.5 px-6 text-xs text-[#57534E]">
                       {u.role === 'MANAGER'
                         ? u.assignedDepartmentNames?.length > 0
                           ? u.assignedDepartmentNames.join(' · ')
@@ -177,8 +178,8 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                       <span
                         className={
                           u.status === 'ACTIVE'
-                            ? 'text-emerald-700 font-semibold'
-                            : 'text-red-600 font-semibold'
+                            ? 'text-[#15803D] font-semibold'
+                            : 'text-[#B91C1C] font-semibold'
                         }
                       >
                         {u.status === 'ACTIVE' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
@@ -197,7 +198,7 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                             setStatus(u.status);
                             setModalOpen(true);
                           }}
-                          className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md inline-flex items-center gap-1"
+                          className="px-3 py-1.5 text-xs font-medium text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-md inline-flex items-center gap-1 transition-colors"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                           <span>পারমিশন ও পাসওয়ার্ড</span>
@@ -207,7 +208,7 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                             <button
                               onClick={() => setDeleteTarget(u)}
                               title="ইউজার মুছে ফেলুন"
-                              className="px-2.5 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-md inline-flex items-center gap-1 transition-colors"
+                              className="px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] rounded-md inline-flex items-center gap-1 transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               <span>মুছুন</span>
@@ -224,49 +225,49 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full p-6 shadow-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'ইউজার পারমিশন ও পাসওয়ার্ড রিসেট' : 'নতুন ইউজার তৈরি করুন'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400">
+              <button onClick={() => setModalOpen(false)} className="text-[#57534E] hover:text-[#1C1917]">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">নাম *</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">নাম *</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Email *</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">Email *</label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-semibold text-[#1C1917] mb-1">
                     রোল (Role) *
                   </label>
                   <select
                     value={role}
                     onChange={(e) => setRole(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="MANAGER">Manager (বিভাগীয় ম্যানেজার)</option>
                     <option value="ADMIN">Admin (এইচআর অ্যাডমিন)</option>
@@ -275,11 +276,11 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">স্ট্যাটাস</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">স্ট্যাটাস</label>
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="ACTIVE">সক্রিয় (Active)</option>
                     <option value="INACTIVE">নিষ্ক্রিয় (Inactive)</option>
@@ -289,10 +290,10 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
 
               {role === 'MANAGER' && (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1.5">
+                  <label className="block font-semibold text-[#1C1917] mb-1.5">
                     ম্যানেজারের জন্য অনুমোদিত বিভাগসমূহ নির্বাচন করুন:
                   </label>
-                  <div className="border border-slate-200 rounded-lg p-3 space-y-2 max-h-40 overflow-y-auto bg-slate-50">
+                  <div className="border border-[#E5E7EB] rounded-lg p-3 space-y-2 max-h-40 overflow-y-auto bg-[#FAF9F6]">
                     {departmentsList.map((dept) => (
                       <label key={dept.id} className="flex items-center gap-2 cursor-pointer">
                         <input
@@ -307,9 +308,9 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                               );
                             }
                           }}
-                          className="rounded border-slate-300 text-emerald-600"
+                          className="rounded border-[#D6D3D1] text-[#14532D]"
                         />
-                        <span className="font-medium text-slate-800">{dept.name}</span>
+                        <span className="font-medium text-[#1C1917]">{dept.name}</span>
                       </label>
                     ))}
                   </div>
@@ -317,7 +318,7 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
               )}
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-semibold text-[#1C1917] mb-1">
                   {editingId
                     ? 'নতুন পাসওয়ার্ড রিসেট করুন (পরিবর্তন না করতে চাইলে ফাঁকা রাখুন)'
                     : 'প্রাথমিক পাসওয়ার্ড *'}
@@ -328,22 +329,22 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="কমপক্ষে ৬ অক্ষর"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-lg disabled:opacity-50"
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
                   {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
@@ -411,7 +412,7 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
         if (!match) return false;
       }
       if (dateFilter) {
-        const logDate = new Date(l.createdAt).toISOString().split('T')[0];
+        const logDate = getDhakaDateYMDFromTimestamp(l.createdAt);
         if (logDate !== dateFilter) return false;
       }
       return true;
@@ -420,12 +421,12 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="text-lg font-bold text-[#1C1917]">
             সিস্টেম অ্যাক্টিভিটি ও অডিট লগ (Activity Log)
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[#57534E] mt-0.5">
             সিস্টেমের সকল গুরুত্বপূর্ণ পরিবর্তন স্বয়ংক্রিয়ভাবে এখানে লিপিবদ্ধ হয়। অডিট লগ কেউ মুছে ফেলতে বা পরিবর্তন করতে পারে না।
           </p>
         </div>
@@ -436,13 +437,13 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
             value={userSearch}
             onChange={(e) => setUserSearch(e.target.value)}
             placeholder="ইউজার, অ্যাকশন বা রেকর্ড দিয়ে খুঁজুন..."
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           />
 
           <select
             value={moduleFilter}
             onChange={(e) => setModuleFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             <option value="ALL">সকল মডিউল (All Modules)</option>
             {modules.map((m) => (
@@ -456,22 +457,22 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
             type="date"
             value={dateFilter}
             onChange={(e) => setDateFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono-num"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg font-mono-num bg-white"
           />
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : filteredLogs.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-10 text-center text-sm text-[#57534E]">
             কোনো অ্যাক্টিভিটি লগ পাওয়া যায়নি।
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-4">তারিখ ও সময়</th>
                   <th className="py-3 px-4">ব্যবহারকারী ও রোল</th>
@@ -481,20 +482,20 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
                   <th className="py-3 px-4">পূর্বের মান → নতুন মান</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {filteredLogs.map((l) => (
-                  <tr key={l.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono-num text-slate-500 whitespace-nowrap">
+                  <tr key={l.id} className="hover:bg-[#FAF9F6] transition-colors">
+                    <td className="py-3 px-4 font-mono-num text-[#57534E] whitespace-nowrap">
                       {new Date(l.createdAt).toLocaleString('bn-BD')}
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900">{l.userName}</div>
-                      <div className="text-[11px] text-slate-400">{l.userRole}</div>
+                      <div className="font-semibold text-[#1C1917]">{l.userName}</div>
+                      <div className="text-[11px] text-[#78716C]">{l.userRole}</div>
                     </td>
-                    <td className="py-3 px-4 font-medium text-slate-700">{l.module}</td>
-                    <td className="py-3 px-4 font-semibold text-emerald-700">{l.action}</td>
-                    <td className="py-3 px-4 text-slate-800">{l.recordInfo}</td>
-                    <td className="py-3 px-4 font-mono-num text-[11px] text-slate-500 max-w-xs truncate">
+                    <td className="py-3 px-4 font-medium text-[#1C1917]">{l.module}</td>
+                    <td className="py-3 px-4 font-semibold text-[#14532D]">{l.action}</td>
+                    <td className="py-3 px-4 text-[#1C1917]">{l.recordInfo}</td>
+                    <td className="py-3 px-4 font-mono-num text-[11px] text-[#57534E] max-w-xs truncate">
                       {l.previousValue ? `পূর্ব: ${l.previousValue} | ` : ''}
                       {l.newValue ? `নতুন: ${l.newValue}` : '-'}
                     </td>
@@ -600,18 +601,18 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Password Change Card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6">
-        <div className="flex items-center gap-2 pb-4 border-b border-slate-200">
-          <KeyRound className="w-5 h-5 text-emerald-600" />
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-6">
+        <div className="flex items-center gap-2 pb-4 border-b border-[#E5E7EB]">
+          <KeyRound className="w-5 h-5 text-[#14532D]" />
           <div>
-            <h3 className="text-base font-bold text-slate-900">পাসওয়ার্ড পরিবর্তন করুন</h3>
-            <p className="text-xs text-slate-500">আপনার অ্যাকাউন্টের নিরাপত্তা নিশ্চিত করুন</p>
+            <h3 className="text-base font-bold text-[#1C1917]">পাসওয়ার্ড পরিবর্তন করুন</h3>
+            <p className="text-xs text-[#57534E]">আপনার অ্যাকাউন্টের নিরাপত্তা নিশ্চিত করুন</p>
           </div>
         </div>
 
         <form onSubmit={handlePasswordChange} className="space-y-4 mt-5 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">
+            <label className="block font-semibold text-[#1C1917] mb-1">
               বর্তমান পাসওয়ার্ড (Current Password) *
             </label>
             <input
@@ -619,12 +620,12 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
             />
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">
+            <label className="block font-semibold text-[#1C1917] mb-1">
               নতুন পাসওয়ার্ড (New Password) *
             </label>
             <input
@@ -633,12 +634,12 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
               minLength={6}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
             />
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">
+            <label className="block font-semibold text-[#1C1917] mb-1">
               নতুন পাসওয়ার্ড নিশ্চিত করুন (Confirm New Password) *
             </label>
             <input
@@ -647,14 +648,14 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
               minLength={6}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
             />
           </div>
 
           <button
             type="submit"
             disabled={changingPass}
-            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg transition-colors"
+            className="px-5 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg transition-colors"
           >
             {changingPass ? 'পরিবর্তন হচ্ছে...' : 'পাসওয়ার্ড আপডেট করুন'}
           </button>
@@ -663,14 +664,14 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
       {/* Super Admin Company & Calculation Settings */}
       {isSuperAdmin && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6">
-          <div className="flex items-center gap-2 pb-4 border-b border-slate-200">
-            <Shield className="w-5 h-5 text-slate-800" />
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-6">
+          <div className="flex items-center gap-2 pb-4 border-b border-[#E5E7EB]">
+            <Shield className="w-5 h-5 text-[#14532D]" />
             <div>
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 প্রতিষ্ঠান ও বেতন ক্যালকুলেশন সেটিংস (Super Admin)
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#57534E]">
                 সেলারি শিট এবং প্রিন্ট হেডারের জন্য প্রতিষ্ঠানের তথ্য
               </p>
             </div>
@@ -678,7 +679,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
           <form onSubmit={handleSaveCompanySettings} className="space-y-4 mt-5 text-xs">
             {/* Company Logo Upload & Global Optimization */}
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+            <div className="p-4 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg space-y-2">
               <OptimizedImageUploader
                 label="কোম্পানি লোগো (Company Logo — সর্বোচ্চ ২০ MB)"
                 category="COMPANY_LOGO"
@@ -712,7 +713,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block font-semibold text-[#1C1917] mb-1">
                 প্রতিষ্ঠানের নাম (Company Name)
               </label>
               <input
@@ -720,12 +721,12 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
                 required
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block font-semibold text-[#1C1917] mb-1">
                 প্রতিষ্ঠানের ঠিকানা (Company Address)
               </label>
               <input
@@ -733,34 +734,34 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
                 required
                 value={companyAddress}
                 onChange={(e) => setCompanyAddress(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">ফোন নম্বর</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">ফোন নম্বর</label>
                 <input
                   type="text"
                   value={companyPhone}
                   onChange={(e) => setCompanyPhone(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Email</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">Email</label>
                 <input
                   type="email"
                   value={companyEmail}
                   onChange={(e) => setCompanyEmail(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-semibold text-[#1C1917] mb-1">
                   মাসিক বেতন গণনার আদর্শ দিন (Default 30)
                 </label>
                 <input
@@ -769,7 +770,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
                   max={31}
                   value={standardMonthDays}
                   onChange={(e) => setStandardMonthDays(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                 />
               </div>
               <div className="flex items-center pt-5">
@@ -778,9 +779,9 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
                     type="checkbox"
                     checked={fridayOvertimeEnabled}
                     onChange={(e) => setFridayOvertimeEnabled(e.target.checked)}
-                    className="rounded border-slate-300 text-emerald-600"
+                    className="rounded border-[#D6D3D1] text-[#14532D]"
                   />
-                  <span className="font-semibold text-slate-800">
+                  <span className="font-semibold text-[#1C1917]">
                     শুক্রবার স্বয়ংক্রিয় ওভারটাইম সক্রিয়
                   </span>
                 </label>
@@ -790,7 +791,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
             <button
               type="submit"
               disabled={savingSettings}
-              className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg flex items-center gap-1.5"
+              className="px-5 py-2.5 bg-[#1C1917] hover:bg-[#292524] text-white font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
             >
               <Save className="w-4 h-4" />
               <span>{savingSettings ? 'সংরক্ষণ হচ্ছে...' : 'সেটিংস সংরক্ষণ করুন'}</span>

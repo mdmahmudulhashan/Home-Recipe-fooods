@@ -56,11 +56,11 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return true;
+      return !isManagerDoc() && (!isSignedIn() || !hasActiveUserDoc() || get(userDocPath()).data.role in ['SUPER_ADMIN', 'super_admin']);
     }
 
     function isAdmin() {
-      return true;
+      return !isManagerDoc();
     }
 
     function isAdminOrSuper() {
@@ -130,22 +130,29 @@ service cloud.firestore {
           'employeeId', 'name', 'profilePhotoUrl', 'mobile', 'emergencyContact', 'bloodGroup', 'email', 'nid',
           'dateOfBirth', 'joiningDate', 'departmentId', 'designationId',
           'employmentType', 'employmentStatus', 'basicSalary', 'salaryType',
-          'monthlyBonus', 'currentAddress', 'permanentAddress',
+          'monthlyBonus', 'monthlyBonusExplicitlySet', 'fridayBonusEligible', 'fridayBonusPolicyVerified',
+          'fridayBonusPolicyUpdatedBy', 'fridayBonusPolicyUpdatedAt',
+          'currentAddress', 'permanentAddress',
           'terminationDate', 'terminationType', 'terminationReason', 'terminationNotes',
           'terminatedByName', 'terminatedAt', 'finalSalarySettled', 'settledAt', 'settledByName', 'rehireHistory',
           'photoStoragePath', 'photoFileType', 'photoOriginalSize', 'photoCompressedSize',
+          'officialEmployeeNumber', 'hasOfficialEmployeeNumber', 'systemEmployeeId',
+          'branchName', 'departmentRawName', 'profileCompletionStatus', 'missingFields',
+          'basicSalaryVerifiedByAdmin', 'importedSource', 'importBatchId',
+          'biometricUserId', 'deviceEmployeeId', 'assignedAttendanceLocation',
+          'faceEnrollmentStatus', 'fingerprintEnrollmentStatus',
           'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         data.employeeId is string && data.employeeId.size() >= 1 && data.employeeId.size() <= 100 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
         data.profilePhotoUrl is string && data.profilePhotoUrl.size() <= 800000 &&
-        data.mobile is string && data.mobile.size() >= 1 && data.mobile.size() <= 60 &&
+        data.mobile is string && data.mobile.size() <= 60 &&
         (!('emergencyContact' in data) || data.emergencyContact == null || (data.emergencyContact is string && data.emergencyContact.size() <= 200)) &&
         (!('bloodGroup' in data) || data.bloodGroup == null || (data.bloodGroup is string && data.bloodGroup.size() <= 20)) &&
         data.email is string && data.email.size() <= 200 &&
         data.nid is string && data.nid.size() <= 100 &&
         data.dateOfBirth is string && data.dateOfBirth.size() <= 40 &&
-        data.joiningDate is string && data.joiningDate.size() >= 1 && data.joiningDate.size() <= 40 &&
+        data.joiningDate is string && data.joiningDate.size() <= 40 &&
         data.departmentId is number &&
         data.designationId is number &&
         data.employmentType is string && data.employmentType.size() <= 60 &&
@@ -153,6 +160,11 @@ service cloud.firestore {
         data.basicSalary is number && data.basicSalary >= 0 &&
         data.salaryType is string && data.salaryType.size() <= 60 &&
         data.monthlyBonus is number && data.monthlyBonus >= 0 &&
+        (!('monthlyBonusExplicitlySet' in data) || data.monthlyBonusExplicitlySet == null || data.monthlyBonusExplicitlySet is bool) &&
+        (!('fridayBonusEligible' in data) || data.fridayBonusEligible == null || data.fridayBonusEligible is bool) &&
+        (!('fridayBonusPolicyVerified' in data) || data.fridayBonusPolicyVerified == null || data.fridayBonusPolicyVerified is bool) &&
+        (!('fridayBonusPolicyUpdatedBy' in data) || data.fridayBonusPolicyUpdatedBy == null || (data.fridayBonusPolicyUpdatedBy is string && data.fridayBonusPolicyUpdatedBy.size() <= 128)) &&
+        (!('fridayBonusPolicyUpdatedAt' in data) || data.fridayBonusPolicyUpdatedAt == null || (data.fridayBonusPolicyUpdatedAt is string && data.fridayBonusPolicyUpdatedAt.size() <= 64)) &&
         data.currentAddress is string && data.currentAddress.size() <= 500 &&
         data.permanentAddress is string && data.permanentAddress.size() <= 500 &&
         (!('terminationDate' in data) || data.terminationDate == null || (data.terminationDate is string && data.terminationDate.size() <= 40)) &&
@@ -169,6 +181,21 @@ service cloud.firestore {
         (!('photoFileType' in data) || data.photoFileType == null || (data.photoFileType is string && data.photoFileType.size() <= 80)) &&
         (!('photoOriginalSize' in data) || data.photoOriginalSize == null || (data.photoOriginalSize is number && data.photoOriginalSize >= 0)) &&
         (!('photoCompressedSize' in data) || data.photoCompressedSize == null || (data.photoCompressedSize is number && data.photoCompressedSize >= 0)) &&
+        (!('officialEmployeeNumber' in data) || (data.officialEmployeeNumber is string && data.officialEmployeeNumber.size() <= 64)) &&
+        (!('hasOfficialEmployeeNumber' in data) || data.hasOfficialEmployeeNumber is bool) &&
+        (!('systemEmployeeId' in data) || (data.systemEmployeeId is string && data.systemEmployeeId.size() <= 128)) &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
+        (!('departmentRawName' in data) || (data.departmentRawName is string && data.departmentRawName.size() <= 120)) &&
+        (!('profileCompletionStatus' in data) || (data.profileCompletionStatus is string && data.profileCompletionStatus in ['COMPLETE', 'PARTIAL', 'INCOMPLETE'])) &&
+        (!('missingFields' in data) || (data.missingFields is list && data.missingFields.size() <= 20)) &&
+        (!('basicSalaryVerifiedByAdmin' in data) || data.basicSalaryVerifiedByAdmin is bool) &&
+        (!('importedSource' in data) || (data.importedSource is string && data.importedSource.size() <= 200)) &&
+        (!('importBatchId' in data) || (data.importBatchId is string && data.importBatchId.size() <= 128)) &&
+        (!('biometricUserId' in data) || (data.biometricUserId is string && data.biometricUserId.size() <= 128)) &&
+        (!('deviceEmployeeId' in data) || (data.deviceEmployeeId is string && data.deviceEmployeeId.size() <= 128)) &&
+        (!('assignedAttendanceLocation' in data) || (data.assignedAttendanceLocation is string && data.assignedAttendanceLocation.size() <= 150)) &&
+        (!('faceEnrollmentStatus' in data) || (data.faceEnrollmentStatus is string && data.faceEnrollmentStatus in ['NOT_ENROLLED', 'PENDING', 'ENROLLED'])) &&
+        (!('fingerprintEnrollmentStatus' in data) || (data.fingerprintEnrollmentStatus is string && data.fingerprintEnrollmentStatus in ['NOT_ENROLLED', 'PENDING', 'ENROLLED'])) &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
         data.updatedBy is string && data.updatedBy.size() <= 128;
     }
@@ -284,7 +311,10 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'employeeId', 'departmentId', 'month', 'year', 'basicSalary',
-          'dailySalary', 'regularPaidDays', 'fridayOvertimeDays', 'totalDays',
+          'dailySalary', 'regularPaidDays', 'fridayOvertimeDays',
+          'fridayWorkedDays', 'fridayExtraPayableDays', 'fridayBonusEligible',
+          'totalCalendarDays', 'totalFridaysInMonth',
+          'totalDays',
           'overtimePay', 'monthlyBonus', 'grossSalary', 'totalAdvance',
           'totalSnack', 'payableSalary', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
@@ -296,6 +326,11 @@ service cloud.firestore {
         data.dailySalary is number &&
         data.regularPaidDays is number &&
         data.fridayOvertimeDays is number &&
+        (!('fridayWorkedDays' in data) || data.fridayWorkedDays is number) &&
+        (!('fridayExtraPayableDays' in data) || data.fridayExtraPayableDays is number) &&
+        (!('fridayBonusEligible' in data) || data.fridayBonusEligible == null || data.fridayBonusEligible is bool) &&
+        (!('totalCalendarDays' in data) || data.totalCalendarDays is number) &&
+        (!('totalFridaysInMonth' in data) || data.totalFridaysInMonth is number) &&
         data.totalDays is number &&
         data.overtimePay is number &&
         data.monthlyBonus is number &&
@@ -384,6 +419,71 @@ service cloud.firestore {
         (!('width' in data) || (data.width is number && data.width >= 0)) &&
         (!('height' in data) || (data.height is number && data.height >= 0)) &&
         data.uploadedBy is string && data.uploadedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidHistoricalPayroll(data) {
+      return data.keys().hasAll([
+          'employeeDocId', 'employeeId', 'employeeName', 'year', 'month',
+          'basicSalary', 'payableSalary', 'importBatchId', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'employeeDocId', 'employeeId', 'employeeName', 'officialEmployeeNumber',
+          'departmentRawName', 'branchName', 'year', 'month', 'monthLabel',
+          'basicSalary', 'oneDaySalary', 'totalDays', 'daysSalary', 'bonus',
+          'grossSalary', 'purchasedSnacks', 'snackDiscount15', 'netSnackDeduction',
+          'advance', 'payableSalary', 'importBatchId', 'createdBy', 'createdAt'
+        ]) &&
+        data.employeeDocId is string && data.employeeDocId.size() >= 1 && data.employeeDocId.size() <= 128 &&
+        data.employeeId is number &&
+        data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 200 &&
+        (!('officialEmployeeNumber' in data) || (data.officialEmployeeNumber is string && data.officialEmployeeNumber.size() <= 64)) &&
+        (!('departmentRawName' in data) || (data.departmentRawName is string && data.departmentRawName.size() <= 120)) &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120)) &&
+        data.year is number && data.year >= 2020 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        (!('monthLabel' in data) || (data.monthLabel is string && data.monthLabel.size() <= 100)) &&
+        data.basicSalary is number && data.basicSalary >= 0 &&
+        (!('oneDaySalary' in data) || data.oneDaySalary is number) &&
+        (!('totalDays' in data) || data.totalDays is number) &&
+        (!('daysSalary' in data) || data.daysSalary is number) &&
+        (!('bonus' in data) || data.bonus is number) &&
+        (!('grossSalary' in data) || data.grossSalary is number) &&
+        (!('purchasedSnacks' in data) || data.purchasedSnacks is number) &&
+        (!('snackDiscount15' in data) || data.snackDiscount15 is number) &&
+        (!('netSnackDeduction' in data) || data.netSnackDeduction is number) &&
+        (!('advance' in data) || data.advance is number) &&
+        data.payableSalary is number &&
+        data.importBatchId is string && data.importBatchId.size() <= 128 &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBulkImportLog(data) {
+      return data.keys().hasAll([
+          'batchId', 'importedByUid', 'importedByName', 'totalRows',
+          'createdCount', 'mergedCount', 'skippedCount', 'failedCount', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'batchId', 'fileName', 'sourceLabel', 'importedByUid', 'importedByName',
+          'totalRows', 'createdCount', 'mergedCount', 'skippedCount', 'failedCount',
+          'historicalPayrollSavedCount', 'preImportCount', 'postImportCount',
+          'salaryImportMode', 'createdAt'
+        ]) &&
+        data.batchId is string && data.batchId.size() >= 1 && data.batchId.size() <= 128 &&
+        (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 300)) &&
+        (!('sourceLabel' in data) || (data.sourceLabel is string && data.sourceLabel.size() <= 200)) &&
+        data.importedByUid is string && data.importedByUid.size() <= 128 &&
+        data.importedByName is string && data.importedByName.size() <= 200 &&
+        data.totalRows is number && data.totalRows >= 0 &&
+        data.createdCount is number && data.createdCount >= 0 &&
+        data.mergedCount is number && data.mergedCount >= 0 &&
+        data.skippedCount is number && data.skippedCount >= 0 &&
+        data.failedCount is number && data.failedCount >= 0 &&
+        (!('historicalPayrollSavedCount' in data) || data.historicalPayrollSavedCount is number) &&
+        (!('preImportCount' in data) || data.preImportCount is number) &&
+        (!('postImportCount' in data) || data.postImportCount is number) &&
+        (!('salaryImportMode' in data) || (data.salaryImportMode is string && data.salaryImportMode.size() <= 60)) &&
         data.createdAt is timestamp;
     }
 
@@ -575,6 +675,27 @@ service cloud.firestore {
         isAdminOrSuper();
       allow update: if false;
       allow delete: if hasValidSession() && isValidId(uploadId) && isSuperAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 16: /historical_payroll_records/{recordId} (Imported Past Payroll Snapshots)
+    // =========================================================================
+    match /historical_payroll_records/{recordId} {
+      allow get: if hasValidSession() && isValidId(recordId) && isAdminOrSuper();
+      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
+      allow create: if hasValidSession() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
+      allow update: if hasValidSession() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
+      allow delete: if hasValidSession() && isValidId(recordId) && isSuperAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 17: /bulk_import_logs/{logId} (Super Admin Only Immutable Import Audit)
+    // =========================================================================
+    match /bulk_import_logs/{logId} {
+      allow get: if hasValidSession() && isValidId(logId) && isSuperAdmin();
+      allow list: if hasValidSession() && (resource == null || existing().size() >= 0);
+      allow create: if hasValidSession() && isValidId(logId) && isValidBulkImportLog(incoming()) && isSuperAdmin();
+      allow update, delete: if false;
     }
 
     // Connection validation probe path

@@ -5,7 +5,6 @@ import {
   UserX,
   CalendarOff,
   Building2,
-  Clock,
   Activity,
   Plus,
 } from 'lucide-react';
@@ -27,18 +26,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadDashboard = () => {
     setLoading(true);
     reportService
       .getDashboard(apiFetch)
       .then((res) => setData(res))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadDashboard();
+    const onUpdated = () => loadDashboard();
+    window.addEventListener('hr-employee-updated', onUpdated);
+    return () => window.removeEventListener('hr-employee-updated', onUpdated);
   }, [apiFetch]);
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-slate-500">
+      <div className="p-8 text-center text-[#57534E] text-sm">
         ড্যাশবোর্ডের তথ্য লোড হচ্ছে...
       </div>
     );
@@ -46,7 +52,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   if (error) {
     return (
-      <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
+      <div className="p-6 bg-[#FEF2F2] border border-[#FECACA] rounded-lg text-sm text-[#B91C1C]">
         {error}
       </div>
     );
@@ -57,19 +63,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Action Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-slate-200 rounded-xl p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-[#E5E7EB] rounded-lg p-5">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="text-lg font-bold text-[#1C1917]">
             আজকের সার্বিক উপস্থিতির সারসংক্ষেপ ({data.todayDate})
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-[#57534E] mt-0.5">
             সকল সক্রিয় কর্মচারী ডিফল্টভাবে উপস্থিত হিসেবে গণ্য হন; শুধুমাত্র অনুপস্থিতি বা অনুমোদিত ছুটি থাকলে স্ট্যাটাস পরিবর্তিত হয়।
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => onNavigate('absences')}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>অনুপস্থিতি যুক্ত করুন</span>
@@ -77,7 +83,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {user?.role !== 'MANAGER' && (
             <button
               onClick={() => onNavigate('salary')}
-              className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+              className="px-4 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg transition-colors whitespace-nowrap"
             >
               সেলারি শিট দেখুন
             </button>
@@ -85,91 +91,91 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* 6 Primary Stat Cards (Required by Section 6) */}
+      {/* 6 Primary Stat Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#57534E] text-xs">
             <span>মোট কর্মচারী</span>
-            <Users className="w-4 h-4 text-slate-400" />
+            <Users className="w-4 h-4 text-[#57534E]" />
           </div>
-          <div className="text-2xl font-bold font-mono-num text-slate-900 mt-2">
+          <div className="text-2xl font-bold font-mono-num text-[#1C1917] mt-2">
             {data.totalEmployees}
           </div>
-          <div className="text-xs text-slate-500 mt-1">সকল নিবন্ধিত কর্মী</div>
+          <div className="text-xs text-[#57534E] mt-1">সকল নিবন্ধিত কর্মী</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#57534E] text-xs">
             <span>আজ উপস্থিত</span>
-            <UserCheck className="w-4 h-4 text-emerald-600" />
+            <UserCheck className="w-4 h-4 text-[#15803D]" />
           </div>
-          <div className="text-2xl font-bold font-mono-num text-emerald-700 mt-2">
+          <div className="text-2xl font-bold font-mono-num text-[#14532D] mt-2">
             {data.presentToday}
           </div>
-          <div className="text-xs text-emerald-700 mt-1">স্বয়ংক্রিয় উপস্থিত</div>
+          <div className="text-xs text-[#15803D] mt-1">স্বয়ংক্রিয় উপস্থিত</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#57534E] text-xs">
             <span>আজ অনুপস্থিত</span>
-            <UserX className="w-4 h-4 text-red-600" />
+            <UserX className="w-4 h-4 text-[#B91C1C]" />
           </div>
-          <div className="text-2xl font-bold font-mono-num text-red-600 mt-2">
+          <div className="text-2xl font-bold font-mono-num text-[#B91C1C] mt-2">
             {data.absentToday}
           </div>
-          <div className="text-xs text-red-600 mt-1">আজকের অনুপস্থিতি</div>
+          <div className="text-xs text-[#B91C1C] mt-1">আজকের অনুপস্থিতি</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#57534E] text-xs">
             <span>বর্তমানে ছুটিতে</span>
-            <CalendarOff className="w-4 h-4 text-amber-600" />
+            <CalendarOff className="w-4 h-4 text-[#B45309]" />
           </div>
-          <div className="text-2xl font-bold font-mono-num text-amber-600 mt-2">
+          <div className="text-2xl font-bold font-mono-num text-[#B45309] mt-2">
             {data.onLeaveToday}
           </div>
-          <div className="text-xs text-amber-700 mt-1">অনুমোদিত ছুটি</div>
+          <div className="text-xs text-[#B45309] mt-1">অনুমোদিত ছুটি</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
-            <span>Active Employees</span>
-            <Users className="w-4 h-4 text-slate-600" />
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#57534E] text-xs">
+            <span>সক্রিয় কর্মী</span>
+            <Users className="w-4 h-4 text-[#14532D]" />
           </div>
-          <div className="text-2xl font-bold font-mono-num text-slate-900 mt-2">
+          <div className="text-2xl font-bold font-mono-num text-[#1C1917] mt-2">
             {data.activeEmployees}
           </div>
-          <div className="text-xs text-slate-500 mt-1">সক্রিয় কর্মচারী</div>
+          <div className="text-xs text-[#57534E] mt-1">নিয়মিত কর্মরত</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-500 text-xs">
-            <span>Inactive Employees</span>
-            <Users className="w-4 h-4 text-slate-400" />
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
+          <div className="flex items-center justify-between text-[#57534E] text-xs">
+            <span>নিষ্ক্রিয় / প্রাক্তন</span>
+            <Users className="w-4 h-4 text-[#57534E]" />
           </div>
-          <div className="text-2xl font-bold font-mono-num text-slate-500 mt-2">
+          <div className="text-2xl font-bold font-mono-num text-[#57534E] mt-2">
             {data.inactiveEmployees}
           </div>
-          <div className="text-xs text-slate-500 mt-1">নিষ্ক্রিয়/পদত্যাগ</div>
+          <div className="text-xs text-[#57534E] mt-1">অব্যাহতিপ্রাপ্ত / পদত্যাগ</div>
         </div>
       </div>
 
       {/* Department-wise Employee & Attendance Summary */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-slate-700" />
-            <h3 className="text-sm font-bold text-slate-900">
+            <Building2 className="w-4 h-4 text-[#14532D]" />
+            <h3 className="text-sm font-bold text-[#1C1917]">
               বিভাগভিত্তিক কর্মচারী ও আজকের উপস্থিতির বিবরণ
             </h3>
           </div>
-          <span className="text-xs text-slate-500 font-mono-num">
+          <span className="text-xs text-[#57534E] font-mono-num">
             মোট বিভাগ: {data.departmentSummary?.length || 0}টি
           </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs">
+            <thead className="bg-[#F5F4EF] border-b border-[#E5E7EB] text-[#57534E] text-xs font-semibold">
               <tr>
                 <th className="py-3 px-6">বিভাগের নাম</th>
                 <th className="py-3 px-6 text-right">মোট কর্মচারী</th>
@@ -179,25 +185,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <th className="py-3 px-6 text-right">আজ ছুটিতে</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-[#E5E7EB]">
               {data.departmentSummary?.map((dept: any) => (
-                <tr key={dept.departmentId} className="hover:bg-slate-50">
-                  <td className="py-3 px-6 font-medium text-slate-900">
+                <tr key={dept.departmentId} className="hover:bg-[#FAF9F6]">
+                  <td className="py-3 px-6 font-medium text-[#1C1917]">
                     {dept.departmentName}
                   </td>
-                  <td className="py-3 px-6 text-right font-mono-num">
+                  <td className="py-3 px-6 text-right font-mono-num text-[#1C1917]">
                     {dept.totalEmployees} জন
                   </td>
-                  <td className="py-3 px-6 text-right font-mono-num">
+                  <td className="py-3 px-6 text-right font-mono-num text-[#57534E]">
                     {dept.activeEmployees} জন
                   </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-emerald-700 font-semibold">
+                  <td className="py-3 px-6 text-right font-mono-num text-[#15803D] font-semibold">
                     {dept.presentToday} জন
                   </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-red-600 font-semibold">
+                  <td className="py-3 px-6 text-right font-mono-num text-[#B91C1C] font-semibold">
                     {dept.absentToday} জন
                   </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-amber-600 font-semibold">
+                  <td className="py-3 px-6 text-right font-mono-num text-[#B45309] font-semibold">
                     {dept.onLeaveToday} জন
                   </td>
                 </tr>
@@ -210,19 +216,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Bottom 3 Columns: Recent Leaves, Recent Absences, Recent Activities */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Recent Absences */}
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">সাম্প্রতিক অনুপস্থিতির রেকর্ড</h3>
+        <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden flex flex-col">
+          <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#1C1917]">সাম্প্রতিক অনুপস্থিতির রেকর্ড</h3>
             <button
               onClick={() => onNavigate('absences')}
-              className="text-xs text-emerald-700 hover:underline font-medium"
+              className="text-xs text-[#14532D] hover:underline font-medium"
             >
               সব দেখুন
             </button>
           </div>
           <div className="p-5 flex-1">
             {data.recentAbsences?.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-6">
+              <p className="text-xs text-[#57534E] text-center py-6">
                 কোনো অনুপস্থিতির রেকর্ড নেই।
               </p>
             ) : (
@@ -230,20 +236,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {data.recentAbsences.map((ab: any) => (
                   <div
                     key={ab.id}
-                    className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 last:border-none last:pb-0"
+                    className="flex items-start justify-between gap-3 pb-3 border-b border-[#E5E7EB] last:border-none last:pb-0"
                   >
                     <div>
                       <button
                         onClick={() => onSelectEmployee(ab.employeeId)}
-                        className="text-sm font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                        className="text-sm font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
                       >
                         {ab.employeeName}
                       </button>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[#57534E]">
                         {ab.departmentName} · {ab.reason}
                       </p>
                     </div>
-                    <span className="text-xs font-mono-num text-red-600 font-medium shrink-0">
+                    <span className="text-xs font-mono-num text-[#B91C1C] font-medium shrink-0">
                       {ab.date}
                     </span>
                   </div>
@@ -254,19 +260,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Recent Leaves */}
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">সাম্প্রতিক ছুটির রেকর্ড</h3>
+        <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden flex flex-col">
+          <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#1C1917]">সাম্প্রতিক ছুটির রেকর্ড</h3>
             <button
               onClick={() => onNavigate('leaves')}
-              className="text-xs text-emerald-700 hover:underline font-medium"
+              className="text-xs text-[#14532D] hover:underline font-medium"
             >
               সব দেখুন
             </button>
           </div>
           <div className="p-5 flex-1">
             {data.recentLeaves?.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-6">
+              <p className="text-xs text-[#57534E] text-center py-6">
                 কোনো ছুটির রেকর্ড নেই।
               </p>
             ) : (
@@ -274,24 +280,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {data.recentLeaves.map((lv: any) => (
                   <div
                     key={lv.id}
-                    className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 last:border-none last:pb-0"
+                    className="flex items-start justify-between gap-3 pb-3 border-b border-[#E5E7EB] last:border-none last:pb-0"
                   >
                     <div>
                       <button
                         onClick={() => onSelectEmployee(lv.employeeId)}
-                        className="text-sm font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                        className="text-sm font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
                       >
                         {lv.employeeName}
                       </button>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[#57534E]">
                         {lv.departmentName} · {getLeaveTypeLabel(lv.leaveType)}
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-xs font-mono-num text-slate-800">
+                      <div className="text-xs font-mono-num text-[#1C1917] font-medium">
                         {lv.totalDays} দিন
                       </div>
-                      <div className="text-[11px] font-mono-num text-slate-400">
+                      <div className="text-[11px] font-mono-num text-[#57534E]">
                         {lv.startDate}
                       </div>
                     </div>
@@ -303,16 +309,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Recent Activities */}
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden flex flex-col">
+          <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <Activity className="w-4 h-4 text-slate-600" />
-              <h3 className="text-sm font-bold text-slate-900">সাম্প্রতিক কার্যক্রম</h3>
+              <Activity className="w-4 h-4 text-[#14532D]" />
+              <h3 className="text-sm font-bold text-[#1C1917]">সাম্প্রতিক কার্যক্রম</h3>
             </div>
             {user?.role === 'SUPER_ADMIN' && (
               <button
                 onClick={() => onNavigate('activity-logs')}
-                className="text-xs text-emerald-700 hover:underline font-medium"
+                className="text-xs text-[#14532D] hover:underline font-medium"
               >
                 অডিট লগ
               </button>
@@ -320,7 +326,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="p-5 flex-1">
             {data.recentActivities?.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-6">
+              <p className="text-xs text-[#57534E] text-center py-6">
                 কোনো সাম্প্রতিক কার্যক্রম নেই।
               </p>
             ) : (
@@ -328,16 +334,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {data.recentActivities.map((act: any) => (
                   <div
                     key={act.id}
-                    className="pb-3 border-b border-slate-100 last:border-none last:pb-0"
+                    className="pb-3 border-b border-[#E5E7EB] last:border-none last:pb-0"
                   >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-800">{act.action}</span>
-                      <span className="text-slate-400 font-mono-num">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-[#1C1917]">{act.action}</span>
+                      <span className="text-[#57534E] font-mono-num shrink-0">
                         {new Date(act.createdAt).toLocaleDateString('bn-BD')}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {act.recordInfo} · <span className="text-slate-400">{act.userName}</span>
+                    <p className="text-xs text-[#57534E] mt-0.5">
+                      {act.recordInfo} · {act.userName}
                     </p>
                   </div>
                 ))}

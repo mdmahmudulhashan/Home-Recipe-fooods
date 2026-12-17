@@ -14,16 +14,33 @@ import {
   Coffee,
   UserX,
   UserPlus,
-  AlertTriangle,
+  Edit2,
+  CheckCircle2,
+  Database,
+  History,
+  Fingerprint,
+  Save,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { employeeService } from '../services/firebaseServices.ts';
 import {
+  departmentService,
+  designationService,
+  employeeService,
+} from '../services/firebaseServices.ts';
+import {
+  BENGALI_MONTHS,
   formatTaka,
   getEmploymentStatusLabel,
   getLeaveTypeLabel,
   getMonthLabel,
 } from '../utils/formatters.ts';
+import { getDhakaNowParts, getSelectableYears } from '../shared/dhakaCalendar.ts';
+import {
+  computeProfileCompleteness,
+  formatEmployeeNumberDisplay,
+  getBiometricStatusLabel,
+} from '../shared/profileCompleteness.ts';
+import { BiometricEnrollmentStatus } from '../types/bulkImport.ts';
 import { TerminationModal } from './TerminationModal.tsx';
 import { FinalSettlementSlipModal } from './FinalSettlementSlipModal.tsx';
 import { RehireModal } from './RehireModal.tsx';
@@ -31,18 +48,22 @@ import { RehireModal } from './RehireModal.tsx';
 interface EmployeeProfileModalProps {
   employeeId: number | null;
   onClose: () => void;
+  showToast?: (msg: string, type?: 'success' | 'error') => void;
+  onUpdated?: () => void;
 }
 
 export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   employeeId,
   onClose,
+  showToast: externalShowToast,
+  onUpdated,
 }) => {
   const { apiFetch, user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [data, setData] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'leaves' | 'absences' | 'advances' | 'snacks' | 'salary'
+    'overview' | 'leaves' | 'absences' | 'advances' | 'snacks' | 'salary' | 'historical'
   >('overview');
 
   const [terminateOpen, setTerminateOpen] = useState(false);
@@ -50,23 +71,78 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   const [rehireOpen, setRehireOpen] = useState(false);
   const [profileToast, setProfileToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
+  const [isQuickEditing, setIsQuickEditing] = useState(false);
+  const [savingQuickEdit, setSavingQuickEdit] = useState(false);
+  const [bonusDraft, setBonusDraft] = useState<string>('150');
+  const [savingBonus, setSavingBonus] = useState(false);
+  const [fridayPolicyDraft, setFridayPolicyDraft] = useState<'YES' | 'NO' | 'UNVERIFIED'>('UNVERIFIED');
+  const [savingFridayPolicy, setSavingFridayPolicy] = useState(false);
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [designations, setDesignations] = useState<any[]>([]);
+  const [editForm, setEditForm] = useState<{
+    fullName: string;
+    mobile: string;
+    emergencyContact: string;
+    bloodGroup: string;
+    email: string;
+    nid: string;
+    dateOfBirth: string;
+    joiningDate: string;
+    currentAddress: string;
+    permanentAddress: string;
+    departmentId: number;
+    designationId: number;
+    branchName: string;
+    hasOfficialEmployeeNumber: boolean;
+    officialEmployeeNumber: string;
+    basicSalary: number;
+    monthlyBonus: number;
+    fridayBonusEligible: 'YES' | 'NO' | 'UNVERIFIED';
+    basicSalaryVerifiedByAdmin: boolean;
+    biometricUserId: string;
+    deviceEmployeeId: string;
+    assignedAttendanceLocation: string;
+    faceEnrollmentStatus: BiometricEnrollmentStatus;
+    fingerprintEnrollmentStatus: BiometricEnrollmentStatus;
+  } | null>(null);
+
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     setProfileToast({ message, type });
+    externalShowToast?.(message, type);
     setTimeout(() => {
-      setProfileToast(null);
+      setProfileToast((prev) => (prev?.message === message ? null : prev));
     }, 5000);
   };
 
   const isManager = user?.role === 'MANAGER';
+  const dhakaNow = getDhakaNowParts();
+  const [selectedCalcYear, setSelectedCalcYear] = useState<number>(dhakaNow.year);
+  const [selectedCalcMonth, setSelectedCalcMonth] = useState<number>(dhakaNow.month);
 
-  const loadProfileData = () => {
+  const loadProfileData = (yr?: number, mo?: number) => {
     if (!employeeId) return;
     setLoading(true);
     setError('');
     employeeService
-      .getProfile(apiFetch, employeeId)
+      .getProfile(apiFetch, employeeId, yr, mo)
       .then((res) => {
         setData(res);
+        const rawBonus = res?.employee?.monthlyBonus;
+        setBonusDraft(
+          rawBonus !== undefined && rawBonus !== null ? String(rawBonus) : '150'
+        );
+        const rawFridayEligible = res?.employee?.fridayBonusEligible;
+        setFridayPolicyDraft(
+          rawFridayEligible === true
+            ? 'YES'
+            : rawFridayEligible === false
+            ? 'NO'
+            : 'UNVERIFIED'
+        );
+        if (res?.currentMonthCalculation) {
+          setSelectedCalcYear(res.currentMonthCalculation.year);
+          setSelectedCalcMonth(res.currentMonthCalculation.month);
+        }
       })
       .catch((err) => {
         setError(err.message || 'প্রোফাইল লোড করতে সমস্যা হয়েছে।');
@@ -78,8 +154,183 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
 
   useEffect(() => {
     setActiveTab('overview');
+    setIsQuickEditing(false);
+    setEditForm(null);
     loadProfileData();
   }, [employeeId, apiFetch]);
+
+  const startQuickEdit = async () => {
+    if (!data?.employee || isManager) return;
+    const e = data.employee;
+    setEditForm({
+      fullName: e.fullName || '',
+      mobile: e.mobile || '',
+      emergencyContact: e.emergencyContact || '',
+      bloodGroup: e.bloodGroup || 'A+',
+      email: e.email || '',
+      nid: e.nid || '',
+      dateOfBirth: e.dateOfBirth || '',
+      joiningDate: e.joiningDate || '',
+      currentAddress: e.currentAddress || '',
+      permanentAddress: e.permanentAddress || '',
+      departmentId: Number(e.departmentId || 0),
+      designationId: Number(e.designationId || 0),
+      branchName: e.branchName || '',
+      hasOfficialEmployeeNumber: e.hasOfficialEmployeeNumber !== false,
+      officialEmployeeNumber: e.officialEmployeeNumber || '',
+      basicSalary: Number(e.basicSalary || 0),
+      monthlyBonus:
+        e.monthlyBonus !== undefined && e.monthlyBonus !== null ? Number(e.monthlyBonus) : 150,
+      fridayBonusEligible:
+        e.fridayBonusEligible === true
+          ? 'YES'
+          : e.fridayBonusEligible === false
+          ? 'NO'
+          : 'UNVERIFIED',
+      basicSalaryVerifiedByAdmin: e.basicSalaryVerifiedByAdmin !== false,
+      biometricUserId: e.biometricUserId || '',
+      deviceEmployeeId: e.deviceEmployeeId || '',
+      assignedAttendanceLocation: e.assignedAttendanceLocation || '',
+      faceEnrollmentStatus: (e.faceEnrollmentStatus as BiometricEnrollmentStatus) || 'NOT_ENROLLED',
+      fingerprintEnrollmentStatus:
+        (e.fingerprintEnrollmentStatus as BiometricEnrollmentStatus) || 'NOT_ENROLLED',
+    });
+    setActiveTab('overview');
+    setIsQuickEditing(true);
+    if (departments.length === 0 || designations.length === 0) {
+      try {
+        const [depts, desigs] = await Promise.all([
+          departmentService.list(apiFetch),
+          designationService.list(apiFetch),
+        ]);
+        setDepartments(Array.isArray(depts) ? depts : []);
+        setDesignations(Array.isArray(desigs) ? desigs : []);
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+  };
+
+  const handleSaveQuickEdit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!data?.employee || !editForm || isManager) return;
+    if (!editForm.fullName.trim()) {
+      showToast('কর্মচারীর নাম খালি রাখা যাবে না।', 'error');
+      return;
+    }
+    setSavingQuickEdit(true);
+    try {
+      const e = data.employee;
+      const sanitizedBonus = Math.max(0, Math.round(Number(editForm.monthlyBonus ?? 0) || 0));
+      await employeeService.update(apiFetch, e.id, {
+        employeeCode: e.employeeCode,
+        photoUrl: e.photoUrl || '',
+        employmentType: e.employmentType || 'Full Time',
+        employmentStatus: e.employmentStatus || 'Active',
+        salaryType: e.salaryType || 'Monthly',
+        monthlyBonus: sanitizedBonus,
+        fullName: editForm.fullName.trim(),
+        mobile: editForm.mobile.trim(),
+        emergencyContact: editForm.emergencyContact.trim(),
+        bloodGroup: editForm.bloodGroup.trim() || 'A+',
+        email: editForm.email.trim(),
+        nid: editForm.nid.trim(),
+        dateOfBirth: editForm.dateOfBirth.trim(),
+        joiningDate: editForm.joiningDate.trim(),
+        currentAddress: editForm.currentAddress.trim(),
+        permanentAddress: editForm.permanentAddress.trim(),
+        departmentId: Number(editForm.departmentId || e.departmentId),
+        designationId: Number(editForm.designationId || e.designationId),
+        branchName: editForm.branchName.trim(),
+        hasOfficialEmployeeNumber: editForm.hasOfficialEmployeeNumber,
+        officialEmployeeNumber: editForm.hasOfficialEmployeeNumber
+          ? editForm.officialEmployeeNumber.trim()
+          : '',
+        basicSalary: Number(editForm.basicSalary || 0),
+        fridayBonusEligible:
+          editForm.fridayBonusEligible === 'YES'
+            ? true
+            : editForm.fridayBonusEligible === 'NO'
+            ? false
+            : null,
+        fridayBonusPolicyVerified: editForm.fridayBonusEligible !== 'UNVERIFIED',
+        basicSalaryVerifiedByAdmin: editForm.basicSalaryVerifiedByAdmin,
+        biometricUserId: editForm.biometricUserId.trim(),
+        deviceEmployeeId: editForm.deviceEmployeeId.trim(),
+        assignedAttendanceLocation: editForm.assignedAttendanceLocation.trim(),
+        faceEnrollmentStatus: editForm.faceEnrollmentStatus,
+        fingerprintEnrollmentStatus: editForm.fingerprintEnrollmentStatus,
+      });
+      setIsQuickEditing(false);
+      showToast('কর্মচারীর তথ্য সফলভাবে আপডেট করা হয়েছে।', 'success');
+      loadProfileData(selectedCalcYear, selectedCalcMonth);
+      onUpdated?.();
+    } catch (err: any) {
+      showToast(err.message || 'তথ্য আপডেট করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setSavingQuickEdit(false);
+    }
+  };
+
+  const handleSaveIndependentBonus = async () => {
+    if (!data?.employee || isManager || savingBonus) return;
+    const parsed = Number(bonusDraft);
+    if (bonusDraft.trim() === '' || Number.isNaN(parsed) || parsed < 0) {
+      showToast('সঠিক মাসিক বোনাস পরিমাণ (০ বা তার বেশি) লিখুন।', 'error');
+      return;
+    }
+    const cleanBonus = Math.max(0, Math.round(parsed));
+    setSavingBonus(true);
+    try {
+      const e = data.employee;
+      await employeeService.update(apiFetch, e.id, {
+        employeeCode: e.employeeCode,
+        monthlyBonus: cleanBonus,
+      });
+      showToast(
+        `মাসিক বোনাস ${formatTaka(cleanBonus)} হিসেবে সফলভাবে সংরক্ষণ করা হয়েছে।`,
+        'success'
+      );
+      loadProfileData(selectedCalcYear, selectedCalcMonth);
+      onUpdated?.();
+    } catch (err: any) {
+      showToast(err.message || 'মাসিক বোনাস আপডেট করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setSavingBonus(false);
+    }
+  };
+
+  const handleSaveFridayPolicy = async (targetChoice?: 'YES' | 'NO') => {
+    if (!data?.employee || isManager || savingFridayPolicy) return;
+    const nextChoice = targetChoice || fridayPolicyDraft;
+    if (nextChoice === 'UNVERIFIED') {
+      showToast('অনুগ্রহ করে হ্যাঁ অথবা না নির্বাচন করুন।', 'error');
+      return;
+    }
+    setFridayPolicyDraft(nextChoice);
+    setSavingFridayPolicy(true);
+    try {
+      const e = data.employee;
+      const eligible = nextChoice === 'YES';
+      await employeeService.update(apiFetch, e.id, {
+        employeeCode: e.employeeCode,
+        fridayBonusEligible: eligible,
+        fridayBonusPolicyVerified: true,
+      });
+      showToast(
+        eligible
+          ? 'শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য (হ্যাঁ) হিসেবে সংরক্ষিত হয়েছে।'
+          : 'শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য নয় (না) হিসেবে সংরক্ষিত হয়েছে।',
+        'success'
+      );
+      loadProfileData(selectedCalcYear, selectedCalcMonth);
+      onUpdated?.();
+    } catch (err: any) {
+      showToast(err.message || 'শুক্রবার নীতি আপডেট করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setSavingFridayPolicy(false);
+    }
+  };
 
   if (!employeeId) return null;
 
@@ -87,19 +338,19 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   const calc = data?.currentMonthCalculation;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4 overflow-y-auto">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-4xl w-full max-h-[90vh] flex flex-col shadow-lg overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] bg-[#FAF9F6]">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">কর্মচারীর বিস্তারিত প্রোফাইল</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-lg font-bold text-[#1C1917]">কর্মচারীর বিস্তারিত প্রোফাইল</h2>
+            <p className="text-xs text-[#57534E]">
               হোম রেসিপি ফুডস্ · চট্টগ্রাম, বাংলাদেশ
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 rounded-lg transition-colors"
+            className="p-2 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -142,32 +393,32 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
             <div className="space-y-6">
               {/* Terminated Employee Alert & Action Banner */}
               {emp.employmentStatus === 'Terminated' || Boolean(emp.terminationDate) ? (
-                <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-rose-600 text-white">
+                      <span className="px-2 py-0.5 text-[11px] font-semibold rounded border border-[#FECACA] bg-[#B91C1C] text-white">
                         অব্যাহতিপ্রাপ্ত (Terminated)
                       </span>
-                      <span className="text-xs font-semibold text-rose-950">
-                        শেষ কর্মদিবস: <strong className="font-mono-num text-rose-700">{emp.terminationDate || '-'}</strong>
+                      <span className="text-xs font-semibold text-[#1C1917]">
+                        শেষ কর্মদিবস: <strong className="font-mono-num text-[#B91C1C]">{emp.terminationDate || '-'}</strong>
                       </span>
-                      <span className="text-xs text-rose-800 font-medium">
+                      <span className="text-xs text-[#991B1B] font-medium">
                         ({emp.terminationType || 'চাকরি থেকে অব্যাহতি'})
                       </span>
                     </div>
-                    <p className="text-xs text-rose-800">
-                      কারণ: <span className="font-medium text-slate-900">{emp.terminationReason || 'নিয়মিত অব্যাহতি'}</span>
+                    <p className="text-xs text-[#7F1D1D]">
+                      কারণ: <span className="font-medium text-[#1C1917]">{emp.terminationReason || 'নিয়মিত অব্যাহতি'}</span>
                       {emp.terminationNotes && ` · নোট: ${emp.terminationNotes}`}
                     </p>
-                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-3 pt-0.5">
-                      <span>অনুমোদনকারী: <strong className="text-slate-800">{emp.terminatedByName || 'Admin'}</strong></span>
+                    <div className="text-[11px] text-[#57534E] flex flex-wrap items-center gap-3 pt-0.5">
+                      <span>অনুমোদনকারী: <strong className="text-[#1C1917]">{emp.terminatedByName || 'Admin'}</strong></span>
                       <span>·</span>
                       <span>
                         অবস্থা:{' '}
                         {emp.finalSalarySettled ? (
-                          <strong className="text-emerald-700">চূড়ান্ত বেতন পরিশোধিত (PAID)</strong>
+                          <strong className="text-[#15803D]">চূড়ান্ত বেতন পরিশোধিত</strong>
                         ) : (
-                          <strong className="text-rose-700 font-bold">বকেয়া চূড়ান্ত বেতন (PENDING)</strong>
+                          <strong className="text-[#B91C1C] font-bold">বকেয়া চূড়ান্ত বেতন</strong>
                         )}
                       </span>
                     </div>
@@ -176,15 +427,15 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       onClick={() => setSettlementOpen(true)}
-                      className="px-3 py-1.5 text-xs font-semibold text-blue-900 bg-blue-100 hover:bg-blue-200 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+                      className="px-3 py-1.5 text-xs font-semibold text-[#1C1917] bg-white hover:bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 transition-colors"
                     >
-                      <FileText className="w-3.5 h-3.5 text-blue-700" />
+                      <FileText className="w-3.5 h-3.5 text-[#14532D]" />
                       <span>চূড়ান্ত বেতন পে-স্লিপ / রসিদ</span>
                     </button>
                     {!isManager && (
                       <button
                         onClick={() => setRehireOpen(true)}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 transition-colors"
                       >
                         <UserPlus className="w-3.5 h-3.5" />
                         <span>পুনর্বহাল (Rehire)</span>
@@ -195,96 +446,145 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
               ) : null}
 
               {/* Top Identity Summary */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
-                <div className="flex items-center gap-4">
-                  {emp.photoUrl ? (
-                    <img
-                      src={emp.photoUrl}
-                      alt={emp.fullName}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-xl object-cover border border-slate-200"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-bold text-xl">
-                      {emp.fullName.charAt(0)}
+              {(() => {
+                const numInfo = formatEmployeeNumberDisplay(emp);
+                return (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-[#E5E7EB]">
+                    <div className="flex items-center gap-4">
+                      {emp.photoUrl ? (
+                        <img
+                          src={emp.photoUrl}
+                          alt={emp.fullName}
+                          referrerPolicy="no-referrer"
+                          className="w-16 h-16 rounded-lg object-cover border border-[#E5E7EB]"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center text-[#14532D] font-bold text-xl">
+                          {emp.fullName.charAt(0)}
+                        </div>
+                      )}
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-xl font-bold text-[#1C1917]">{emp.fullName}</h3>
+                          <span
+                            className={`text-xs font-mono-num ${
+                              numInfo.isOfficial ? 'text-[#57534E] font-semibold' : 'text-[#B45309] font-medium'
+                            }`}
+                          >
+                            · {numInfo.display}
+                          </span>
+                          {numInfo.systemId && numInfo.systemId !== numInfo.display && (
+                            <span className="text-[11px] font-mono-num text-[#78716C]">
+                              · সিস্টেম ID: {numInfo.systemId}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-[#57534E] mt-0.5">
+                          {emp.designationName} · {emp.departmentName} বিভাগ
+                          {emp.branchName ? ` · শাখা: ${emp.branchName}` : ''}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#57534E] mt-1">
+                          <span>{getEmploymentStatusLabel(emp.employmentStatus)}</span>
+                          <span>·</span>
+                          <span>{emp.employmentType}</span>
+                          <span>·</span>
+                          <span>
+                            আজকের অবস্থা:{' '}
+                            <strong
+                              className={
+                                emp.todayStatus === 'PRESENT'
+                                  ? 'text-[#15803D]'
+                                  : emp.todayStatus === 'ABSENT'
+                                  ? 'text-[#B91C1C]'
+                                  : emp.todayStatus === 'TERMINATED'
+                                  ? 'text-[#B91C1C]'
+                                  : 'text-[#B45309]'
+                              }
+                            >
+                              {emp.todayStatus === 'PRESENT'
+                                ? 'উপস্থিত'
+                                : emp.todayStatus === 'ABSENT'
+                                ? 'অনুপস্থিত'
+                                : emp.todayStatus === 'LEAVE'
+                                ? 'ছুটিতে'
+                                : emp.todayStatus === 'TERMINATED'
+                                ? 'অব্যাহতিপ্রাপ্ত'
+                                : 'নিষ্ক্রিয়'}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                  )}
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-xl font-bold text-slate-900">{emp.fullName}</h3>
-                      <span className="text-xs font-mono-num text-slate-500">
-                        · {emp.employeeCode}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-600 mt-0.5">
-                      {emp.designationName} · {emp.departmentName} বিভাগ
-                    </p>
-                    <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
-                      <span>{getEmploymentStatusLabel(emp.employmentStatus)}</span>
-                      <span>·</span>
-                      <span>{emp.employmentType}</span>
-                      <span>·</span>
-                      <span>
-                        আজকের অবস্থা:{' '}
-                        <strong
-                          className={
-                            emp.todayStatus === 'PRESENT'
-                              ? 'text-emerald-700'
-                              : emp.todayStatus === 'ABSENT'
-                              ? 'text-red-600'
-                              : emp.todayStatus === 'TERMINATED'
-                              ? 'text-rose-700'
-                              : 'text-amber-600'
-                          }
-                        >
-                          {emp.todayStatus === 'PRESENT'
-                            ? 'উপস্থিত'
-                            : emp.todayStatus === 'ABSENT'
-                            ? 'অনুপস্থিত'
-                            : emp.todayStatus === 'LEAVE'
-                            ? 'ছুটিতে'
-                            : emp.todayStatus === 'TERMINATED'
-                            ? 'অব্যাহতিপ্রাপ্ত'
-                            : 'নিষ্ক্রিয়'}
-                        </strong>
-                      </span>
+
+                    <div className="flex flex-col sm:flex-row items-end gap-2.5">
+                      {!isManager && (
+                        <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-4 py-3 text-right">
+                          <div className="text-xs text-[#57534E]">মূল বেতন ({emp.salaryType})</div>
+                          <div className="text-lg font-bold font-mono-num text-[#1C1917]">
+                            {formatTaka(emp.basicSalary)}
+                          </div>
+                          <div className="text-xs text-[#57534E] mt-0.5">
+                            মাসিক বোনাস:{' '}
+                            <span className="font-mono-num font-semibold text-[#14532D]">
+                              {formatTaka(
+                                emp.monthlyBonus !== undefined && emp.monthlyBonus !== null
+                                  ? emp.monthlyBonus
+                                  : 150
+                              )}
+                            </span>
+                          </div>
+                          <div className="text-xs text-[#57534E] mt-0.5">
+                            শুক্রবার অতিরিক্ত বেতন:{' '}
+                            {emp.fridayBonusEligible === true ? (
+                              <span className="font-semibold text-[#15803D]">হ্যাঁ</span>
+                            ) : emp.fridayBonusEligible === false ? (
+                              <span className="font-semibold text-[#57534E]">না</span>
+                            ) : (
+                              <span className="font-semibold text-[#B45309]">যাচাই বাকি</span>
+                            )}
+                          </div>
+                          {emp.basicSalaryVerifiedByAdmin === false && (
+                            <div className="text-[11px] text-[#B45309] font-medium mt-0.5">
+                              বেতন যাচাই বাকি (অস্থায়ী)
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {!isManager && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => (isQuickEditing ? setIsQuickEditing(false) : startQuickEdit())}
+                            className="px-3 py-2 text-xs font-semibold text-[#14532D] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-lg flex items-center gap-1.5 transition-colors"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                            <span>{isQuickEditing ? 'সম্পাদনা বাতিল' : 'তথ্য সম্পূর্ণ করুন'}</span>
+                          </button>
+                          {emp.employmentStatus !== 'Terminated' && !emp.terminationDate && (
+                            <button
+                              onClick={() => setTerminateOpen(true)}
+                              className="px-3 py-2 text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] rounded-lg flex items-center gap-1.5 transition-colors"
+                              title="কর্মচারীকে চাকরি থেকে অব্যাহতি দিন"
+                            >
+                              <UserX className="w-3.5 h-3.5" />
+                              <span>অব্যাহতি দিন</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-end gap-2.5">
-                  {!isManager && (
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-right">
-                      <div className="text-xs text-slate-500">মূল বেতন ({emp.salaryType})</div>
-                      <div className="text-lg font-bold font-mono-num text-slate-900">
-                        {formatTaka(emp.basicSalary)}
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        মাসিক বোনাস: <span className="font-mono-num">{formatTaka(emp.monthlyBonus)}</span>
-                      </div>
-                    </div>
-                  )}
-                  {!isManager && emp.employmentStatus !== 'Terminated' && !emp.terminationDate && (
-                    <button
-                      onClick={() => setTerminateOpen(true)}
-                      className="px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg flex items-center gap-1.5 transition-colors"
-                      title="কর্মচারীকে চাকরি থেকে অব্যাহতি দিন"
-                    >
-                      <UserX className="w-3.5 h-3.5" />
-                      <span>অব্যাহতি দিন</span>
-                    </button>
-                  )}
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Interactive Tabs */}
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg">
                 <button
                   onClick={() => setActiveTab('overview')}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                     activeTab === 'overview'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#14532D] text-white font-semibold'
+                      : 'text-[#57534E] hover:text-[#1C1917]'
                   }`}
                 >
                   সাধারণ তথ্য
@@ -293,8 +593,8 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                   onClick={() => setActiveTab('leaves')}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                     activeTab === 'leaves'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#14532D] text-white font-semibold'
+                      : 'text-[#57534E] hover:text-[#1C1917]'
                   }`}
                 >
                   ছুটির ইতিহাস ({data.leaves?.length || 0})
@@ -303,8 +603,8 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                   onClick={() => setActiveTab('absences')}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                     activeTab === 'absences'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#14532D] text-white font-semibold'
+                      : 'text-[#57534E] hover:text-[#1C1917]'
                   }`}
                 >
                   অনুপস্থিতির ইতিহাস ({data.absences?.length || 0})
@@ -316,8 +616,8 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                       onClick={() => setActiveTab('advances')}
                       className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                         activeTab === 'advances'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-[#14532D] text-white font-semibold'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
                       }`}
                     >
                       অগ্রিম টাকা ({data.advances?.length || 0})
@@ -326,8 +626,8 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                       onClick={() => setActiveTab('snacks')}
                       className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                         activeTab === 'snacks'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-[#14532D] text-white font-semibold'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
                       }`}
                     >
                       নাস্তা ক্রয় ({data.snacks?.length || 0})
@@ -336,12 +636,26 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                       onClick={() => setActiveTab('salary')}
                       className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                         activeTab === 'salary'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-[#14532D] text-white font-semibold'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
                       }`}
                     >
                       বেতন ও ওভারটাইম হিসাব
                     </button>
+                    {Array.isArray(data.historicalPayrollRecords) &&
+                      data.historicalPayrollRecords.length > 0 && (
+                        <button
+                          onClick={() => setActiveTab('historical')}
+                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                            activeTab === 'historical'
+                              ? 'bg-[#14532D] text-white font-semibold'
+                              : 'text-[#57534E] hover:text-[#1C1917]'
+                          }`}
+                        >
+                          <History className="w-3.5 h-3.5" />
+                          <span>পূর্ববর্তী পে-রোল রেকর্ড ({data.historicalPayrollRecords.length})</span>
+                        </button>
+                      )}
                   </>
                 )}
               </div>
@@ -360,8 +674,554 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                   parsedRehireHistory = [];
                 }
 
+                const completeness = computeProfileCompleteness(emp);
+                const numInfo = formatEmployeeNumberDisplay(emp);
+
                 return (
                   <div className="space-y-6">
+                    {/* Progressive Profile Completion Status Banner */}
+                    <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2
+                            className={`w-4 h-4 ${
+                              completeness.status === 'COMPLETE'
+                                ? 'text-[#15803D]'
+                                : completeness.status === 'PARTIAL'
+                                ? 'text-[#B45309]'
+                                : 'text-[#B91C1C]'
+                            }`}
+                          />
+                          <span className="text-xs font-bold text-[#1C1917]">
+                            প্রোফাইল সম্পূর্ণতা: {completeness.label}
+                          </span>
+                          <span className="text-xs font-mono-num text-[#57534E]">
+                            ({completeness.filledFieldsCount}/{completeness.totalTrackedFields} · {completeness.percent}%)
+                          </span>
+                        </div>
+                        {!isManager && !isQuickEditing && completeness.missingFields.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={startQuickEdit}
+                            className="text-xs font-semibold text-[#14532D] hover:text-[#0F3F22] underline self-start sm:self-auto"
+                          >
+                            এখনই বাকি তথ্য পূরণ করুন
+                          </button>
+                        )}
+                      </div>
+                      <div className="w-full h-1.5 bg-[#E5E7EB] rounded-sm overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${
+                            completeness.status === 'COMPLETE'
+                              ? 'bg-[#15803D]'
+                              : completeness.status === 'PARTIAL'
+                              ? 'bg-[#B45309]'
+                              : 'bg-[#B91C1C]'
+                          }`}
+                          style={{ width: `${completeness.percent}%` }}
+                        />
+                      </div>
+                      {completeness.missingFields.length > 0 && (
+                        <p className="text-xs text-[#57534E]">
+                          বাকি থাকা তথ্য: <span className="font-medium text-[#1C1917]">{completeness.missingFields.join(', ')}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Inline Progressive Profile Edit Form (Admin / Super Admin) */}
+                    {!isManager && isQuickEditing && editForm && (
+                      <form
+                        onSubmit={handleSaveQuickEdit}
+                        className="border border-[#BBF7D0] bg-[#F0FDF4]/60 rounded-lg p-4 space-y-4"
+                      >
+                        <div className="flex items-center justify-between border-b border-[#BBF7D0] pb-2">
+                          <h4 className="text-sm font-bold text-slate-900">
+                            তথ্য সম্পূর্ণ ও হালনাগাদ করুন
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => setIsQuickEditing(false)}
+                            className="text-xs text-slate-500 hover:text-slate-800"
+                          >
+                            বাতিল
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">নাম *</label>
+                            <input
+                              type="text"
+                              required
+                              value={editForm.fullName}
+                              onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">মোবাইল নম্বর (ঐচ্ছিক)</label>
+                            <input
+                              type="text"
+                              placeholder="01XXXXXXXXX"
+                              value={editForm.mobile}
+                              onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">যোগদানের তারিখ (ঐচ্ছিক)</label>
+                            <input
+                              type="date"
+                              value={editForm.joiningDate}
+                              onChange={(e) => setEditForm({ ...editForm, joiningDate: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono-num"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">জরুরি যোগাযোগ</label>
+                            <input
+                              type="text"
+                              placeholder="নাম / মোবাইল"
+                              value={editForm.emergencyContact}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, emergencyContact: e.target.value })
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">NID নম্বর</label>
+                            <input
+                              type="text"
+                              value={editForm.nid}
+                              onChange={(e) => setEditForm({ ...editForm, nid: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono-num"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">জন্মতারিখ</label>
+                            <input
+                              type="date"
+                              value={editForm.dateOfBirth}
+                              onChange={(e) => setEditForm({ ...editForm, dateOfBirth: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono-num"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">রক্তের গ্রুপ</label>
+                            <select
+                              value={editForm.bloodGroup}
+                              onChange={(e) => setEditForm({ ...editForm, bloodGroup: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            >
+                              {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
+                                <option key={bg} value={bg}>
+                                  {bg}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">Email</label>
+                            <input
+                              type="email"
+                              value={editForm.email}
+                              onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">শাখা / লোকেশন</label>
+                            <input
+                              type="text"
+                              placeholder="যেমন: ২নং গেট / অক্সিজেন"
+                              value={editForm.branchName}
+                              onChange={(e) => setEditForm({ ...editForm, branchName: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+
+                          {departments.length > 0 && (
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">বিভাগ</label>
+                              <select
+                                value={editForm.departmentId}
+                                onChange={(e) =>
+                                  setEditForm({ ...editForm, departmentId: Number(e.target.value) })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                              >
+                                {departments.map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {designations.length > 0 && (
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">পদবি</label>
+                              <select
+                                value={editForm.designationId}
+                                onChange={(e) =>
+                                  setEditForm({ ...editForm, designationId: Number(e.target.value) })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                              >
+                                {designations.map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="block font-semibold text-[#1C1917] mb-1">মূল বেতন (৳)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={editForm.basicSalary}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, basicSalary: Number(e.target.value || 0) })
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-[#D6D3D1] rounded-lg font-mono-num"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-[#1C1917] mb-1">
+                              মাসিক বোনাস / চুল কাটার বোনাস (৳)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={editForm.monthlyBonus}
+                              onChange={(e) =>
+                                setEditForm({
+                                  ...editForm,
+                                  monthlyBonus: Math.max(0, Number(e.target.value || 0)),
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-[#D6D3D1] rounded-lg font-mono-num"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block font-semibold text-[#1C1917] mb-1">
+                              শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য
+                            </label>
+                            <select
+                              value={editForm.fridayBonusEligible}
+                              onChange={(e) =>
+                                setEditForm({
+                                  ...editForm,
+                                  fridayBonusEligible: e.target.value as
+                                    | 'YES'
+                                    | 'NO'
+                                    | 'UNVERIFIED',
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-[#D6D3D1] rounded-lg"
+                            >
+                              <option value="YES">হ্যাঁ (অতিরিক্ত বেতন প্রযোজ্য)</option>
+                              <option value="NO">না (অতিরিক্ত বেতন প্রযোজ্য নয়)</option>
+                              <option value="UNVERIFIED">যাচাই বাকি</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">বর্তমান ঠিকানা</label>
+                            <input
+                              type="text"
+                              value={editForm.currentAddress}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, currentAddress: e.target.value })
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">স্থায়ী ঠিকানা</label>
+                            <input
+                              type="text"
+                              value={editForm.permanentAddress}
+                              onChange={(e) =>
+                                setEditForm({ ...editForm, permanentAddress: e.target.value })
+                              }
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                          <div className="bg-white border border-slate-200 rounded-lg p-2.5 space-y-2">
+                            <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editForm.hasOfficialEmployeeNumber}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    hasOfficialEmployeeNumber: e.target.checked,
+                                  })
+                                }
+                              />
+                              <span>অফিসিয়াল নম্বর (নং) আছে</span>
+                            </label>
+                            {editForm.hasOfficialEmployeeNumber && (
+                              <input
+                                type="text"
+                                placeholder="যেমন: 3 বা 19"
+                                value={editForm.officialEmployeeNumber}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    officialEmployeeNumber: e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono-num"
+                              />
+                            )}
+                          </div>
+
+                          <div className="bg-white border border-slate-200 rounded-lg p-2.5 flex items-center">
+                            <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editForm.basicSalaryVerifiedByAdmin}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    basicSalaryVerifiedByAdmin: e.target.checked,
+                                  })
+                                }
+                              />
+                              <span>মূল বেতন এডমিন কর্তৃক যাচাইকৃত</span>
+                            </label>
+                          </div>
+                        </div>
+
+                        {/* Biometric Readiness Fields */}
+                        <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2.5">
+                          <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <Fingerprint className="w-4 h-4 text-emerald-700" />
+                            <span>ভবিষ্যৎ বায়োমেট্রিক হাজিরা প্রস্তুতি</span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                            <div>
+                              <label className="block text-slate-600 mb-1">Biometric User ID</label>
+                              <input
+                                type="text"
+                                placeholder="অসংযুক্ত"
+                                value={editForm.biometricUserId}
+                                onChange={(e) =>
+                                  setEditForm({ ...editForm, biometricUserId: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono-num"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 mb-1">Device Employee ID</label>
+                              <input
+                                type="text"
+                                placeholder="অসংযুক্ত"
+                                value={editForm.deviceEmployeeId}
+                                onChange={(e) =>
+                                  setEditForm({ ...editForm, deviceEmployeeId: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono-num"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 mb-1">নির্ধারিত লোকেশন</label>
+                              <input
+                                type="text"
+                                placeholder="হোম রেসিপি শাখা"
+                                value={editForm.assignedAttendanceLocation}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    assignedAttendanceLocation: e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 mb-1">Face Enrollment</label>
+                              <select
+                                value={editForm.faceEnrollmentStatus}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    faceEnrollmentStatus: e.target.value as BiometricEnrollmentStatus,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg"
+                              >
+                                <option value="NOT_ENROLLED">অসংযুক্ত (Unenrolled)</option>
+                                <option value="PENDING">প্রক্রিয়াধীন (Pending)</option>
+                                <option value="ENROLLED">এনরোল্ড (Enrolled)</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-slate-600 mb-1">Fingerprint Enrollment</label>
+                              <select
+                                value={editForm.fingerprintEnrollmentStatus}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    fingerprintEnrollmentStatus: e
+                                      .target.value as BiometricEnrollmentStatus,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg"
+                              >
+                                <option value="NOT_ENROLLED">অসংযুক্ত (Unenrolled)</option>
+                                <option value="PENDING">প্রক্রিয়াধীন (Pending)</option>
+                                <option value="ENROLLED">এনরোল্ড (Enrolled)</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsQuickEditing(false)}
+                            className="px-3 py-1.5 text-xs font-medium text-[#1C1917] bg-white border border-[#D6D3D1] rounded-lg hover:bg-[#FAF9F6]"
+                          >
+                            বাতিল
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={savingQuickEdit}
+                            className="px-4 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] disabled:opacity-60 rounded-lg flex items-center gap-1.5"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>{savingQuickEdit ? 'সংরক্ষণ হচ্ছে...' : 'পরিবর্তন সংরক্ষণ করুন'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Independent Monthly Bonus & Friday Extra Salary Policy Cards (Admin / Super Admin) */}
+                    {!isManager && (
+                      <div className="space-y-3">
+                        <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h4 className="text-xs font-bold text-[#1C1917]">
+                                শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য
+                              </h4>
+                              {emp.fridayBonusEligible === true ? (
+                                <span className="text-[11px] font-semibold text-[#15803D]">
+                                  · বর্তমান নীতি: হ্যাঁ
+                                </span>
+                              ) : emp.fridayBonusEligible === false ? (
+                                <span className="text-[11px] font-semibold text-[#57534E]">
+                                  · বর্তমান নীতি: না
+                                </span>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-[#B45309]">
+                                  · যাচাই বাকি (নির্বাচন প্রয়োজন)
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#57534E]">
+                              &lsquo;হ্যাঁ&rsquo; নির্ধারিত থাকলে শুক্রবারে দায়িত্ব পালন করলে অতিরিক্ত ১ দিনের বেতন যুক্ত হবে। &lsquo;না&rsquo; হলে শুক্রবারে কাজ করলেও অতিরিক্ত দিন বা বেতন যোগ হবে না।
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveFridayPolicy('YES')}
+                              disabled={savingFridayPolicy}
+                              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+                                fridayPolicyDraft === 'YES'
+                                  ? 'bg-[#14532D] border-[#14532D] text-white'
+                                  : 'bg-white border-[#D6D3D1] text-[#1C1917] hover:bg-[#F0FDF4]'
+                              }`}
+                            >
+                              হ্যাঁ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveFridayPolicy('NO')}
+                              disabled={savingFridayPolicy}
+                              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+                                fridayPolicyDraft === 'NO'
+                                  ? 'bg-[#1C1917] border-[#1C1917] text-white'
+                                  : 'bg-white border-[#D6D3D1] text-[#1C1917] hover:bg-[#F5F4EF]'
+                              }`}
+                            >
+                              না
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div className="space-y-1">
+                            <h4 className="text-xs font-bold text-[#1C1917]">
+                              মাসিক বোনাস সেটিং (চুল কাটার বোনাস)
+                            </h4>
+                            <p className="text-[11px] text-[#57534E]">
+                              প্রতি মাসে একবার মূল বেতন ও শুক্রবার ওভারটাইমের সাথে যুক্ত হয় (ডিফল্ট ১৫০ টাকা; প্রয়োজনে ০ বা কাস্টম পরিমাণ দিন)। ব্যক্তিগত তথ্য বা পূর্বের চূড়ান্তকৃত মাসের হিসাবে প্রভাব পড়বে না।
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setBonusDraft('150')}
+                              className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                bonusDraft === '150'
+                                  ? 'bg-[#F0FDF4] border-[#14532D] text-[#14532D]'
+                                  : 'bg-white border-[#D6D3D1] text-[#57534E] hover:bg-[#F5F4EF]'
+                              }`}
+                            >
+                              ১৫০ ৳ (ডিফল্ট)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setBonusDraft('0')}
+                              className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                bonusDraft === '0'
+                                  ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                                  : 'bg-white border-[#D6D3D1] text-[#57534E] hover:bg-[#F5F4EF]'
+                              }`}
+                            >
+                              ০ ৳ (প্রযোজ্য নয়)
+                            </button>
+                            <input
+                              type="number"
+                              min={0}
+                              value={bonusDraft}
+                              onChange={(e) => setBonusDraft(e.target.value)}
+                              className="w-24 px-2.5 py-1.5 text-xs bg-white border border-[#D6D3D1] rounded-lg font-mono-num text-right"
+                              aria-label="মাসিক বোনাস (৳)"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleSaveIndependentBonus}
+                              disabled={savingBonus}
+                              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] disabled:opacity-60 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              <span>{savingBonus ? 'সংরক্ষণ হচ্ছে...' : 'বোনাস সংরক্ষণ করুন'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-4">
                         <h4 className="text-sm font-semibold text-slate-900 border-b border-slate-200 pb-2">
@@ -370,10 +1230,15 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                         <div className="space-y-3 text-sm">
                           <div className="flex items-center justify-between">
                             <span className="text-slate-500 flex items-center gap-2">
-                              <User className="w-4 h-4" /> Employee ID
+                              <User className="w-4 h-4" /> অফিসিয়াল নম্বর
                             </span>
                             <span className="font-mono-num font-medium text-slate-900">
-                              {emp.employeeCode}
+                              {numInfo.display}
+                              {numInfo.systemId && numInfo.systemId !== numInfo.display && (
+                                <span className="text-xs text-slate-400 ml-1.5">
+                                  ({numInfo.systemId})
+                                </span>
+                              )}
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
@@ -381,7 +1246,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                               <Phone className="w-4 h-4" /> মোবাইল নম্বর
                             </span>
                             <span className="font-mono-num font-medium text-slate-900">
-                              {emp.mobile}
+                              {emp.mobile || 'প্রদান করা হয়নি'}
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
@@ -407,10 +1272,10 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span className="text-slate-500 flex items-center gap-2">
-                              <User className="w-4 h-4 text-[#ea580c]" /> রক্তের গ্রুপ
+                            <span className="text-[#57534E] flex items-center gap-2">
+                              <User className="w-4 h-4 text-[#B91C1C]" /> রক্তের গ্রুপ
                             </span>
-                            <span className="font-bold text-[#ea580c]">
+                            <span className="font-bold text-[#B91C1C]">
                               {emp.bloodGroup || 'A+'}
                             </span>
                           </div>
@@ -436,13 +1301,16 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             </span>
                             <span className="font-medium text-slate-900">
                               {emp.departmentName} · {emp.designationName}
+                              {emp.branchName ? ` · ${emp.branchName}` : ''}
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
                             <span className="text-slate-500 flex items-center gap-2">
                               <Clock className="w-4 h-4" /> বর্তমান যোগদানের তারিখ
                             </span>
-                            <span className="font-mono-num text-slate-900">{emp.joiningDate}</span>
+                            <span className="font-mono-num text-slate-900">
+                              {emp.joiningDate || 'প্রদান করা হয়নি'}
+                            </span>
                           </div>
                           <div className="flex items-start justify-between gap-4">
                             <span className="text-slate-500 flex items-center gap-2 shrink-0">
@@ -459,6 +1327,51 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             <span className="text-slate-900 text-right">
                               {emp.permanentAddress || 'প্রদান করা হয়নি'}
                             </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Future Biometric Attendance Readiness Summary */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                          <Fingerprint className="w-4 h-4 text-emerald-700" />
+                          <span>ভবিষ্যৎ বায়োমেট্রিক হাজিরা প্রস্তুতি (Biometric Readiness)</span>
+                        </h4>
+                        <span className="text-[11px] text-slate-500">
+                          ডিভাইস যুক্ত হলে ম্যাপিং করা যাবে
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                        <div>
+                          <div className="text-slate-500">Biometric User ID</div>
+                          <div className="font-mono-num font-medium text-slate-900 mt-0.5">
+                            {emp.biometricUserId || 'অসংযুক্ত'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Device Employee ID</div>
+                          <div className="font-mono-num font-medium text-slate-900 mt-0.5">
+                            {emp.deviceEmployeeId || 'অসংযুক্ত'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">নির্ধারিত লোকেশন</div>
+                          <div className="font-medium text-slate-900 mt-0.5">
+                            {emp.assignedAttendanceLocation || emp.branchName || 'নির্ধারিত নয়'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Face Enrollment</div>
+                          <div className="font-medium text-slate-900 mt-0.5">
+                            {getBiometricStatusLabel(emp.faceEnrollmentStatus)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Fingerprint Enrollment</div>
+                          <div className="font-medium text-slate-900 mt-0.5">
+                            {getBiometricStatusLabel(emp.fingerprintEnrollmentStatus)}
                           </div>
                         </div>
                       </div>
@@ -676,94 +1589,329 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
               {/* Tab Content: Live Salary & Overtime Calculation */}
               {!isManager && activeTab === 'salary' && calc && (
                 <div className="space-y-6">
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
-                    <h4 className="text-sm font-bold text-slate-900 mb-3">
-                      চলতি মাসের স্বয়ংক্রিয় বেতন ও শুক্রবার ওভারটাইম হিসাব ({getMonthLabel(calc.month)}{' '}
-                      {calc.year})
-                    </h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+                  <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
                       <div>
-                        <div className="text-xs text-slate-500">দৈনিক বেতন (Basic/30)</div>
-                        <div className="font-mono-num font-semibold text-slate-900">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-sm font-bold text-[#1C1917]">
+                            মাসিক বেতন, ক্যালেন্ডার ও শুক্রবার ওভারটাইম হিসাব ({getMonthLabel(calc.month)}{' '}
+                            {calc.year})
+                          </h4>
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                              calc.isFinalizedSnapshot
+                                ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]'
+                                : 'bg-white border-[#D6D3D1] text-[#57534E]'
+                            }`}
+                          >
+                            {calc.isFinalizedSnapshot ? 'সংরক্ষিত স্ন্যাপশট' : 'লাইভ হিসাব'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#57534E] mt-0.5">
+                          ক্যালেন্ডার দিন: {calc.totalCalendarDays} দিন · শুক্রবার: {calc.totalFridaysInMonth} টি · কার্যদিবস: {calc.totalWorkingDaysInMonth} দিন
+                          {calc.isLeapYearMonth ? ' · লিপ ইয়ার (২৯ দিন)' : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={selectedCalcMonth}
+                          onChange={(e) => {
+                            const nextMonth = Number(e.target.value);
+                            setSelectedCalcMonth(nextMonth);
+                            loadProfileData(selectedCalcYear, nextMonth);
+                          }}
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                        >
+                          {BENGALI_MONTHS.map((m) => (
+                            <option key={m.value} value={m.value}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={selectedCalcYear}
+                          onChange={(e) => {
+                            const nextYear = Number(e.target.value);
+                            setSelectedCalcYear(nextYear);
+                            loadProfileData(nextYear, selectedCalcMonth);
+                          }}
+                          className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono-num"
+                        >
+                          {getSelectableYears(selectedCalcYear).map((yr) => (
+                            <option key={yr} value={yr}>
+                              {yr}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* 9 Per-Employee Attendance & Calendar Metrics */}
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 text-xs bg-white border border-slate-200 rounded-lg p-3">
+                      <div>
+                        <div className="text-slate-500">মোট ক্যালেন্ডার দিন</div>
+                        <div className="font-mono-num font-bold text-slate-900 mt-0.5">
+                          {calc.totalCalendarDays} দিন
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">মোট শুক্রবার</div>
+                        <div className="font-mono-num font-bold text-slate-900 mt-0.5">
+                          {calc.totalFridaysInMonth} টি
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">মোট কার্যদিবস</div>
+                        <div className="font-mono-num font-bold text-slate-900 mt-0.5">
+                          {calc.totalWorkingDaysInMonth} দিন
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">উপস্থিতির দিন</div>
+                        <div className="font-mono-num font-bold text-emerald-700 mt-0.5">
+                          {calc.totalPresentDays} দিন
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">অনুপস্থিতির দিন</div>
+                        <div className="font-mono-num font-bold text-red-600 mt-0.5">
+                          {calc.totalAbsenceDays} দিন
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">ছুটির দিন</div>
+                        <div className="font-mono-num font-bold text-amber-700 mt-0.5">
+                          {(calc.approvedPaidLeaveDays || 0) + (calc.approvedUnpaidLeaveDays || 0)} দিন
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">শুক্রবারে দায়িত্ব পালন</div>
+                        <div className="font-mono-num font-bold text-emerald-700 mt-0.5">
+                          {calc.fridayWorkedDays ?? calc.fridayOvertimeDays} দিন
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">শুক্রবার অতিরিক্ত নীতি</div>
+                        <div
+                          className={`font-semibold mt-0.5 ${
+                            calc.fridayBonusEligible === true
+                              ? 'text-[#15803D]'
+                              : calc.fridayBonusEligible === false
+                              ? 'text-[#57534E]'
+                              : 'text-[#B45309]'
+                          }`}
+                        >
+                          {calc.fridayBonusEligible === true
+                            ? 'হ্যাঁ (প্রযোজ্য)'
+                            : calc.fridayBonusEligible === false
+                            ? 'না (প্রযোজ্য নয়)'
+                            : 'যাচাই বাকি'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">শুক্রবারের অতিরিক্ত দিন</div>
+                        <div className="font-mono-num font-bold text-[#14532D] mt-0.5">
+                          {calc.fridayExtraPayableDays ?? calc.fridayOvertimeDays} দিন
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Each Friday Date Breakdown */}
+                    {Array.isArray(calc.fridaysDetail) && calc.fridaysDetail.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="font-semibold text-slate-600">মাসের শুক্রবারসমূহ:</span>
+                        {calc.fridaysDetail.map((fd: any) => (
+                          <span
+                            key={fd.date}
+                            className={`px-2 py-0.5 rounded border font-mono-num ${
+                              fd.status === 'WORKED_OVERTIME'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : fd.status === 'WORKED_NO_EXTRA_PAY'
+                                ? 'bg-[#FAF9F6] border-[#D6D3D1] text-[#57534E]'
+                                : fd.status === 'ABSENT'
+                                ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                : fd.status === 'ON_LEAVE'
+                                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                : fd.status === 'UNMARKED'
+                                ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                                : 'bg-slate-100 border-slate-200 text-slate-500'
+                            }`}
+                          >
+                            {fd.date} ·{' '}
+                            {fd.status === 'WORKED_OVERTIME'
+                              ? 'ডিউটি (+১ দিন)'
+                              : fd.status === 'WORKED_NO_EXTRA_PAY'
+                              ? 'ডিউটি (অতিরিক্ত নয়)'
+                              : fd.status === 'ABSENT'
+                              ? 'অনুপস্থিত'
+                              : fd.status === 'ON_LEAVE'
+                              ? 'ছুটি'
+                              : fd.status === 'UNMARKED'
+                              ? 'অনিশ্চিত'
+                              : 'চাকরিতে ছিলেন না'}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-sm pt-1">
+                      <div>
+                        <div className="text-xs text-[#57534E]">দৈনিক বেতন (Basic/30)</div>
+                        <div className="font-mono-num font-semibold text-[#1C1917]">
                           {formatTaka(calc.dailySalary)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">নিয়মিত উপস্থিত দিন</div>
-                        <div className="font-mono-num font-semibold text-slate-900">
+                        <div className="text-xs text-[#57534E]">নিয়মিত বেতনযোগ্য দিন</div>
+                        <div className="font-mono-num font-semibold text-[#1C1917]">
                           {calc.regularPaidDays} দিন
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">শুক্রবার ওভারটাইম</div>
-                        <div className="font-mono-num font-semibold text-emerald-700">
-                          {calc.fridayOvertimeDays} দিন ({formatTaka(calc.overtimePay)})
+                        <div className="text-xs text-[#57534E]">অন্যান্য প্রযোজ্য বেতন ও কর্তন</div>
+                        <div className="font-mono-num font-semibold text-[#1C1917]">
+                          {formatTaka(
+                            calc.regularSalary ??
+                              Math.round((calc.dailySalary || 0) * (calc.regularPaidDays || 0))
+                          )}
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">মোট কর্মদিবস (Total Days)</div>
-                        <div className="font-mono-num font-bold text-slate-900">
+                        <div className="text-xs text-[#57534E]">শুক্রবারের অতিরিক্ত বেতন</div>
+                        <div className="font-mono-num font-semibold text-[#15803D]">
+                          {calc.fridayExtraPayableDays ?? calc.fridayOvertimeDays}/{calc.totalFridaysInMonth} দিন ({formatTaka(calc.overtimePay)})
+                        </div>
+                        <div className="text-[11px] text-[#57534E]">
+                          ডিউটি: {calc.fridayWorkedDays ?? calc.fridayOvertimeDays} দিন
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-[#57534E]">মাসিক বোনাস (চুল কাটার বোনাস)</div>
+                        <div className="font-mono-num font-semibold text-[#14532D]">
+                          + {formatTaka(calc.monthlyBonus ?? emp.monthlyBonus ?? 0)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-[#57534E]">মোট বেতনযোগ্য দিন (Paid Days)</div>
+                        <div className="font-mono-num font-bold text-[#1C1917]">
                           {calc.totalDays} দিন
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">মোট বেতন (Gross Salary)</div>
-                        <div className="font-mono-num font-semibold text-slate-900">
+                        <div className="text-xs text-[#57534E]">মোট বেতন (Gross Salary)</div>
+                        <div className="font-mono-num font-semibold text-[#1C1917]">
                           {formatTaka(calc.grossSalary)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">অগ্রিম কর্তন</div>
-                        <div className="font-mono-num font-semibold text-red-600">
+                        <div className="text-xs text-[#57534E]">অগ্রিম কর্তন</div>
+                        <div className="font-mono-num font-semibold text-[#B91C1C]">
                           - {formatTaka(calc.totalAdvance)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">নাস্তা ক্রয় কর্তন</div>
-                        <div className="font-mono-num font-semibold text-red-600">
+                        <div className="text-xs text-[#57534E]">নাস্তা ক্রয় কর্তন</div>
+                        <div className="font-mono-num font-semibold text-[#B91C1C]">
                           - {formatTaka(calc.totalSnack)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">পাওনা বেতন (Payable)</div>
-                        <div className="font-mono-num font-bold text-emerald-700 text-base">
+                        <div className="text-xs text-[#57534E]">পাওনা বেতন (Payable)</div>
+                        <div className="font-mono-num font-bold text-[#14532D] text-base">
                           {formatTaka(calc.payableSalary)}
                         </div>
                       </div>
                     </div>
                   </div>
 
+                  {/* Independent Monthly Bonus Adjustment Inside Salary Tab */}
+                  <div className="bg-white border border-[#E5E7EB] rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-[#1C1917]">
+                        মাসিক বোনাস পরিবর্তন (চুল কাটার বোনাস)
+                      </div>
+                      <div className="text-[11px] text-[#57534E]">
+                        {calc.isFinalizedSnapshot
+                          ? 'এই মাসের সংরক্ষিত স্ন্যাপশট অপরিবর্তিত থাকবে; পরিবর্তন করলে পরবর্তী অসংরক্ষিত মাসগুলোতে প্রযোজ্য হবে।'
+                          : 'বোনাস পরিবর্তন করলে এই মাসের লাইভ হিসাবে তাৎক্ষণিকভাবে সমন্বয় হবে।'}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setBonusDraft('150')}
+                        className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border ${
+                          bonusDraft === '150'
+                            ? 'bg-[#F0FDF4] border-[#14532D] text-[#14532D]'
+                            : 'bg-[#FAF9F6] border-[#D6D3D1] text-[#57534E]'
+                        }`}
+                      >
+                        ১৫০ ৳
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBonusDraft('0')}
+                        className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border ${
+                          bonusDraft === '0'
+                            ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                            : 'bg-[#FAF9F6] border-[#D6D3D1] text-[#57534E]'
+                        }`}
+                      >
+                        ০ ৳
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        value={bonusDraft}
+                        onChange={(e) => setBonusDraft(e.target.value)}
+                        className="w-24 px-2.5 py-1.5 text-xs bg-white border border-[#D6D3D1] rounded-lg font-mono-num text-right"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveIndependentBonus}
+                        disabled={savingBonus}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] disabled:opacity-60 rounded-lg"
+                      >
+                        {savingBonus ? 'সংরক্ষণ...' : 'সংরক্ষণ'}
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Saved Salary History */}
                   <div>
-                    <h4 className="text-sm font-semibold text-slate-900 mb-2">
+                    <h4 className="text-sm font-semibold text-[#1C1917] mb-2">
                       সংরক্ষিত বেতন ইতিহাস
                     </h4>
                     {data.salaryHistory?.length === 0 ? (
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[#57534E]">
                         পূর্বে সংরক্ষিত কোনো সেলারি শিট রেকর্ড নেই।
                       </p>
                     ) : (
-                      <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                      <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg">
                         <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                          <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-[#57534E]">
                             <tr>
                               <th className="py-2 px-3">মাস/বছর</th>
                               <th className="py-2 px-3 text-right">মোট দিন</th>
                               <th className="py-2 px-3 text-right">ওভারটাইম</th>
+                              <th className="py-2 px-3 text-right">মাসিক বোনাস</th>
                               <th className="py-2 px-3 text-right">মোট বেতন</th>
                               <th className="py-2 px-3 text-right">অগ্রিম</th>
                               <th className="py-2 px-3 text-right">নাস্তা</th>
                               <th className="py-2 px-3 text-right">পাওনা বেতন</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-200 font-mono-num">
+                          <tbody className="divide-y divide-[#E5E7EB] font-mono-num">
                             {data.salaryHistory.map((sr: any) => (
-                              <tr key={sr.id}>
+                              <tr key={sr.id} className="hover:bg-[#FAF9F6]">
                                 <td className="py-2 px-3">
                                   {getMonthLabel(sr.month)} {sr.year}
                                 </td>
                                 <td className="py-2 px-3 text-right">{sr.totalDays}</td>
                                 <td className="py-2 px-3 text-right">{sr.fridayOvertimeDays}</td>
+                                <td className="py-2 px-3 text-right text-[#14532D] font-medium">
+                                  {formatTaka(sr.monthlyBonus || 0)}
+                                </td>
                                 <td className="py-2 px-3 text-right">
                                   {formatTaka(sr.grossSalary)}
                                 </td>
@@ -773,7 +1921,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                                 <td className="py-2 px-3 text-right">
                                   {formatTaka(sr.totalSnack)}
                                 </td>
-                                <td className="py-2 px-3 text-right font-bold text-emerald-700">
+                                <td className="py-2 px-3 text-right font-bold text-[#15803D]">
                                   {formatTaka(sr.payableSalary)}
                                 </td>
                               </tr>
@@ -783,6 +1931,72 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+              {/* Tab Content: Historical Payroll Archive (Read-Only) */}
+              {!isManager && activeTab === 'historical' && (
+                <div className="space-y-4">
+                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-700 flex items-start gap-2">
+                    <Database className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                    <span>
+                      এটি পূর্ববর্তী ইম্পোর্ট করা পে-রোল রেফারেন্স আর্কাইভ। এটি বর্তমান মাসের স্বয়ংক্রিয় বেতন, ওভারটাইম বা নাস্তা হিসাবকে প্রভাবিত করে না।
+                    </span>
+                  </div>
+                  {!data.historicalPayrollRecords || data.historicalPayrollRecords.length === 0 ? (
+                    <p className="text-sm text-slate-500 py-8 text-center">
+                      কোনো পূর্ববর্তী পে-রোল রেকর্ড পাওয়া যায়নি।
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                          <tr>
+                            <th className="py-2.5 px-3">মাস / বছর</th>
+                            <th className="py-2.5 px-3">বিভাগ ও শাখা</th>
+                            <th className="py-2.5 px-3 text-right">মূল বেতন</th>
+                            <th className="py-2.5 px-3 text-right">১ দিন</th>
+                            <th className="py-2.5 px-3 text-right">মোট দিন</th>
+                            <th className="py-2.5 px-3 text-right">দিনের বেতন</th>
+                            <th className="py-2.5 px-3 text-right">বোনাস</th>
+                            <th className="py-2.5 px-3 text-right">মোট বেতন</th>
+                            <th className="py-2.5 px-3 text-right">ক্রয়কৃত নাস্তা</th>
+                            <th className="py-2.5 px-3 text-right">১৫% ছাড়</th>
+                            <th className="py-2.5 px-3 text-right">মোট নাস্তা</th>
+                            <th className="py-2.5 px-3 text-right">অগ্রিম</th>
+                            <th className="py-2.5 px-3 text-right">পাওনা বেতন</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 font-mono-num">
+                          {data.historicalPayrollRecords.map((hr: any) => (
+                            <tr key={hr.id} className="hover:bg-slate-50">
+                              <td className="py-2.5 px-3 font-sans font-medium text-slate-900">
+                                {hr.monthLabel || `${getMonthLabel(hr.month)} ${hr.year}`}
+                              </td>
+                              <td className="py-2.5 px-3 font-sans text-slate-600">
+                                {hr.departmentRawName || emp.departmentName}
+                                {hr.branchName ? ` · ${hr.branchName}` : ''}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.basicSalary || 0)}</td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.oneDaySalary || 0)}</td>
+                              <td className="py-2.5 px-3 text-right">{hr.totalDays || 0}</td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.daysSalary || 0)}</td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.bonus || 0)}</td>
+                              <td className="py-2.5 px-3 text-right font-semibold">
+                                {formatTaka(hr.grossSalary || 0)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.purchasedSnacks || 0)}</td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.snackDiscount15 || 0)}</td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.netSnackDeduction || 0)}</td>
+                              <td className="py-2.5 px-3 text-right">{formatTaka(hr.advance || 0)}</td>
+                              <td className="py-2.5 px-3 text-right font-bold text-emerald-700">
+                                {formatTaka(hr.payableSalary || 0)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -797,7 +2011,8 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
           open={terminateOpen}
           onClose={() => setTerminateOpen(false)}
           onSuccess={() => {
-            loadProfileData();
+            loadProfileData(selectedCalcYear, selectedCalcMonth);
+            onUpdated?.();
           }}
           showToast={showToast}
         />
@@ -810,9 +2025,10 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
           open={settlementOpen}
           onClose={() => setSettlementOpen(false)}
           onSuccess={() => {
-            loadProfileData();
+            loadProfileData(selectedCalcYear, selectedCalcMonth);
+            onUpdated?.();
           }}
-          showToast={(_msg, _type) => {}}
+          showToast={showToast}
         />
       )}
 
@@ -823,9 +2039,10 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
           open={rehireOpen}
           onClose={() => setRehireOpen(false)}
           onSuccess={() => {
-            loadProfileData();
+            loadProfileData(selectedCalcYear, selectedCalcMonth);
+            onUpdated?.();
           }}
-          showToast={(_msg, _type) => {}}
+          showToast={showToast}
         />
       )}
     </div>

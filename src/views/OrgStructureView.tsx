@@ -113,17 +113,17 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">বিভাগ ব্যবস্থাপনা (Departments)</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-lg font-bold text-[#1C1917]">বিভাগ ব্যবস্থাপনা (Departments)</h2>
+          <p className="text-xs text-[#57534E] mt-0.5">
             হোম রেসিপি ফুডস্-এর সকল বিভাগ এবং নিযুক্ত ম্যানেজারদের তালিকা
           </p>
         </div>
         {!isManager && (
           <button
             onClick={handleOpenAdd}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
           >
             <Plus className="w-4 h-4" />
             <span>নতুন বিভাগ যোগ করুন</span>
@@ -131,15 +131,15 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
         )}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : departments.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">কোনো বিভাগ পাওয়া যায়নি।</div>
+          <div className="p-10 text-center text-sm text-[#57534E]">কোনো বিভাগ পাওয়া যায়নি।</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-6">বিভাগের নাম</th>
                   <th className="py-3 px-6">বিবরণ</th>
@@ -149,25 +149,25 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                   {!isManager && <th className="py-3 px-6 text-right">অ্যাকশন</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {departments.map((dept) => (
-                  <tr key={dept.id} className="hover:bg-slate-50">
-                    <td className="py-3.5 px-6 font-semibold text-slate-900">{dept.name}</td>
-                    <td className="py-3.5 px-6 text-slate-600 text-xs">{dept.description || '-'}</td>
-                    <td className="py-3.5 px-6 text-xs text-slate-700">
+                  <tr key={dept.id} className="hover:bg-[#FAF9F6] transition-colors">
+                    <td className="py-3.5 px-6 font-semibold text-[#1C1917]">{dept.name}</td>
+                    <td className="py-3.5 px-6 text-[#57534E] text-xs">{dept.description || '-'}</td>
+                    <td className="py-3.5 px-6 text-xs text-[#1C1917]">
                       {dept.assignedManagers?.length > 0
                         ? dept.assignedManagers.map((m: any) => m.name).join(' · ')
-                        : 'কোনো ম্যানেজার নিযুক্ত নেই'}
+                        : <span className="text-[#78716C]">কোনো ম্যানেজার নিযুক্ত নেই</span>}
                     </td>
-                    <td className="py-3.5 px-6 text-right font-mono-num font-semibold">
+                    <td className="py-3.5 px-6 text-right font-mono-num font-semibold text-[#1C1917]">
                       {dept.employeeCount} জন
                     </td>
                     <td className="py-3.5 px-6 text-xs">
                       <span
                         className={
                           dept.status === 'ACTIVE'
-                            ? 'text-emerald-700 font-semibold'
-                            : 'text-slate-400'
+                            ? 'text-[#15803D] font-semibold'
+                            : 'text-[#78716C]'
                         }
                       >
                         {dept.status === 'ACTIVE' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
@@ -178,13 +178,13 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={() => handleOpenEdit(dept)}
-                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md"
+                            className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => setDeleteTarget(dept)}
-                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md"
+                            className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -200,20 +200,20 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full p-6 shadow-lg">
+            <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'বিভাগ সম্পাদনা করুন' : 'নতুন বিভাগ যোগ করুন'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400">
+              <button onClick={() => setModalOpen(false)} className="text-[#57534E] hover:text-[#1C1917]">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-semibold text-[#1C1917] mb-1">
                   বিভাগের নাম *
                 </label>
                 <input
@@ -222,26 +222,26 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="যেমন: Production, Bakery, Sales"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">বিবরণ</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">বিবরণ</label>
                 <input
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">স্ট্যাটাস</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">স্ট্যাটাস</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                 >
                   <option value="ACTIVE">সক্রিয় (Active)</option>
                   <option value="INACTIVE">নিষ্ক্রিয় (Inactive)</option>
@@ -249,12 +249,12 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
+                <label className="block font-semibold text-[#1C1917] mb-1.5">
                   বিভাগীয় ম্যানেজার নির্ধারণ করুন (একাধিক নির্বাচন করা যাবে)
                 </label>
-                <div className="border border-slate-200 rounded-lg p-3 space-y-2 max-h-36 overflow-y-auto bg-slate-50">
+                <div className="border border-[#E5E7EB] rounded-lg p-3 space-y-2 max-h-36 overflow-y-auto bg-[#FAF9F6]">
                   {managers.length === 0 ? (
-                    <p className="text-slate-400">কোনো ম্যানেজার অ্যাকাউন্ট নেই।</p>
+                    <p className="text-[#78716C]">কোনো ম্যানেজার অ্যাকাউন্ট নেই।</p>
                   ) : (
                     managers.map((mgr) => (
                       <label key={mgr.id} className="flex items-center gap-2 cursor-pointer">
@@ -270,28 +270,28 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                               );
                             }
                           }}
-                          className="rounded border-slate-300 text-emerald-600"
+                          className="rounded border-[#D6D3D1] text-[#14532D]"
                         />
-                        <span className="text-slate-800 font-medium">{mgr.name}</span>
-                        <span className="text-slate-400">({mgr.email})</span>
+                        <span className="text-[#1C1917] font-medium">{mgr.name}</span>
+                        <span className="text-[#78716C]">({mgr.email})</span>
                       </label>
                     ))
                   )}
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-lg"
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
                   সংরক্ষণ করুন
                 </button>
@@ -381,10 +381,10 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">পদবি ব্যবস্থাপনা (Designations)</h2>
-          <p className="text-xs text-slate-500">প্রতিষ্ঠানের সকল পদবির তালিকা ও কর্মচারী সংখ্যা</p>
+          <h2 className="text-lg font-bold text-[#1C1917]">পদবি ব্যবস্থাপনা (Designations)</h2>
+          <p className="text-xs text-[#57534E] mt-0.5">প্রতিষ্ঠানের সকল পদবির তালিকা ও কর্মচারী সংখ্যা</p>
         </div>
         {!isManager && (
           <button
@@ -395,7 +395,7 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
               setStatus('ACTIVE');
               setModalOpen(true);
             }}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 transition-colors self-start sm:self-auto"
           >
             <Plus className="w-4 h-4" />
             <span>নতুন পদবি যোগ করুন</span>
@@ -403,13 +403,13 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
         )}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-6">পদবির নাম</th>
                   <th className="py-3 px-6">বিবরণ</th>
@@ -418,20 +418,20 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
                   {!isManager && <th className="py-3 px-6 text-right">অ্যাকশন</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {designations.map((ds) => (
-                  <tr key={ds.id} className="hover:bg-slate-50">
-                    <td className="py-3.5 px-6 font-semibold text-slate-900">{ds.name}</td>
-                    <td className="py-3.5 px-6 text-xs text-slate-600">{ds.description || '-'}</td>
-                    <td className="py-3.5 px-6 text-right font-mono-num font-semibold">
+                  <tr key={ds.id} className="hover:bg-[#FAF9F6] transition-colors">
+                    <td className="py-3.5 px-6 font-semibold text-[#1C1917]">{ds.name}</td>
+                    <td className="py-3.5 px-6 text-xs text-[#57534E]">{ds.description || '-'}</td>
+                    <td className="py-3.5 px-6 text-right font-mono-num font-semibold text-[#1C1917]">
                       {ds.employeeCount} জন
                     </td>
                     <td className="py-3.5 px-6 text-xs">
                       <span
                         className={
                           ds.status === 'ACTIVE'
-                            ? 'text-emerald-700 font-semibold'
-                            : 'text-slate-400'
+                            ? 'text-[#15803D] font-semibold'
+                            : 'text-[#78716C]'
                         }
                       >
                         {ds.status === 'ACTIVE' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
@@ -448,13 +448,13 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
                               setStatus(ds.status);
                               setModalOpen(true);
                             }}
-                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+                            className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => setDeleteTarget(ds)}
-                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md"
+                            className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -470,59 +470,59 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'পদবি সম্পাদনা করুন' : 'নতুন পদবি যোগ করুন'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400">
+              <button onClick={() => setModalOpen(false)} className="text-[#57534E] hover:text-[#1C1917]">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">পদবির নাম *</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">পদবির নাম *</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="যেমন: Supervisor, Salesman, Worker"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">বিবরণ</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">বিবরণ</label>
                 <input
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">স্ট্যাটাস</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">স্ট্যাটাস</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                 >
                   <option value="ACTIVE">সক্রিয় (Active)</option>
                   <option value="INACTIVE">নিষ্ক্রিয় (Inactive)</option>
                 </select>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-lg"
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
                 >
                   সংরক্ষণ করুন
                 </button>

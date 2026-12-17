@@ -1,18 +1,66 @@
 @import "tailwindcss";
 
 @layer base {
-  body {
-    font-family: 'Hind Siliguri', 'Plus Jakarta Sans', sans-serif;
+  :root {
+    --font-sans: "Hind Siliguri", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+
+    --hr-canvas: #FAF9F6;
+    --hr-surface: #FFFFFF;
+    --hr-surface-subtle: #F5F4EF;
+    --hr-primary: #14532D;
+    --hr-primary-hover: #0F3F22;
+    --hr-primary-tint: #F0FDF4;
+    --hr-text: #1C1917;
+    --hr-text-muted: #57534E;
+    --hr-border: #E5E7EB;
   }
 
-  .font-mono-num {
-    font-family: 'JetBrains Mono', 'Hind Siliguri', monospace;
-    font-variant-numeric: tabular-nums;
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--hr-canvas);
+    color: var(--hr-text);
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #14532D;
+    box-shadow: 0 0 0 2px rgba(20, 83, 45, 0.14);
   }
 }
 
-/* General Print Styling */
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom crisp scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F5F4EF;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D6D3D1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #A8A29E;
+}
+
+/* Print Layout for Salary Sheet */
 @media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm 10mm;
+  }
 
   body {
     background: #ffffff !important;
@@ -38,15 +86,42 @@
     border: none !important;
   }
 
-  table.print-table {
-    width: 100% !important;
-    border-collapse: collapse !important;
-    font-size: 11px !important;
+  .print-container .overflow-x-auto {
+    overflow: visible !important;
+    border-color: #1C1917 !important;
   }
 
-  table.print-table th,
-  table.print-table td {
-    border: 1px solid #1e293b !important;
-    padding: 5px 6px !important;
+  .print-table {
+    font-size: 9.5px !important;
+    line-height: 1.3 !important;
+    border-collapse: collapse !important;
+    width: 100% !important;
   }
+
+  .print-table thead {
+    display: table-header-group !important;
+  }
+
+  .print-table tfoot {
+    display: table-row-group !important;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #1C1917 !important;
+    padding: 4px 5px !important;
+  }
+
+  .print-signature-section {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  tr {
+    page-break-inside: avoid;
+  }
+}
+
+.print-only {
+  display: none;
 }

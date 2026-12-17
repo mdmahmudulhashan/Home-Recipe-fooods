@@ -385,56 +385,57 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Header & Navigation Tabs */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-slate-900 font-bold text-lg">
-            <IdCard className="w-6 h-6 text-[#ea580c]" />
+          <div className="flex items-center gap-2.5 text-[#1C1917] font-bold text-lg">
+            <div className="p-2 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D]">
+              <IdCard className="w-5 h-5" />
+            </div>
             <h1>এমপ্লয়ি আইডি কার্ড ম্যানেজমেন্ট সিস্টেম</h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-[#57534E] mt-1">
             হোম রেসিপি ফুডস্ এর অফিসিয়াল স্ট্যান্ডার্ড CR80 ফরম্যাট (54mm × 85.6mm) স্বয়ংক্রিয় কার্ড জেনারেটর
           </p>
         </div>
 
         {/* Navigation Actions */}
         <div className="flex flex-wrap items-center gap-2.5">
-
           {/* Tab Buttons */}
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+          <div className="flex items-center bg-[#F5F4EF] border border-[#E5E7EB] p-1 rounded-lg text-xs font-semibold">
             <button
               onClick={() => setActiveTab('dashboard')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-md transition-colors cursor-pointer ${
                 activeTab === 'dashboard'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#14532D] text-white'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
               }`}
             >
-              <LayoutDashboard className="w-4 h-4 text-[#ea580c]" />
+              <LayoutDashboard className="w-4 h-4" />
               <span>আইডি কার্ড ড্যাশবোর্ড</span>
             </button>
 
             <button
               onClick={() => setActiveTab('all')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all ${
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-md transition-colors cursor-pointer ${
                 activeTab === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#14532D] text-white'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
               }`}
             >
-              <CreditCard className="w-4 h-4 text-[#ea580c]" />
+              <CreditCard className="w-4 h-4" />
               <span>সকল কর্মচারীর আইডি কার্ড</span>
             </button>
 
             {!isManager && (
               <button
                 onClick={() => setActiveTab('settings')}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-lg transition-all ${
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-md transition-colors cursor-pointer ${
                   activeTab === 'settings'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#14532D] text-white'
+                    : 'text-[#57534E] hover:text-[#1C1917]'
                 }`}
               >
-                <SettingsIcon className="w-4 h-4 text-[#ea580c]" />
+                <SettingsIcon className="w-4 h-4" />
                 <span>আইডি কার্ড সেটিংস</span>
               </button>
             )}
@@ -450,103 +451,103 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
           {/* Key Metric Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Total Employees */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
               <div>
-                <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <div className="text-xs font-semibold text-[#57534E]">
                   মোট কর্মচারী
                 </div>
-                <div className="text-2xl font-black text-slate-900 font-mono-num mt-1">
+                <div className="text-2xl font-bold text-[#1C1917] font-mono-num mt-1">
                   {metrics.total}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">ডাটাবেজে নিবন্ধিত</div>
+                <div className="text-[11px] text-[#78716C] mt-0.5">ডাটাবেজে নিবন্ধিত</div>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
-                <Users className="w-6 h-6" />
+              <div className="w-11 h-11 rounded-lg bg-[#F5F4EF] border border-[#E5E7EB] flex items-center justify-center text-[#57534E]">
+                <Users className="w-5 h-5" />
               </div>
             </div>
 
             {/* Total Generated */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
               <div>
-                <div className="text-xs font-semibold text-[#ea580c] uppercase tracking-wider">
+                <div className="text-xs font-semibold text-[#14532D]">
                   স্বয়ংক্রিয় তৈরি হয়েছে
                 </div>
-                <div className="text-2xl font-black text-[#ea580c] font-mono-num mt-1">
+                <div className="text-2xl font-bold text-[#14532D] font-mono-num mt-1">
                   {metrics.generated}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">১০০% সম্পূর্ণ কার্ড প্রোফাইল</div>
+                <div className="text-[11px] text-[#78716C] mt-0.5">১০০% সম্পূর্ণ কার্ড প্রোফাইল</div>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-orange-50 flex items-center justify-center text-[#ea580c]">
-                <IdCard className="w-6 h-6" />
+              <div className="w-11 h-11 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center text-[#14532D]">
+                <IdCard className="w-5 h-5" />
               </div>
             </div>
 
             {/* Active ID Cards */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
               <div>
-                <div className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">
+                <div className="text-xs font-semibold text-[#15803D]">
                   সক্রিয় আইডি কার্ড
                 </div>
-                <div className="text-2xl font-black text-emerald-600 font-mono-num mt-1">
+                <div className="text-2xl font-bold text-[#15803D] font-mono-num mt-1">
                   {metrics.active}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">ভেরিফিকেশনে বৈধ দেখাবে</div>
+                <div className="text-[11px] text-[#78716C] mt-0.5">ভেরিফিকেশনে বৈধ দেখাবে</div>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600">
-                <CheckCircle2 className="w-6 h-6" />
+              <div className="w-11 h-11 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center text-[#15803D]">
+                <CheckCircle2 className="w-5 h-5" />
               </div>
             </div>
 
             {/* Inactive / Need Attention */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
               <div>
-                <div className="text-xs font-semibold text-amber-600 uppercase tracking-wider">
+                <div className="text-xs font-semibold text-[#B45309]">
                   নিষ্ক্রিয় / ছবিবিহীন
                 </div>
-                <div className="text-2xl font-black text-amber-600 font-mono-num mt-1">
+                <div className="text-2xl font-bold text-[#B45309] font-mono-num mt-1">
                   {metrics.needsPhoto}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">ছবি আপলোড প্রয়োজন</div>
+                <div className="text-[11px] text-[#78716C] mt-0.5">ছবি আপলোড প্রয়োজন</div>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600">
-                <AlertCircle className="w-6 h-6" />
+              <div className="w-11 h-11 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] flex items-center justify-center text-[#B45309]">
+                <AlertCircle className="w-5 h-5" />
               </div>
             </div>
           </div>
 
           {/* Quick Action Banners & Feature Highlights */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="bg-gradient-to-br from-slate-900 to-slate-950 text-white rounded-xl p-6 shadow-md flex flex-col justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col justify-between">
               <div>
-                <div className="w-10 h-10 rounded-lg bg-[#ea580c] flex items-center justify-center text-white mb-4">
+                <div className="w-10 h-10 rounded-lg bg-[#14532D] flex items-center justify-center text-white mb-4">
                   <Printer className="w-5 h-5" />
                 </div>
-                <h3 className="font-bold text-base text-white">প্রিন্ট-ফ্রেন্ডলি CR80 কার্ড</h3>
-                <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                <h3 className="font-bold text-base text-[#1C1917]">প্রিন্ট-ফ্রেন্ডলি CR80 কার্ড</h3>
+                <p className="text-xs text-[#57534E] mt-1.5 leading-relaxed">
                   স্ট্যান্ডার্ড ৫৪ মিমি × ৮৫.৬ মিমি সাইজে এক ক্লিকে যেকোনো পিভিসি কার্ড প্রিন্টারে সরাসরি প্রিন্ট বা উচ্চ রেজোলিউশনের পিডিএফ ডাউনলোড করুন।
                 </p>
               </div>
               <button
                 onClick={() => setActiveTab('all')}
-                className="mt-6 w-full py-2.5 px-4 bg-[#ea580c] hover:bg-[#c2410c] text-white rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-2"
+                className="mt-6 w-full py-2.5 px-4 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>সকল কার্ড তালিকা দেখুন</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="bg-gradient-to-br from-[#244B38] via-[#397653] to-[#244B38] text-white rounded-xl p-6 shadow-md flex flex-col justify-between border border-[#C9B77B]/40">
+            <div className="bg-[#14532D] text-white rounded-xl p-6 flex flex-col justify-between border border-[#14532D]">
               <div>
-                <div className="w-10 h-10 rounded-lg bg-white/10 backdrop-blur-xs flex items-center justify-center text-[#C9B77B] mb-4 border border-[#C9B77B]/40">
+                <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center text-white mb-4 border border-white/25">
                   <QrCode className="w-5 h-5" />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-bold text-base text-white">১০০% অফলাইন কিউআর কোড</h3>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#C9B77B]/20 text-[#C9B77B] border border-[#C9B77B]/50">
-                    No Internet Required
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white/15 text-white border border-white/25">
+                    অফলাইন সমর্থিত
                   </span>
                 </div>
-                <p className="text-xs text-[#EAF5E9]/90 mt-1.5 leading-relaxed">
+                <p className="text-xs text-white/85 mt-1.5 leading-relaxed">
                   কোনো ওয়েবসাইট লিংক বা অনলাইন রিকোয়েস্ট ছাড়াই প্রতিটি কার্ডের কিউআর কোডে কর্মচারীর পরিচয় সরাসরি এনকোড করা। যেকোনো সাধারণ মোবাইল ক্যামেরা দিয়ে তাৎক্ষণিক স্ক্যান হবে।
                 </p>
               </div>
@@ -558,50 +559,50 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     showToast('কোনো কর্মচারী ডাটা নেই', 'error');
                   }
                 }}
-                className="mt-6 w-full py-2.5 px-4 bg-gradient-to-r from-[#C9B77B] to-[#A89454] hover:from-[#d5c58f] hover:to-[#968244] text-[#244B38] rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-sm"
+                className="mt-6 w-full py-2.5 px-4 bg-white hover:bg-[#FAF9F6] text-[#14532D] rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 <QrCode className="w-4 h-4" />
                 <span>অফলাইন কিউআর ডেটা টেস্টার</span>
               </button>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs flex flex-col justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col justify-between">
               <div>
-                <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+                <div className="w-10 h-10 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D] flex items-center justify-center mb-4">
                   <SettingsIcon className="w-5 h-5" />
                 </div>
-                <h3 className="font-bold text-base text-slate-900">স্বাক্ষর ও ব্র্যান্ডিং কাস্টমাইজ</h3>
-                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                <h3 className="font-bold text-base text-[#1C1917]">স্বাক্ষর ও ব্র্যান্ডিং কাস্টমাইজ</h3>
+                <p className="text-xs text-[#57534E] mt-1.5 leading-relaxed">
                   কর্তৃপক্ষের ডিজিটাল স্বাক্ষর, কোম্পানির যোগাযোগের তথ্য, ৫টি অফিসিয়াল শর্তাবলী এবং লোগো সুপার অ্যাডমিন প্যানেল থেকে কনফিগার করুন।
                 </p>
               </div>
               {!isManager ? (
                 <button
                   onClick={() => setActiveTab('settings')}
-                  className="mt-6 w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-2"
+                  className="mt-6 w-full py-2.5 px-4 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span>আইডি কার্ড সেটিংস পরিবর্তন করুন</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               ) : (
-                <div className="mt-6 text-xs text-slate-400 italic">শুধুমাত্র সুপার অ্যাডমিনের জন্য</div>
+                <div className="mt-6 text-xs text-[#78716C] italic">শুধুমাত্র সুপার অ্যাডমিনের জন্য</div>
               )}
             </div>
           </div>
 
-          {/* Live Sample Card Preview Box with Premium Light Green Showcase */}
+          {/* Live Sample Card Preview Box */}
           {employeesList.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-4 border-b border-slate-100 pb-3 gap-3">
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-4 border-b border-[#E5E7EB] pb-3 gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#F3841D]" />
-                    <h3 className="text-sm font-bold text-slate-900">
-                      মডার্ন অ্যান্ড প্রফেশনাল আইডি কার্ড ডিজাইন (Modern & Professional Business Vector Edition)
+                    <IdCard className="w-4 h-4 text-[#14532D]" />
+                    <h3 className="text-sm font-bold text-[#1C1917]">
+                      প্রাতিষ্ঠানিক আইডি কার্ড ডিজাইন প্রিভিউ (CR80 Standard)
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    ডার্ক চারকোল গ্রে (#464646), ভাইব্র্যান্ট অরেঞ্জ অ্যাকসেন্ট (#F3841D), ক্রিস্প হোয়াইট (#FFFFFF)
+                  <p className="text-xs text-[#57534E] mt-0.5">
+                    হোম রেসিপি ফুডস্-এর অনুমোদিত ফরম্যাট — কার্ডের আসল রঙ ও ভেক্টর ডিজাইন অপরিবর্তিত
                   </p>
                 </div>
 
@@ -611,7 +612,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     <select
                       value={dashboardEmployeeIndex}
                       onChange={(e) => setDashboardEmployeeIndex(Number(e.target.value))}
-                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-slate-50 font-medium text-slate-800"
+                      className="px-2.5 py-1.5 border border-[#D6D3D1] rounded-lg text-xs bg-white font-medium text-[#1C1917]"
                     >
                       {employeesList.slice(0, 15).map((emp, idx) => (
                         <option key={emp.id} value={idx}>
@@ -622,14 +623,14 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   )}
 
                   {/* Side Switcher */}
-                  <div className="flex items-center bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+                  <div className="flex items-center bg-[#F5F4EF] border border-[#E5E7EB] p-1 rounded-lg text-xs font-semibold">
                     <button
                       type="button"
                       onClick={() => setDashboardPreviewSide('front')}
-                      className={`px-3 py-1 rounded-md transition-colors ${
+                      className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
                         dashboardPreviewSide === 'front'
-                          ? 'bg-white shadow-xs text-[#F3841D] font-bold'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-[#14532D] font-bold border border-[#E5E7EB]'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
                       }`}
                     >
                       সামনের অংশ (Front)
@@ -637,10 +638,10 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     <button
                       type="button"
                       onClick={() => setDashboardPreviewSide('back')}
-                      className={`px-3 py-1 rounded-md transition-colors ${
+                      className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
                         dashboardPreviewSide === 'back'
-                          ? 'bg-white shadow-xs text-[#F3841D] font-bold'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-[#14532D] font-bold border border-[#E5E7EB]'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
                       }`}
                     >
                       পিছনের অংশ (Back)
@@ -648,10 +649,10 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     <button
                       type="button"
                       onClick={() => setDashboardPreviewSide('both')}
-                      className={`px-3 py-1 rounded-md transition-colors ${
+                      className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
                         dashboardPreviewSide === 'both'
-                          ? 'bg-white shadow-xs text-[#F3841D] font-bold'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-[#14532D] font-bold border border-[#E5E7EB]'
+                          : 'text-[#57534E] hover:text-[#1C1917]'
                       }`}
                     >
                       উভয় অংশ (Both)
@@ -660,35 +661,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
                   <button
                     onClick={() => setPreviewEmployee(employeesList[dashboardEmployeeIndex] || employeesList[0])}
-                    className="px-3.5 py-1.5 bg-[#464646] hover:bg-[#333333] text-white border border-[#F3841D]/50 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+                    className="px-3.5 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Eye className="w-3.5 h-3.5 text-[#F3841D]" />
+                    <Eye className="w-3.5 h-3.5" />
                     <span>ফুল স্ক্রিন প্রিভিউ</span>
                   </button>
                 </div>
               </div>
 
-              {/* Design Spec Highlights */}
-              <div className="mb-4 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                <div className="bg-[#464646] text-white px-3 py-2 rounded-lg flex items-center gap-2 border border-slate-600">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#F3841D]" />
-                  <span className="font-semibold text-white">ডার্ক চারকোল (#464646)</span>
-                </div>
-                <div className="bg-[#F3841D] text-white px-3 py-2 rounded-lg flex items-center gap-2 border border-orange-400">
-                  <div className="w-2.5 h-2.5 rounded-full bg-white" />
-                  <span className="font-bold text-white">ভাইব্র্যান্ট অরেঞ্জ (#F3841D)</span>
-                </div>
-                <div className="bg-white text-slate-800 px-3 py-2 rounded-lg flex items-center gap-2 border border-slate-300">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#464646]" />
-                  <span className="font-bold text-slate-800">পিওর হোয়াইট (#FFFFFF)</span>
-                </div>
-                <div className="bg-orange-50 text-[#EA7611] px-3 py-2 rounded-lg flex items-center gap-2 border border-[#F3841D]/30">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#F3841D]" />
-                  <span className="font-bold text-[#EA7611]">অরেঞ্জ ওয়েভ রিবন</span>
-                </div>
-              </div>
-
-              <div className="py-4 overflow-x-auto flex justify-center bg-slate-50/60 rounded-xl border border-slate-100">
+              <div className="py-5 overflow-x-auto flex justify-center bg-[#FAF9F6] rounded-xl border border-[#E5E7EB]">
                 <IdCardPreview
                   employee={employeesList[dashboardEmployeeIndex] || employeesList[0]}
                   settings={idSettings}
@@ -704,11 +685,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* TAB 2: ALL EMPLOYEE ID CARDS TABLE */}
       {/* ===================================================================== */}
       {activeTab === 'all' && (
-        <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
           {/* Filter Bar */}
-          <div className="p-5 border-b border-slate-200 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="p-5 border-b border-[#E5E7EB] bg-[#FAF9F6] flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+              <Search className="absolute left-3 top-2.5 w-4 h-4 text-[#78716C]" />
               <input
                 type="text"
                 placeholder="নাম, আইডি নম্বর, মোবাইল দিয়ে খুঁজুন..."
@@ -717,20 +698,20 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden focus:ring-2 focus:ring-[#ea580c]/20 focus:border-[#ea580c]"
+                className="w-full pl-9 pr-4 py-2 border border-[#D6D3D1] rounded-lg text-xs bg-white text-[#1C1917] focus:outline-hidden focus:ring-1 focus:ring-[#14532D] focus:border-[#14532D]"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
               {/* View Mode Toggle: Table or Card Grid */}
-              <div className="flex items-center bg-slate-200/80 p-0.5 rounded-lg text-xs font-semibold">
+              <div className="flex items-center bg-[#F5F4EF] border border-[#E5E7EB] p-0.5 rounded-lg text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setCardsViewMode('table')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
                     cardsViewMode === 'table'
-                      ? 'bg-white text-slate-900 shadow-xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#14532D] text-white font-bold'
+                      : 'text-[#57534E] hover:text-[#1C1917]'
                   }`}
                   title="টেবিল ভিউ"
                 >
@@ -740,10 +721,10 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <button
                   type="button"
                   onClick={() => setCardsViewMode('cards')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
                     cardsViewMode === 'cards'
-                      ? 'bg-white text-[#ea580c] shadow-xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#14532D] text-white font-bold'
+                      : 'text-[#57534E] hover:text-[#1C1917]'
                   }`}
                   title="কার্ড গ্যালারি ভিউ"
                 >
@@ -759,7 +740,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   setDeptFilter(e.target.value);
                   setPage(1);
                 }}
-                className="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium text-slate-700"
+                className="px-3 py-2 border border-[#D6D3D1] rounded-lg text-xs bg-white font-medium text-[#1C1917]"
               >
                 <option value="ALL">সকল বিভাগ</option>
                 {departmentsList.map((d) => (
@@ -776,7 +757,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   setStatusFilter(e.target.value);
                   setPage(1);
                 }}
-                className="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium text-slate-700"
+                className="px-3 py-2 border border-[#D6D3D1] rounded-lg text-xs bg-white font-medium text-[#1C1917]"
               >
                 <option value="ALL">সকল স্ট্যাটাস</option>
                 <option value="ACTIVE">সক্রিয় (Active)</option>
@@ -787,7 +768,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               <button
                 onClick={loadData}
                 title="রিফ্রেশ করুন"
-                className="p-2 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-100"
+                className="p-2 border border-[#D6D3D1] rounded-lg text-[#57534E] bg-white hover:bg-[#F5F4EF] cursor-pointer"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
@@ -796,7 +777,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
           {/* Bulk Action Strip */}
           {selectedIds.length > 0 && (
-            <div className="bg-orange-50 border-b border-orange-200 px-6 py-2.5 flex items-center justify-between text-xs text-[#ea580c] font-semibold">
+            <div className="bg-[#F0FDF4] border-b border-[#BBF7D0] px-6 py-2.5 flex items-center justify-between text-xs text-[#14532D] font-semibold">
               <div className="flex items-center gap-2">
                 <span>{selectedIds.length} জন কর্মচারী নির্বাচিত হয়েছে</span>
               </div>
@@ -806,9 +787,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     const selectedEmps = employeesList.filter((e) => selectedIds.includes(e.id));
                     openPrintStudio(selectedEmps, 'both');
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1 bg-gradient-to-r from-[#244B38] to-[#397653] hover:from-[#1b382a] hover:to-[#244B38] text-white rounded-md text-[11px] font-bold shadow-xs border border-[#C9B77B]/50 transition-all"
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#C9B77B]" />
+                  <Printer className="w-3.5 h-3.5" />
                   <span>নির্বাচিত {selectedIds.length} জনের বাল্ক প্রিন্ট ও PDF</span>
                 </button>
                 <button
@@ -816,13 +797,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     const first = employeesList.find((e) => e.id === selectedIds[0]);
                     if (first) setPreviewEmployee(first);
                   }}
-                  className="px-3 py-1 bg-slate-200 text-slate-800 rounded-md hover:bg-slate-300 text-[11px] font-bold"
+                  className="px-3 py-1.5 bg-white border border-[#D6D3D1] text-[#1C1917] rounded-md hover:bg-[#F5F4EF] text-[11px] font-semibold cursor-pointer"
                 >
                   কার্ড প্রিভিউ
                 </button>
                 <button
                   onClick={() => setSelectedIds([])}
-                  className="px-2.5 py-1 text-slate-600 hover:text-slate-900 text-[11px]"
+                  className="px-2.5 py-1 text-[#57534E] hover:text-[#1C1917] text-[11px] cursor-pointer"
                 >
                   বাতিল করুন
                 </button>
@@ -832,11 +813,10 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
           {/* Main Content: Table View or Cards Gallery View */}
           {cardsViewMode === 'table' ? (
-            /* Table */
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-100/70 border-b border-slate-200 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
+                  <tr className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-[#57534E] font-semibold text-[11px]">
                     <th className="py-3 px-4 w-10 text-center">
                       <input
                         type="checkbox"
@@ -845,7 +825,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                           selectedIds.length === paginatedEmployees.length
                         }
                         onChange={toggleSelectAll}
-                        className="rounded border-slate-300 text-[#ea580c] focus:ring-[#ea580c]"
+                        className="rounded border-[#D6D3D1] text-[#14532D] focus:ring-[#14532D]"
                       />
                     </th>
                     <th className="py-3 px-4">আইডি নং (ID)</th>
@@ -855,13 +835,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     <th className="py-3 px-4">বিভাগ</th>
                     <th className="py-3 px-4">পদবি</th>
                     <th className="py-3 px-4">কার্ড স্ট্যাটাস</th>
-                    <th className="py-3 px-4 text-right">অ্যাকশন (Actions)</th>
+                    <th className="py-3 px-4 text-right">অ্যাকশন</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-[#E5E7EB]">
                   {paginatedEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-500">
+                      <td colSpan={9} className="py-12 text-center text-[#78716C]">
                         কোনো কর্মচারী খুঁজে পাওয়া যায়নি।
                       </td>
                     </tr>
@@ -873,8 +853,8 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                       return (
                         <tr
                           key={emp.id}
-                          className={`hover:bg-slate-50/80 transition-colors ${
-                            isSelected ? 'bg-orange-50/40' : ''
+                          className={`hover:bg-[#FAF9F6] transition-colors ${
+                            isSelected ? 'bg-[#F0FDF4]/60' : ''
                           }`}
                         >
                           <td className="py-3 px-4 text-center">
@@ -882,59 +862,54 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectEmployee(emp.id)}
-                              className="rounded border-slate-300 text-[#ea580c] focus:ring-[#ea580c]"
+                              className="rounded border-[#D6D3D1] text-[#14532D] focus:ring-[#14532D]"
                             />
                           </td>
-                          <td className="py-3 px-4 font-mono-num font-bold text-slate-900 whitespace-nowrap">
+                          <td className="py-3 px-4 font-mono-num font-bold text-[#1C1917] whitespace-nowrap">
                             {emp.employeeCode}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <div className="w-9 h-9 rounded-full p-[1.5px] bg-gradient-to-tr from-[#ea580c] to-[#f59e0b]">
+                            <div className="w-9 h-9 rounded-lg border border-[#E5E7EB] overflow-hidden bg-[#F5F4EF]">
                               {emp.photoUrl ? (
                                 <img
                                   src={emp.photoUrl}
                                   alt={emp.fullName}
                                   referrerPolicy="no-referrer"
-                                  className="w-full h-full rounded-full object-cover"
+                                  className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <div className="w-full h-full rounded-full bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-xs">
+                                <div className="w-full h-full flex items-center justify-center font-bold text-xs text-[#57534E]">
                                   {emp.fullName.charAt(0)}
                                 </div>
                               )}
                             </div>
                           </td>
-                          <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                          <td className="py-3 px-4 font-semibold text-[#1C1917] whitespace-nowrap">
                             <div>{emp.fullName}</div>
-                            <div className="text-[11px] text-slate-400 font-mono-num font-normal">
+                            <div className="text-[11px] text-[#78716C] font-mono-num font-normal">
                               {emp.mobile}
                             </div>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <span className="font-extrabold text-[#ea580c] bg-orange-50 px-2 py-0.5 rounded-md border border-orange-200/50">
+                            <span className="font-bold text-[#B91C1C] bg-[#FEF2F2] px-2 py-0.5 rounded-md border border-[#FECACA]">
                               {emp.bloodGroup || 'A+'}
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
+                          <td className="py-3 px-4 text-[#57534E] whitespace-nowrap">
                             {emp.departmentName || 'সাধারণ'}
                           </td>
-                          <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                          <td className="py-3 px-4 text-[#57534E] whitespace-nowrap">
                             {emp.designationName || 'কর্মকর্তা'}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
                                 isActive
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  ? 'bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]'
+                                  : 'bg-[#F5F4EF] text-[#57534E] border-[#E5E7EB]'
                               }`}
                             >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  isActive ? 'bg-emerald-500' : 'bg-slate-400'
-                                }`}
-                              />
-                              {isActive ? 'সক্রিয় (Active)' : 'নিষ্ক্রিয়'}
+                              {isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -943,7 +918,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                               <button
                                 onClick={() => setPreviewEmployee(emp)}
                                 title="আইডি কার্ড দেখুন"
-                                className="p-1.5 bg-slate-100 hover:bg-[#ea580c] hover:text-white rounded-lg text-slate-700 transition-colors"
+                                className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
                               >
                                 <Eye className="w-4 h-4" />
                               </button>
@@ -952,7 +927,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                               <button
                                 onClick={() => openPrintStudio([emp], 'both')}
                                 title="প্রিন্ট ও পিডিএফ স্টুডিও"
-                                className="p-1.5 bg-slate-100 hover:bg-[#244B38] hover:text-[#C9B77B] rounded-lg text-slate-700 transition-colors"
+                                className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
                               >
                                 <Printer className="w-4 h-4" />
                               </button>
@@ -962,7 +937,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                                 type="button"
                                 onClick={() => openOfflineQrModal(emp)}
                                 title="অফলাইন কিউআর ডেটা ও কোড দেখুন"
-                                className="p-1.5 bg-slate-100 hover:bg-[#244B38] hover:text-[#C9B77B] rounded-lg text-slate-700 transition-colors"
+                                className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
                               >
                                 <QrCode className="w-4 h-4" />
                               </button>
@@ -976,10 +951,10 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               </table>
             </div>
           ) : (
-            /* Cards Gallery View - Showcasing the Premium Corporate Front Design */
-            <div className="p-6 bg-slate-100/60 min-h-[400px]">
+            /* Cards Gallery View */
+            <div className="p-6 bg-[#FAF9F6] min-h-[400px]">
               {paginatedEmployees.length === 0 ? (
-                <div className="py-16 text-center text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">
+                <div className="py-16 text-center text-[#78716C] bg-white rounded-xl border border-dashed border-[#D6D3D1]">
                   কোনো কর্মচারী খুঁজে পাওয়া যায়নি।
                 </div>
               ) : (
@@ -989,45 +964,38 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     return (
                       <div
                         key={emp.id}
-                        className={`bg-white rounded-2xl border p-4 shadow-sm hover:shadow-lg transition-all flex flex-col items-center max-w-[340px] w-full ${
+                        className={`bg-white rounded-xl border p-4 transition-colors flex flex-col items-center max-w-[340px] w-full ${
                           isSelected
-                            ? 'border-[#ea580c] ring-2 ring-[#ea580c]/20'
-                            : 'border-slate-200'
+                            ? 'border-[#14532D] ring-1 ring-[#14532D]'
+                            : 'border-[#E5E7EB]'
                         }`}
                       >
                         {/* Header bar of card item */}
-                        <div className="w-full flex items-center justify-between pb-3 mb-3 border-b border-slate-100 text-xs">
+                        <div className="w-full flex items-center justify-between pb-3 mb-3 border-b border-[#E5E7EB] text-xs">
                           <div className="flex items-center gap-2">
                             <input
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleSelectEmployee(emp.id)}
-                              className="rounded border-slate-300 text-[#ea580c] focus:ring-[#ea580c]"
+                              className="rounded border-[#D6D3D1] text-[#14532D] focus:ring-[#14532D]"
                             />
-                            <span className="font-mono-num font-bold text-slate-900">
+                            <span className="font-mono-num font-bold text-[#1C1917]">
                               {emp.employeeCode}
                             </span>
                           </div>
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                               emp.employmentStatus === 'Active'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-slate-100 text-slate-600'
+                                ? 'bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]'
+                                : 'bg-[#F5F4EF] text-[#57534E] border-[#E5E7EB]'
                             }`}
                           >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                emp.employmentStatus === 'Active'
-                                  ? 'bg-emerald-500'
-                                  : 'bg-slate-400'
-                              }`}
-                            />
-                            {emp.employmentStatus === 'Active' ? 'Active' : 'Inactive'}
+                            {emp.employmentStatus === 'Active' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
                           </span>
                         </div>
 
                         {/* ID Card Front Preview */}
-                        <div className="overflow-hidden rounded-[14px] shadow-md border border-slate-200/80">
+                        <div className="overflow-hidden rounded-[14px] border border-[#E5E7EB]">
                           <IdCardPreview
                             employee={emp}
                             settings={idSettings}
@@ -1037,11 +1005,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         </div>
 
                         {/* Action buttons */}
-                        <div className="mt-4 pt-3 border-t border-slate-100 w-full flex items-center justify-between gap-1.5">
+                        <div className="mt-4 pt-3 border-t border-[#E5E7EB] w-full flex items-center justify-between gap-1.5">
                           <button
                             type="button"
                             onClick={() => setPreviewEmployee(emp)}
-                            className="flex-1 py-1.5 px-2 bg-slate-100 hover:bg-[#ea580c] hover:text-white text-slate-700 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                            className="flex-1 py-1.5 px-2 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>প্রিভিউ</span>
@@ -1049,15 +1017,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                           <button
                             type="button"
                             onClick={() => openPrintStudio([emp], 'both')}
-                            className="flex-1 py-1.5 px-2 bg-gradient-to-r from-[#244B38] to-[#397653] hover:from-[#1b382a] hover:to-[#244B38] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-[#C9B77B]/40"
+                            className="flex-1 py-1.5 px-2 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
-                            <Printer className="w-3.5 h-3.5 text-[#C9B77B]" />
+                            <Printer className="w-3.5 h-3.5" />
                             <span>প্রিন্ট ও PDF</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => openOfflineQrModal(emp)}
-                            className="p-1.5 bg-slate-100 hover:bg-[#244B38] hover:text-[#C9B77B] text-slate-700 rounded-lg transition-colors"
+                            className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white text-[#57534E] border border-[#D6D3D1] rounded-lg transition-colors cursor-pointer"
                             title="অফলাইন কিউআর ডেটা ও কোড দেখুন"
                           >
                             <QrCode className="w-3.5 h-3.5" />
@@ -1072,26 +1040,26 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
           )}
 
           {/* Pagination Footer */}
-          <div className="p-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 bg-slate-50/50">
+          <div className="p-4 border-t border-[#E5E7EB] flex items-center justify-between text-xs text-[#57534E] bg-[#FAF9F6]">
             <div>
-              মোট <span className="font-bold text-slate-900">{filteredEmployees.length}</span> জন
+              মোট <span className="font-bold text-[#1C1917]">{filteredEmployees.length}</span> জন
               কর্মচারীর মধ্যে দেখানো হচ্ছে
             </div>
             <div className="flex items-center gap-2">
               <button
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
-                className="px-3 py-1.5 border border-slate-300 rounded-lg hover:bg-white disabled:opacity-40"
+                className="px-3 py-1.5 border border-[#D6D3D1] rounded-lg bg-white hover:bg-[#F5F4EF] disabled:opacity-40 cursor-pointer"
               >
                 পূর্ববর্তী
               </button>
-              <span className="font-mono-num font-semibold text-slate-700">
+              <span className="font-mono-num font-semibold text-[#1C1917]">
                 পৃষ্ঠা {page} / {totalPages}
               </span>
               <button
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1.5 border border-slate-300 rounded-lg hover:bg-white disabled:opacity-40"
+                className="px-3 py-1.5 border border-[#D6D3D1] rounded-lg bg-white hover:bg-[#F5F4EF] disabled:opacity-40 cursor-pointer"
               >
                 পরবর্তী
               </button>
@@ -1104,88 +1072,85 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* TAB 3: ID CARD SETTINGS (SUPER ADMIN ONLY) */}
       {/* ===================================================================== */}
       {activeTab === 'settings' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6">
-          <div className="border-b border-slate-200 pb-4">
+        <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 space-y-6">
+          <div className="border-b border-[#E5E7EB] pb-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <SettingsIcon className="w-5 h-5 text-[#ea580c]" />
+                <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                  <SettingsIcon className="w-5 h-5 text-[#14532D]" />
                   <span>আইডি কার্ডের গ্লোবাল সেটিংস ও লোগো কনফিগারেশন</span>
                 </h2>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-[#57534E] mt-1">
                   এখানে পরিবর্তন করা লোগো, স্বাক্ষর, শর্তাবলী ও যোগাযোগের তথ্য সকল কর্মচারীর আইডি কার্ডে তাৎক্ষণিকভাবে কার্যকর হবে।
                 </p>
               </div>
 
               {isSuperAdmin ? (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-full text-[11px] font-bold">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] rounded-md text-[11px] font-bold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
                   <span>সুপার অ্যাডমিন অ্যাক্সেস অনুমোদিত</span>
                 </div>
               ) : (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded-full text-[11px] font-semibold">
-                  <Lock className="w-3.5 h-3.5 text-amber-600" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] rounded-md text-[11px] font-semibold">
+                  <Lock className="w-3.5 h-3.5" />
                   <span>ভিউ-অনলি মোড (শুধু সুপার অ্যাডমিন পরিবর্তন করতে পারবেন)</span>
                 </div>
               )}
             </div>
 
             {/* Design Customization Policy Note */}
-            <div className="mt-3 p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-start gap-2.5 text-slate-600 text-[11px]">
-              <Sparkles className="w-4 h-4 text-[#ea580c] shrink-0 mt-0.5" />
+            <div className="mt-3 p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg flex items-start gap-2.5 text-[#57534E] text-[11px]">
+              <ShieldCheck className="w-4 h-4 text-[#14532D] shrink-0 mt-0.5" />
               <div>
-                <span className="font-bold text-slate-800">ডিজাইন কাস্টমাইজেশন সীমাবদ্ধতা (Design Policy):</span> মূল আইডি কার্ডের স্ট্যান্ডার্ড লেআউট, কালার প্যালেট ও ডায়নামিক ওয়েভ শেপ প্রাতিষ্ঠানিক স্ট্যান্ডার্ড অনুযায়ী সংরক্ষিত। শুধুমাত্র সুপার অ্যাডমিন কোম্পানির লোগো, প্রাতিষ্ঠানিক যোগাযোগের তথ্য, ৫টি শর্তাবলী, ডিজিটাল স্বাক্ষর ও কার্ডের মেয়াদকাল পরিবর্তন করতে পারবেন।
+                <span className="font-bold text-[#1C1917]">ডিজাইন কাস্টমাইজেশন সীমাবদ্ধতা:</span> মূল আইডি কার্ডের স্ট্যান্ডার্ড লেআউট, কালার প্যালেট ও ডায়নামিক ওয়েভ শেপ প্রাতিষ্ঠানিক স্ট্যান্ডার্ড অনুযায়ী সংরক্ষিত। শুধুমাত্র সুপার অ্যাডমিন কোম্পানির লোগো, প্রাতিষ্ঠানিক যোগাযোগের তথ্য, ৫টি শর্তাবলী, ডিজিটাল স্বাক্ষর ও কার্ডের মেয়াদকাল পরিবর্তন করতে পারবেন।
               </div>
             </div>
           </div>
 
           <form onSubmit={handleSaveSettings} className="space-y-6">
-            {/* ================================================================= */}
             {/* 1. DEDICATED OPTION: Company Logo for ID Card (Super Admin Only) */}
-            {/* ================================================================= */}
-            <div className="bg-gradient-to-br from-slate-50 to-orange-50/20 border-2 border-orange-200/80 rounded-2xl p-6 space-y-5 shadow-xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-orange-100 pb-3">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
                 <div>
-                  <h3 className="text-sm font-black text-slate-900 tracking-wide flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-[#ea580c]" />
-                    <span>Company Logo for ID Card</span>
-                    <span className="text-[11px] font-bold text-[#ea580c] bg-orange-100/80 px-2 py-0.5 rounded-md">
+                  <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-[#14532D]" />
+                    <span>আইডি কার্ডের কোম্পানি লোগো</span>
+                    <span className="text-[11px] font-semibold text-[#14532D] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded-md">
                       সুপার অ্যাডমিন অপশন
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-[#57534E] mt-1">
                     হোম রেসিপি ফুডস্ এর আসল লোগো আপলোড করুন। লোগোটি কার্ডের সামনের ও পেছনের অংশে সরাসরি ব্যবহৃত হবে।
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2">
                   {settingsForm.companyLogo ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg text-xs font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] rounded-md text-xs font-semibold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>কাস্টম লোগো সক্রিয়</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E5E7EB] text-[#57534E] rounded-md text-xs font-semibold">
                       <span>অফিসিয়াল ভেক্টর লোগো সক্রিয়</span>
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Logo Preview Section (Front Side Dark & Back Side Light) */}
+              {/* Logo Preview Section */}
               <div className="space-y-2">
-                <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                  <span>Logo Preview (ডুয়াল প্রিভিউ: ডার্ক ও লাইট ব্যাকগ্রাউন্ডে প্রদর্শন)</span>
-                  <span className="text-[11px] text-slate-500 font-normal">
-                    ✓ মূল আকৃতি, রঙ ও স্বচ্ছতা সম্পূর্ণ অক্ষুণ্ণ (Object-Contain, No Stretch/Crop)
+                <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between flex-wrap gap-2">
+                  <span>লোগো প্রিভিউ (কার্ড হেডারের গাঢ় পটভূমিতে)</span>
+                  <span className="text-[11px] text-[#78716C] font-normal">
+                    মূল আকৃতি, রঙ ও স্বচ্ছতা সম্পূর্ণ অক্ষুণ্ণ
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Front Side Dark Charcoal Background Preview */}
-                  <div className="bg-[#3C3C3C] rounded-xl p-4 flex flex-col items-center justify-center border border-[#F3841D]/40 shadow-inner min-h-[110px]">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#FB923C] mb-2">
-                      কার্ডের সামনের অংশ (Dark Charcoal & Orange Header)
+                  <div className="bg-[#3C3C3C] rounded-xl p-4 flex flex-col items-center justify-center border border-[#D6D3D1] min-h-[110px]">
+                    <span className="text-[10px] font-semibold text-white/80 mb-2">
+                      কার্ডের সামনের অংশ (হেডার)
                     </span>
                     <div className="py-2 flex justify-center w-full">
                       <HomeRecipeLogo
@@ -1197,10 +1162,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     </div>
                   </div>
 
-                  {/* Back Side Dark Charcoal Background Preview */}
-                  <div className="bg-[#3C3C3C] rounded-xl p-4 flex flex-col items-center justify-center border border-[#F3841D]/40 shadow-xs min-h-[110px]">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#FB923C] mb-2">
-                      কার্ডের পিছনের অংশ (Dark Charcoal Header)
+                  <div className="bg-[#3C3C3C] rounded-xl p-4 flex flex-col items-center justify-center border border-[#D6D3D1] min-h-[110px]">
+                    <span className="text-[10px] font-semibold text-white/80 mb-2">
+                      কার্ডের পিছনের অংশ (হেডার)
                     </span>
                     <div className="py-2 flex justify-center w-full">
                       <HomeRecipeLogo
@@ -1215,7 +1179,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               </div>
 
               {/* Global Optimized Logo Uploader */}
-              <div className="pt-3 border-t border-orange-100 space-y-3">
+              <div className="pt-3 border-t border-[#E5E7EB] space-y-3">
                 <OptimizedImageUploader
                   label="কোম্পানি লোগো ফাইল আপলোড (সর্বোচ্চ ২০ MB — স্বচ্ছতা অক্ষুণ্ণ)"
                   category="COMPANY_LOGO"
@@ -1239,12 +1203,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 />
 
                 <div className="flex justify-end">
-                  {/* Direct Save Changes Button for Logo */}
                   <button
                     type="button"
                     disabled={!isSuperAdmin || savingLogo}
                     onClick={() => handleSaveLogo()}
-                    className="px-4 py-2 bg-[#ea580c] hover:bg-[#c2410c] text-white font-bold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs disabled:opacity-50"
+                    className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     {savingLogo ? (
                       <>
@@ -1254,7 +1217,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     ) : (
                       <>
                         <Check className="w-3.5 h-3.5" />
-                        <span>Save Changes (লোগো পরিবর্তন সংরক্ষণ)</span>
+                        <span>লোগো পরিবর্তন সংরক্ষণ করুন</span>
                       </>
                     )}
                   </button>
@@ -1263,15 +1226,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Company Name Field */}
-            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-5 space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#ea580c] flex items-center gap-2">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+              <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                 <Building2 className="w-4 h-4" />
                 <span>কোম্পানির নাম (Company Name)</span>
               </h3>
 
               <div className="max-w-md text-xs">
-                <label className="block font-semibold text-slate-700 mb-1">
-                  কোম্পানির নাম (Company Name) *
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  কোম্পানির নাম *
                 </label>
                 <input
                   type="text"
@@ -1281,22 +1244,22 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   onChange={(e) =>
                     setSettingsForm({ ...settingsForm, companyName: e.target.value })
                   }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                 />
               </div>
             </div>
 
             {/* 2. Official Contact Information */}
-            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-5 space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#ea580c] flex items-center gap-2">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+              <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                 <FileText className="w-4 h-4" />
                 <span>কার্ডের পিছনের অফিসিয়াল যোগাযোগের তথ্য</span>
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    অফিসিয়াল ইমেইল (Email)
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    অফিসিয়াল ইমেইল
                   </label>
                   <input
                     type="email"
@@ -1305,13 +1268,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, companyEmail: e.target.value })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    কোম্পানি ফোন (Phone)
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    কোম্পানি ফোন
                   </label>
                   <input
                     type="text"
@@ -1320,13 +1283,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, companyPhone: e.target.value })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono-num disabled:bg-slate-100"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] font-mono-num disabled:bg-[#F5F4EF]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    ফেসবুক পেজ (Facebook Page)
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    ফেসবুক পেজ
                   </label>
                   <input
                     type="text"
@@ -1335,13 +1298,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, facebookPage: e.target.value })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                   />
                 </div>
 
                 <div className="sm:col-span-3">
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    অফিস ঠিকানা (Office Address)
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    অফিস ঠিকানা
                   </label>
                   <input
                     type="text"
@@ -1350,22 +1313,22 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, officeAddress: e.target.value })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                   />
                 </div>
               </div>
             </div>
 
             {/* 3. Authorized Signature & Signer Config */}
-            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-5 space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#ea580c] flex items-center gap-2">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+              <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                 <UserCheck className="w-4 h-4" />
                 <span>কর্তৃপক্ষের ডিজিটাল স্বাক্ষর ও অনুমোদিত ব্যক্তি</span>
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-semibold text-[#1C1917] mb-1">
                     অনুমোদিত ব্যক্তির নাম
                   </label>
                   <input
@@ -1378,12 +1341,12 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         authorizedPersonName: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-semibold text-[#1C1917] mb-1">
                     অনুমোদিত ব্যক্তির পদবি
                   </label>
                   <input
@@ -1396,12 +1359,12 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         authorizedPersonDesignation: e.target.value,
                       })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-semibold text-[#1C1917] mb-1">
                     কার্ডের মেয়াদকাল (বছর)
                   </label>
                   <select
@@ -1413,7 +1376,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         validityYears: Number(e.target.value),
                       })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                   >
                     <option value={1}>১ বছর</option>
                     <option value={2}>২ বছর</option>
@@ -1425,9 +1388,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
                 {/* Signature Upload */}
                 <div className="sm:col-span-3 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="block font-semibold text-slate-700">
-                      অনুমোদিত স্বাক্ষর (Authorized Signature — সর্বোচ্চ ২০ MB)
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <label className="block font-semibold text-[#1C1917]">
+                      অনুমোদিত স্বাক্ষর (সর্বোচ্চ ২০ MB)
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -1440,9 +1403,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                             signatureVisibility: e.target.checked,
                           })
                         }
-                        className="rounded border-slate-300 text-[#ea580c] focus:ring-[#ea580c]"
+                        className="rounded border-[#D6D3D1] text-[#14532D] focus:ring-[#14532D]"
                       />
-                      <span className="text-xs font-semibold text-slate-700">
+                      <span className="text-xs font-semibold text-[#1C1917]">
                         কার্ডে স্বাক্ষর প্রদর্শন করুন
                       </span>
                     </label>
@@ -1477,11 +1440,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   />
 
                   {/* Live Signature & Authority Preview */}
-                  <div className="mt-3 p-3 bg-white rounded-lg border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-                    <span className="text-xs font-semibold text-slate-600">
+                  <div className="mt-3 p-3 bg-white rounded-lg border border-[#E5E7EB] flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <span className="text-xs font-semibold text-[#57534E]">
                       কার্ডে যেভাবে প্রদর্শিত হবে:
                     </span>
-                    <div className="w-[140px] text-center p-2 bg-slate-50/80 rounded border border-slate-200 shadow-2xs">
+                    <div className="w-[150px] text-center p-2 bg-[#FAF9F6] rounded border border-[#E5E7EB]">
                       <div className="min-h-[24px] flex items-center justify-center">
                         {settingsForm.authorizedSignatureUrl ? (
                           <img
@@ -1491,16 +1454,16 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                             className="max-h-7 max-w-[110px] object-contain mx-auto"
                           />
                         ) : (
-                          <div className="font-serif italic font-bold text-xs text-slate-800">
+                          <div className="font-serif italic font-bold text-xs text-[#1C1917]">
                             {settingsForm.authorizedPersonName || 'মোঃ মাহমুদুল হাসান'}
                           </div>
                         )}
                       </div>
-                      <div className="w-full border-t border-slate-300 my-1" />
-                      <div className="text-[10px] font-black text-[#111827] leading-tight truncate">
+                      <div className="w-full border-t border-[#D6D3D1] my-1" />
+                      <div className="text-[10px] font-bold text-[#1C1917] leading-tight truncate">
                         {settingsForm.authorizedPersonName || 'মোঃ মাহমুদুল হাসান'}
                       </div>
-                      <div className="text-[9px] font-semibold text-slate-600 leading-tight truncate">
+                      <div className="text-[9px] font-semibold text-[#57534E] leading-tight truncate">
                         {settingsForm.authorizedPersonDesignation || 'Managing Director / Chairman'}
                       </div>
                     </div>
@@ -1510,11 +1473,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* 4. Terms and Conditions */}
-            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-5 space-y-4">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#ea580c] flex items-center gap-2">
+                <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4" />
-                  <span>আইডি কার্ডের ৫টি শর্তাবলী (Terms & Conditions)</span>
+                  <span>আইডি কার্ডের ৫টি শর্তাবলী</span>
                 </h3>
                 {isSuperAdmin && (
                   <button
@@ -1525,7 +1488,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         termsAndConditions: DEFAULT_ID_CARD_TERMS,
                       }))
                     }
-                    className="text-[11px] font-semibold text-slate-600 hover:text-[#ea580c]"
+                    className="text-[11px] font-semibold text-[#57534E] hover:text-[#14532D] cursor-pointer"
                   >
                     ডিফল্ট শর্তাবলী পুনরায় সেট করুন
                   </button>
@@ -1535,7 +1498,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               <div className="space-y-2.5">
                 {(settingsForm.termsAndConditions || []).map((term, idx) => (
                   <div key={idx} className="flex items-center gap-2">
-                    <span className="w-6 text-center text-xs font-mono font-bold text-slate-500">
+                    <span className="w-6 text-center text-xs font-mono font-bold text-[#78716C]">
                       #{idx + 1}
                     </span>
                     <input
@@ -1547,7 +1510,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         updated[idx] = e.target.value;
                         setSettingsForm({ ...settingsForm, termsAndConditions: updated });
                       }}
-                      className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white disabled:bg-slate-100"
+                      className="flex-1 px-3 py-1.5 border border-[#D6D3D1] rounded-lg text-xs bg-white text-[#1C1917] disabled:bg-[#F5F4EF]"
                     />
                   </div>
                 ))}
@@ -1555,11 +1518,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Submit Button */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB]">
               <button
                 type="submit"
                 disabled={savingSettings || !isSuperAdmin}
-                className="px-6 py-2.5 bg-[#ea580c] hover:bg-[#c2410c] text-white font-bold text-xs rounded-lg disabled:opacity-50 flex items-center gap-2 transition-all shadow-md"
+                className="px-6 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold text-xs rounded-lg disabled:opacity-50 flex items-center gap-2 transition-colors cursor-pointer"
               >
                 {savingSettings ? (
                   <>
@@ -1582,17 +1545,19 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* CARD PREVIEW MODAL */}
       {/* ===================================================================== */}
       {previewEmployee && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs no-print">
-          <div className="relative bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl max-h-[95vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1917]/50 no-print">
+          <div className="relative bg-white border border-[#E5E7EB] rounded-xl max-w-4xl w-full p-6 max-h-[95vh] overflow-y-auto">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4 mb-6">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4 mb-6">
               <div className="flex items-center gap-2.5">
-                <IdCard className="w-6 h-6 text-[#ea580c]" />
+                <div className="p-2 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D]">
+                  <IdCard className="w-5 h-5" />
+                </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h3 className="text-base font-bold text-[#1C1917]">
                     আইডি কার্ড প্রিভিউ: {previewEmployee.fullName}
                   </h3>
-                  <div className="text-xs text-slate-500">
+                  <div className="text-xs text-[#57534E]">
                     আইডি: {previewEmployee.employeeCode} · {previewEmployee.designationName}
                   </div>
                 </div>
@@ -1600,27 +1565,27 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
               <div className="flex items-center gap-2">
                 {/* Side Toggle */}
-                <div className="flex items-center bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+                <div className="flex items-center bg-[#F5F4EF] border border-[#E5E7EB] p-1 rounded-lg text-xs font-semibold">
                   <button
                     onClick={() => setPreviewSide('both')}
-                    className={`px-3 py-1 rounded-md transition-colors ${
-                      previewSide === 'both' ? 'bg-white shadow-xs text-slate-900' : 'text-slate-600'
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      previewSide === 'both' ? 'bg-white text-[#14532D] border border-[#E5E7EB]' : 'text-[#57534E]'
                     }`}
                   >
                     উভয় অংশ
                   </button>
                   <button
                     onClick={() => setPreviewSide('front')}
-                    className={`px-3 py-1 rounded-md transition-colors ${
-                      previewSide === 'front' ? 'bg-white shadow-xs text-slate-900' : 'text-slate-600'
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      previewSide === 'front' ? 'bg-white text-[#14532D] border border-[#E5E7EB]' : 'text-[#57534E]'
                     }`}
                   >
                     সামনের অংশ
                   </button>
                   <button
                     onClick={() => setPreviewSide('back')}
-                    className={`px-3 py-1 rounded-md transition-colors ${
-                      previewSide === 'back' ? 'bg-white shadow-xs text-slate-900' : 'text-slate-600'
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      previewSide === 'back' ? 'bg-white text-[#14532D] border border-[#E5E7EB]' : 'text-[#57534E]'
                     }`}
                   >
                     পিছনের অংশ
@@ -1630,7 +1595,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 {/* Close Button */}
                 <button
                   onClick={() => setPreviewEmployee(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
+                  className="p-1.5 text-[#78716C] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-lg cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1638,7 +1603,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Modal Card Display */}
-            <div className="py-6 flex items-center justify-center bg-slate-100/60 rounded-xl overflow-x-auto">
+            <div className="py-6 flex items-center justify-center bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl overflow-x-auto">
               <IdCardPreview
                 employee={previewEmployee}
                 settings={idSettings}
@@ -1648,9 +1613,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Modal Actions Footer */}
-            <div className="mt-6 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-slate-500 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <div className="mt-6 pt-4 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[#57534E] flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#15803D]" />
                 <span>১০০% অফলাইন কিউআর কোড: কোনো ইন্টারনেট বা ওয়েবসাইট ছাড়াই স্ক্যানযোগ্য</span>
               </div>
 
@@ -1658,7 +1623,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <button
                   type="button"
                   onClick={() => openOfflineQrModal(previewEmployee)}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-[#244B38] hover:text-[#C9B77B] text-slate-700 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors border border-slate-200"
+                  className="px-3.5 py-2 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors border border-[#D6D3D1] cursor-pointer"
                 >
                   <QrCode className="w-4 h-4" />
                   <span>অফলাইন কিউআর ডেটা দেখুন</span>
@@ -1666,9 +1631,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
                 <button
                   onClick={() => openPrintStudio([previewEmployee], previewSide)}
-                  className="px-5 py-2 bg-gradient-to-r from-[#244B38] via-[#397653] to-[#244B38] hover:from-[#1b382a] hover:to-[#244B38] text-white text-xs font-bold rounded-lg flex items-center gap-2 transition-all shadow-md border border-[#C9B77B]/50"
+                  className="px-5 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
                 >
-                  <Printer className="w-4 h-4 text-[#C9B77B]" />
+                  <Printer className="w-4 h-4" />
                   <span>প্রিন্ট ও পিডিএফ স্টুডিও</span>
                 </button>
               </div>
@@ -1681,31 +1646,31 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* 100% OFFLINE QR CODE INSPECTOR & TESTING MODAL */}
       {/* ===================================================================== */}
       {inspectQrEmployee && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs no-print">
-          <div className="relative bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[92vh] overflow-y-auto border border-[#C9B77B]/40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1917]/50 no-print">
+          <div className="relative bg-white border border-[#E5E7EB] rounded-xl max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4 mb-5">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4 mb-5">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#244B38] to-[#397653] flex items-center justify-center text-[#C9B77B] shadow-sm">
+                <div className="w-10 h-10 rounded-lg bg-[#14532D] flex items-center justify-center text-white">
                   <QrCode className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-slate-900">
+                    <h3 className="text-base font-bold text-[#1C1917]">
                       ১০০% অফলাইন কিউআর কোড সিস্টেম
                     </h3>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                      Offline Verified
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]">
+                      অফলাইন ভেরিফাইড
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#57534E]">
                     কোনো ওয়েবসাইট বা ইন্টারনেট ছাড়াই যেকোনো মোবাইল ক্যামেরা দিয়ে সরাসরি স্ক্যানযোগ্য
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setInspectQrEmployee(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
+                className="p-1.5 text-[#78716C] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1714,14 +1679,14 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             {/* Content Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
               {/* Left: The QR Code itself */}
-              <div className="flex flex-col items-center bg-[#EAF5E9]/50 p-5 rounded-2xl border border-[#C9B77B]/50">
-                <div className="text-xs font-bold text-[#244B38] mb-3 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <div className="flex flex-col items-center bg-[#FAF9F6] p-5 rounded-xl border border-[#E5E7EB]">
+                <div className="text-xs font-bold text-[#14532D] mb-3 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#15803D]" />
                   <span>প্রিন্ট ও কার্ডে থাকা অফলাইন কিউআর</span>
                 </div>
 
-                {/* QR Code Container: Pure White with Deep Green Pattern */}
-                <div className="p-3 bg-white rounded-xl shadow-md border-2 border-[#C9B77B] flex items-center justify-center">
+                {/* QR Code Container */}
+                <div className="p-3 bg-white rounded-xl border border-[#D6D3D1] flex items-center justify-center">
                   {inspectQrDataUrl ? (
                     <img
                       src={inspectQrDataUrl}
@@ -1729,21 +1694,18 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                       className="w-48 h-48 block object-contain"
                     />
                   ) : (
-                    <div className="w-48 h-48 flex items-center justify-center text-xs text-slate-400">
-                      Generating QR...
+                    <div className="w-48 h-48 flex items-center justify-center text-xs text-[#78716C]">
+                      QR কোড তৈরি হচ্ছে...
                     </div>
                   )}
                 </div>
 
                 <div className="mt-3 text-center space-y-1">
-                  <div className="text-xs font-bold text-[#244B38]">
+                  <div className="text-xs font-bold text-[#1C1917]">
                     {inspectQrEmployee.fullName}
                   </div>
-                  <div className="text-[11px] text-[#397653] font-mono">
+                  <div className="text-[11px] text-[#14532D] font-mono">
                     ID: {inspectQrEmployee.employeeCode} · {inspectQrEmployee.designationName || 'কর্মচারী'}
-                  </div>
-                  <div className="text-[10px] text-slate-500 pt-1">
-                    Pure White Background (#FFFFFF) · Deep Green Pattern (#244B38)
                   </div>
                 </div>
               </div>
@@ -1752,8 +1714,8 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               <div className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-[#244B38]" />
+                    <span className="text-xs font-bold text-[#1C1917] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#14532D]" />
                       <span>কিউআর কোডে এনকোডকৃত JSON ডেটা:</span>
                     </span>
                     <button
@@ -1765,12 +1727,12 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         setTimeout(() => setCopiedJson(false), 2000);
                         showToast('অফলাইন JSON ডেটা ক্লিপবোর্ডে কপি করা হয়েছে', 'success');
                       }}
-                      className="text-xs font-bold text-[#244B38] hover:text-[#397653] flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 transition-colors"
+                      className="text-xs font-bold text-[#14532D] hover:text-[#0F3F22] flex items-center gap-1 px-2 py-0.5 rounded bg-[#F5F4EF] border border-[#E5E7EB] transition-colors cursor-pointer"
                     >
                       {copiedJson ? (
                         <>
-                          <Check className="w-3 h-3 text-emerald-600" />
-                          <span className="text-emerald-700">কপি সম্পন্ন!</span>
+                          <Check className="w-3 h-3 text-[#15803D]" />
+                          <span className="text-[#15803D]">কপি সম্পন্ন</span>
                         </>
                       ) : (
                         <>
@@ -1782,7 +1744,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </div>
 
                   {/* Code Block displaying exact JSON */}
-                  <div className="relative bg-[#1f1917] text-[#F3E8D6] rounded-xl p-3 font-mono text-[11px] leading-relaxed max-h-56 overflow-y-auto border border-[#D6B477]/30 shadow-inner">
+                  <div className="relative bg-[#1C1917] text-[#FAF9F6] rounded-xl p-3 font-mono text-[11px] leading-relaxed max-h-56 overflow-y-auto border border-[#D6D3D1]">
                     <pre className="whitespace-pre-wrap break-words">
                       {formatOfflineQrPayloadJson(buildOfflineIdCardData(inspectQrEmployee, idSettings))}
                     </pre>
@@ -1790,12 +1752,12 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 </div>
 
                 {/* Privacy & Security Guarantee */}
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                    <span>নিরাপত্তা ও গোপনীয়তা গ্যারান্টি (Privacy Assured)</span>
+                <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-xl space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#14532D]">
+                    <ShieldCheck className="w-4 h-4 text-[#15803D]" />
+                    <span>নিরাপত্তা ও গোপনীয়তা গ্যারান্টি</span>
                   </div>
-                  <ul className="text-[11px] text-emerald-800 space-y-0.5 list-disc list-inside">
+                  <ul className="text-[11px] text-[#14532D] space-y-0.5 list-disc list-inside">
                     <li>কোনো URL বা বহিরাগত সার্ভার লিংক নেই</li>
                     <li>NID নম্বর, বেতন, ব্যাংক বা ব্যক্তিগত ঠিকানা নেই</li>
                     <li>ইন্টারনেট বন্ধ রেখেও যেকোনো স্ক্যানারে সরাসরি দৃশ্যমান</li>
@@ -1805,15 +1767,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Offline Scanner Simulation Tool */}
-            <div className="mt-5 pt-4 border-t border-slate-200">
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="mt-5 pt-4 border-t border-[#E5E7EB]">
+              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <Smartphone className="w-5 h-5 text-[#244B38]" />
+                  <Smartphone className="w-5 h-5 text-[#14532D]" />
                   <div>
-                    <div className="text-xs font-bold text-slate-800">
+                    <div className="text-xs font-bold text-[#1C1917]">
                       অফলাইন স্ক্যান টেস্ট সিমুলেশন
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-[#57534E]">
                       যেকোনো অ্যান্ড্রয়েড বা আইফোন ক্যামেরা যেভাবে ইন্টারনেট ছাড়াই এই কার্ড দেখবে
                     </div>
                   </div>
@@ -1821,75 +1783,75 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <button
                   type="button"
                   onClick={() => setSimulatorActive(!simulatorActive)}
-                  className="px-3 py-1.5 bg-[#244B38] hover:bg-[#1a382a] text-[#C9B77B] text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5"
+                  className="px-3 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <QrCode className="w-3.5 h-3.5" />
                   <span>{simulatorActive ? 'সিমুলেশন বন্ধ করুন' : 'স্ক্যানার ফলাফল দেখুন'}</span>
                 </button>
               </div>
 
               {simulatorActive && (
-                <div className="mt-3 p-4 bg-white border border-[#D6B477]/50 rounded-xl shadow-xs animate-in fade-in duration-200 space-y-3">
-                  <div className="text-xs font-bold text-slate-900 flex items-center justify-between border-b border-slate-100 pb-2">
-                    <span className="flex items-center gap-1.5 text-emerald-700">
+                <div className="mt-3 p-4 bg-white border border-[#E5E7EB] rounded-xl space-y-3">
+                  <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between border-b border-[#E5E7EB] pb-2">
+                    <span className="flex items-center gap-1.5 text-[#15803D]">
                       <CheckCircle2 className="w-4 h-4" />
                       <span>অফলাইন ডিকোড সফল — ক্যামেরা ডিসপ্লে প্রিভিউ:</span>
                     </span>
-                    <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
-                      Zero Network Requests / ১০০% অফলাইন
+                    <span className="text-[10px] bg-[#F5F4EF] border border-[#E5E7EB] text-[#57534E] px-2 py-0.5 rounded font-mono">
+                      ১০০% অফলাইন
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Company</div>
-                      <div className="font-bold text-slate-800">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Company</div>
+                      <div className="font-bold text-[#1C1917]">
                         {idSettings.companyName || 'Home Recipe Foods'}
                       </div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Employee Name</div>
-                      <div className="font-bold text-slate-800">{inspectQrEmployee.fullName}</div>
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Employee Name</div>
+                      <div className="font-bold text-[#1C1917]">{inspectQrEmployee.fullName}</div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Employee ID</div>
-                      <div className="font-bold text-slate-800 font-mono">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Employee ID</div>
+                      <div className="font-bold text-[#1C1917] font-mono">
                         {inspectQrEmployee.employeeCode}
                       </div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Designation</div>
-                      <div className="font-bold text-slate-800">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Designation</div>
+                      <div className="font-bold text-[#1C1917]">
                         {inspectQrEmployee.designationName || '-'}
                       </div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Department</div>
-                      <div className="font-bold text-slate-800">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Department</div>
+                      <div className="font-bold text-[#1C1917]">
                         {inspectQrEmployee.departmentName || '-'}
                       </div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Blood Group</div>
-                      <div className="font-bold text-rose-600">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Blood Group</div>
+                      <div className="font-bold text-[#B91C1C]">
                         {inspectQrEmployee.bloodGroup || '-'}
                       </div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Phone</div>
-                      <div className="font-bold text-slate-800 font-mono">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Phone</div>
+                      <div className="font-bold text-[#1C1917] font-mono">
                         {inspectQrEmployee.mobile || '-'}
                       </div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Status</div>
-                      <div className="font-bold text-emerald-700">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Status</div>
+                      <div className="font-bold text-[#15803D]">
                         {inspectQrEmployee.employmentStatus || 'Active'}
                       </div>
                     </div>
-                    <div className="bg-slate-50 p-2 rounded-lg">
-                      <div className="text-[10px] text-slate-400">Issue / Expiry</div>
-                      <div className="font-bold text-slate-800 font-mono text-[11px]">
+                    <div className="bg-[#FAF9F6] p-2 rounded-lg border border-[#E5E7EB]">
+                      <div className="text-[10px] text-[#78716C]">Issue / Expiry</div>
+                      <div className="font-bold text-[#1C1917] font-mono text-[11px]">
                         {buildOfflineIdCardData(inspectQrEmployee, idSettings).issue_date} →{' '}
                         {buildOfflineIdCardData(inspectQrEmployee, idSettings).expiry_date}
                       </div>
@@ -1900,11 +1862,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Footer */}
-            <div className="mt-5 pt-3 border-t border-slate-200 flex justify-end">
+            <div className="mt-5 pt-3 border-t border-[#E5E7EB] flex justify-end">
               <button
                 type="button"
                 onClick={() => setInspectQrEmployee(null)}
-                className="px-5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition-colors"
+                className="px-5 py-2 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
               >
                 বন্ধ করুন
               </button>
@@ -1917,24 +1879,24 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* 2. PRINT & PDF STUDIO MODAL (CR80 DIRECT & A4 SHEET GRID EXPORT) */}
       {/* ===================================================================== */}
       {showPrintStudioModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md no-print">
-          <div className="relative bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl max-h-[96vh] overflow-y-auto flex flex-col font-sans">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#1C1917]/50 no-print">
+          <div className="relative bg-white border border-[#E5E7EB] rounded-xl max-w-4xl w-full p-6 max-h-[96vh] overflow-y-auto flex flex-col font-sans">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-4 mb-5 gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#E5E7EB] pb-4 mb-5 gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#244B38] text-[#C9B77B] border border-[#C9B77B]/40 flex items-center justify-center font-bold shadow-xs">
+                <div className="w-10 h-10 rounded-lg bg-[#14532D] text-white flex items-center justify-center font-bold">
                   <Printer className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base sm:text-lg font-bold text-[#1C1917] tracking-tight">
                       আইডি কার্ড প্রিন্ট ও পিডিএফ স্টুডিও
                     </h2>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EAF5E9] text-[#244B38] border border-[#C9B77B]/60">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#F0FDF4] text-[#14532D] border border-[#BBF7D0]">
                       Standard CR80 (54 × 85.6 mm)
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-[#57534E] mt-0.5">
                     {printEmployees.length === 1
                       ? `কর্মচারী: ${printEmployees[0].fullName} (${printEmployees[0].employeeCode})`
                       : `মোট ${printEmployees.length} জন কর্মচারীর আইডি কার্ড নির্বাচিত`}
@@ -1945,7 +1907,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               <button
                 disabled={generatingPdf}
                 onClick={() => setShowPrintStudioModal(false)}
-                className="p-2 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors disabled:opacity-50"
+                className="p-2 text-[#78716C] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1954,83 +1916,77 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             {/* Print & PDF Configuration Options */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
               {/* Option 1: Page Side Selection */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-                <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
-                  <span>১. কার্ডের পাশ নির্বাচন (Page Sides):</span>
-                  <span className="text-[10px] text-slate-500 font-normal">ক্রম: Front ➔ Back</span>
+              <div className="bg-[#FAF9F6] p-4 rounded-xl border border-[#E5E7EB] space-y-2">
+                <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between">
+                  <span>১. কার্ডের পাশ নির্বাচন:</span>
+                  <span className="text-[10px] text-[#78716C] font-normal">ক্রম: Front → Back</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-xs font-semibold">
                   <button
                     type="button"
                     onClick={() => setPrintSide('both')}
-                    className={`py-2 px-2.5 rounded-lg border text-center transition-all ${
+                    className={`py-2 px-2.5 rounded-lg border text-center transition-colors cursor-pointer ${
                       printSide === 'both'
-                        ? 'bg-[#244B38] text-white border-[#C9B77B] shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                        ? 'bg-[#14532D] text-white border-[#14532D]'
+                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
                     }`}
                   >
-                    Front + Back (উভয় পাশ)
+                    উভয় পাশ
                   </button>
                   <button
                     type="button"
                     onClick={() => setPrintSide('front')}
-                    className={`py-2 px-2.5 rounded-lg border text-center transition-all ${
+                    className={`py-2 px-2.5 rounded-lg border text-center transition-colors cursor-pointer ${
                       printSide === 'front'
-                        ? 'bg-[#244B38] text-white border-[#C9B77B] shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                        ? 'bg-[#14532D] text-white border-[#14532D]'
+                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
                     }`}
                   >
-                    Front Only (সামনের পাশ)
+                    সামনের পাশ
                   </button>
                   <button
                     type="button"
                     onClick={() => setPrintSide('back')}
-                    className={`py-2 px-2.5 rounded-lg border text-center transition-all ${
+                    className={`py-2 px-2.5 rounded-lg border text-center transition-colors cursor-pointer ${
                       printSide === 'back'
-                        ? 'bg-[#244B38] text-white border-[#C9B77B] shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                        ? 'bg-[#14532D] text-white border-[#14532D]'
+                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
                     }`}
                   >
-                    Back Only (পিছনের পাশ)
+                    পিছনের পাশ
                   </button>
                 </div>
               </div>
 
               {/* Option 2: Print Layout Format */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-                <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
-                  <span>২. প্রিন্ট পেপার ও লেআউট (Paper Layout):</span>
-                  <span className="text-[10px] text-slate-500 font-normal">জিরো মার্জিন ও নো ব্ল্যাক লাইন</span>
+              <div className="bg-[#FAF9F6] p-4 rounded-xl border border-[#E5E7EB] space-y-2">
+                <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between">
+                  <span>২. প্রিন্ট পেপার ও লেআউট:</span>
+                  <span className="text-[10px] text-[#78716C] font-normal">জিরো মার্জিন</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
                   <button
                     type="button"
                     onClick={() => setPrintLayoutFormat('cr80')}
-                    className={`py-2 px-2.5 rounded-lg border text-left transition-all ${
+                    className={`py-2 px-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
                       printLayoutFormat === 'cr80'
-                        ? 'bg-[#244B38] text-white border-[#C9B77B] shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                        ? 'bg-[#14532D] text-white border-[#14532D]'
+                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
                     }`}
                   >
-                    <div className="font-bold flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#C9B77B]" />
-                      <span>CR80 PVC Direct</span>
-                    </div>
+                    <div className="font-bold">CR80 PVC Direct</div>
                     <div className="text-[10px] opacity-80 mt-0.5">৫৪ × ৮৫.৬ মিমি (পিভিসি প্রিন্টার)</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPrintLayoutFormat('a4')}
-                    className={`py-2 px-2.5 rounded-lg border text-left transition-all ${
+                    className={`py-2 px-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
                       printLayoutFormat === 'a4'
-                        ? 'bg-[#244B38] text-white border-[#C9B77B] shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                        ? 'bg-[#14532D] text-white border-[#14532D]'
+                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
                     }`}
                   >
-                    <div className="font-bold flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                      <span>A4 Sheet Grid</span>
-                    </div>
+                    <div className="font-bold">A4 Sheet Grid</div>
                     <div className="text-[10px] opacity-80 mt-0.5">৬টি কার্ড/পেজ (সাধারণ প্রিন্টার)</div>
                   </button>
                 </div>
@@ -2038,53 +1994,53 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Collapsible Duplex Printing & Quality Guidelines */}
-            <div className="mb-5 bg-[#EAF5E9]/50 border border-[#C9B77B]/50 rounded-xl overflow-hidden text-xs">
+            <div className="mb-5 bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl overflow-hidden text-xs">
               <button
                 type="button"
                 onClick={() => setShowDuplexHelp((prev) => !prev)}
-                className="w-full px-4 py-2.5 flex items-center justify-between text-left font-bold text-[#244B38] hover:bg-[#EAF5E9]/80 transition-colors"
+                className="w-full px-4 py-2.5 flex items-center justify-between text-left font-bold text-[#14532D] hover:bg-[#F5F4EF] transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#397653]" />
+                  <ShieldCheck className="w-4 h-4 text-[#14532D]" />
                   <span>ডুপ্লেক্স (উভয় পাশ) প্রিন্টিং ও ১০০% নিখুঁত আউটপুট নির্দেশিকা</span>
                 </div>
-                <span className="text-[11px] font-semibold text-[#397653]">
+                <span className="text-[11px] font-semibold text-[#57534E]">
                   {showDuplexHelp ? 'লুকান ▲' : 'বিস্তারিত দেখুন ▼'}
                 </span>
               </button>
 
               {showDuplexHelp && (
-                <div className="px-4 pb-3.5 pt-1 space-y-2 text-[#244B38] text-[11px] leading-relaxed border-t border-[#C9B77B]/30">
+                <div className="px-4 pb-3.5 pt-2 space-y-2 text-[#1C1917] text-[11px] leading-relaxed border-t border-[#E5E7EB]">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="p-2.5 bg-white/70 rounded-lg border border-[#C9B77B]/30">
-                      <span className="font-bold text-[#244B38] block mb-1">
+                    <div className="p-2.5 bg-white rounded-lg border border-[#E5E7EB]">
+                      <span className="font-bold text-[#14532D] block mb-1">
                         • পিভিসি কার্ড প্রিন্টারে (Zebra, Evolis, Magicard, Fargo):
                       </span>
-                      <span>
+                      <span className="text-[#57534E]">
                         প্রিন্টার সেটিংসে Paper Size &quot;Custom 54x85.6mm&quot; এবং ডুপ্লেক্স অটো-ফ্লিপ চালু থাকলে পেজ ১ (Front) এবং পেজ ২ (Back) ক্রমানুসারে উভয় পাশে নিজে থেকেই প্রিন্ট হবে।
                       </span>
                     </div>
-                    <div className="p-2.5 bg-white/70 rounded-lg border border-[#C9B77B]/30">
-                      <span className="font-bold text-[#244B38] block mb-1">
+                    <div className="p-2.5 bg-white rounded-lg border border-[#E5E7EB]">
+                      <span className="font-bold text-[#14532D] block mb-1">
                         • সাধারণ ডেস্কটপ প্রিন্টারে দুই পাশে প্রিন্ট করতে:
                       </span>
-                      <span>
-                        প্রথমে &quot;Front Only&quot; দিয়ে প্রিন্ট দিন। এরপর কাগজটি ট্রে-তে দৈর্ঘ্য বরাবর (Long Edge Flip) উল্টে রেখে &quot;Back Only&quot; দিয়ে প্রিন্ট করুন।
+                      <span className="text-[#57534E]">
+                        প্রথমে &quot;সামনের পাশ&quot; দিয়ে প্রিন্ট দিন। এরপর কাগজটি ট্রে-তে দৈর্ঘ্য বরাবর (Long Edge Flip) উল্টে রেখে &quot;পিছনের পাশ&quot; দিয়ে প্রিন্ট করুন।
                       </span>
                     </div>
                   </div>
-                  <div className="p-2 bg-emerald-50 text-emerald-800 rounded-lg border border-emerald-200 text-[10.5px]">
-                    ✓ <strong>প্রিন্ট ডায়ালগ সেটিংস:</strong> Margins: &quot;None&quot; (কোনো মার্জিন নয়), Scale: &quot;100% / Actual Size&quot;, Headers & Footers: &quot;Off&quot;, Background Graphics: &quot;On (সক্রিয়)&quot;।
+                  <div className="p-2 bg-[#F0FDF4] text-[#14532D] rounded-lg border border-[#BBF7D0] text-[10.5px]">
+                    <strong>প্রিন্ট ডায়ালগ সেটিংস:</strong> Margins: &quot;None&quot;, Scale: &quot;100% / Actual Size&quot;, Headers & Footers: &quot;Off&quot;, Background Graphics: &quot;On&quot;।
                   </div>
                 </div>
               )}
             </div>
 
             {/* Cards Live Preview Box */}
-            <div className="mb-5 bg-slate-100/70 p-4 rounded-xl border border-slate-200">
-              <div className="text-xs font-bold text-slate-700 mb-3 flex items-center justify-between">
-                <span>লাইভ প্রিন্ট প্রিভিউ (Live Card Preview):</span>
-                <span className="text-[11px] text-slate-500">
+            <div className="mb-5 bg-[#FAF9F6] p-4 rounded-xl border border-[#E5E7EB]">
+              <div className="text-xs font-bold text-[#1C1917] mb-3 flex items-center justify-between flex-wrap gap-2">
+                <span>লাইভ প্রিন্ট প্রিভিউ:</span>
+                <span className="text-[11px] text-[#57534E] font-normal">
                   {printEmployees.length > 1
                     ? `১ম কর্মচারী: ${printEmployees[0].fullName} (বাকি ${printEmployees.length - 1} জন সহ একই ক্রমে প্রিন্ট হবে)`
                     : 'প্রিন্ট ও পিডিএফের জন্য সঠিক আউটপুট'}
@@ -2104,11 +2060,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Action Buttons & Progress Bar */}
-            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-slate-600">
+            <div className="pt-3 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[#57534E]">
                 {generatingPdf ? (
-                  <div className="flex items-center gap-2 text-[#244B38] font-bold">
-                    <RefreshCw className="w-4 h-4 animate-spin text-[#397653]" />
+                  <div className="flex items-center gap-2 text-[#14532D] font-bold">
+                    <RefreshCw className="w-4 h-4 animate-spin" />
                     <span>
                       পিডিএফ তৈরি হচ্ছে... {pdfProgress?.current || 1}/{pdfProgress?.total || printEmployees.length}
                     </span>
@@ -2123,19 +2079,19 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <button
                   disabled={generatingPdf}
                   onClick={handleExecuteDirectPrint}
-                  className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-xs disabled:opacity-50"
+                  className="px-4 py-2.5 bg-white hover:bg-[#F5F4EF] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  <Printer className="w-4 h-4 text-emerald-600" />
-                  <span>সরাসরি প্রিন্ট করুন (Print Dialog)</span>
+                  <Printer className="w-4 h-4 text-[#14532D]" />
+                  <span>সরাসরি প্রিন্ট করুন</span>
                 </button>
 
                 {/* 2. CR80 PDF Download Button */}
                 <button
                   disabled={generatingPdf}
                   onClick={() => handleExecutePdfDownload('cr80')}
-                  className="px-4 py-2.5 bg-gradient-to-r from-[#244B38] via-[#397653] to-[#244B38] hover:from-[#1b382a] hover:to-[#244B38] text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-md border border-[#C9B77B]/50 disabled:opacity-50"
+                  className="px-4 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  <Download className="w-4 h-4 text-[#C9B77B]" />
+                  <Download className="w-4 h-4" />
                   <span>CR80 PDF (৫৪ × ৮৫.৬ মিমি)</span>
                 </button>
 
@@ -2143,9 +2099,9 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <button
                   disabled={generatingPdf}
                   onClick={() => handleExecutePdfDownload('a4')}
-                  className="px-4 py-2.5 bg-gradient-to-r from-[#397653] to-[#244B38] hover:from-[#2e5e42] hover:to-[#1b382a] text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-md border border-[#C9B77B]/40 disabled:opacity-50"
+                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#292524] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  <Download className="w-4 h-4 text-[#F3E8D6]" />
+                  <Download className="w-4 h-4" />
                   <span>A4 Sheet PDF (৬টি কার্ড/পেজ)</span>
                 </button>
               </div>

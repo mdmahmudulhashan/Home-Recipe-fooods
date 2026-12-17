@@ -32,6 +32,10 @@ import {
   calculateLeaveDaysCount,
   getDailyAttendanceStatus,
 } from './src/shared/salaryEngine.ts';
+import {
+  getDhakaNowParts,
+  getMonthCalendarSummary,
+} from './src/shared/dhakaCalendar.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -883,7 +887,11 @@ async function startServer() {
             employmentStatus: employmentStatus || 'Active',
             basicSalary: String(Number(basicSalary) || 0),
             salaryType: salaryType || 'Monthly',
-            monthlyBonus: String(Number(monthlyBonus) || 0),
+            monthlyBonus: String(
+              monthlyBonus !== undefined && monthlyBonus !== null && monthlyBonus !== ''
+                ? Math.max(0, Math.round(Number(monthlyBonus) || 0))
+                : 150
+            ),
             currentAddress: currentAddress || '',
             permanentAddress: permanentAddress || '',
           })
@@ -2074,9 +2082,9 @@ async function startServer() {
     requireRoles(['SUPER_ADMIN', 'ADMIN']),
     async (req: AuthRequest, res: Response) => {
       try {
-        const now = new Date();
-        const year = Number(req.query.year) || now.getFullYear();
-        const month = Number(req.query.month) || now.getMonth() + 1;
+        const dhakaNow = getDhakaNowParts();
+        const year = Number(req.query.year) || dhakaNow.year;
+        const month = Number(req.query.month) || dhakaNow.month;
         const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
 
         const allSettings = await db.select().from(settings);
@@ -2087,9 +2095,9 @@ async function startServer() {
           fridayOvertimeEnabled: true,
         };
 
-        const firstDayOfMonth = `${year}-${String(month).padStart(2, '0')}-01`;
-        const daysInMonth = new Date(Number(year), Number(month), 0).getDate();
-        const lastDayOfMonth = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+        const calendarSummary = getMonthCalendarSummary(year, month);
+        const firstDayOfMonth = calendarSummary.firstDate;
+        const lastDayOfMonth = calendarSummary.lastDate;
 
         let allEmps = await db.select().from(employees).orderBy(employees.id);
         allEmps = allEmps.filter((e) => {
@@ -2163,8 +2171,9 @@ async function startServer() {
         );
 
         return res.json({
-          month,
-          year,
+          month: calendarSummary.month,
+          year: calendarSummary.year,
+          calendarSummary,
           departmentId,
           departmentName: departmentId ? deptMap[departmentId] || 'সকল বিভাগ' : 'সকল বিভাগ',
           companyName: sysSetting.companyName,
@@ -2197,9 +2206,9 @@ async function startServer() {
           fridayOvertimeEnabled: true,
         };
 
-        const firstDayOfMonth = `${year}-${String(month).padStart(2, '0')}-01`;
-        const daysInMonth = new Date(Number(year), Number(month), 0).getDate();
-        const lastDayOfMonth = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+        const calendarSummary = getMonthCalendarSummary(Number(year), Number(month));
+        const firstDayOfMonth = calendarSummary.firstDate;
+        const lastDayOfMonth = calendarSummary.lastDate;
 
         let allEmps = await db.select().from(employees).orderBy(employees.id);
         allEmps = allEmps.filter((e) => {
@@ -2306,9 +2315,9 @@ async function startServer() {
     requireRoles(['SUPER_ADMIN', 'ADMIN']),
     async (req: AuthRequest, res: Response) => {
       try {
-        const now = new Date();
-        const year = Number(req.query.year) || now.getFullYear();
-        const month = Number(req.query.month) || now.getMonth() + 1;
+        const dhakaNow = getDhakaNowParts();
+        const year = Number(req.query.year) || dhakaNow.year;
+        const month = Number(req.query.month) || dhakaNow.month;
 
         const allSettings = await db.select().from(settings);
         const sysSetting = allSettings[0] || {
@@ -2318,9 +2327,9 @@ async function startServer() {
 
         const allDepts = await db.select().from(departments).orderBy(departments.id);
         const allDesigs = await db.select().from(designations);
-        const firstDayOfMonth = `${year}-${String(month).padStart(2, '0')}-01`;
-        const daysInMonth = new Date(Number(year), Number(month), 0).getDate();
-        const lastDayOfMonth = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+        const calendarSummary = getMonthCalendarSummary(year, month);
+        const firstDayOfMonth = calendarSummary.firstDate;
+        const lastDayOfMonth = calendarSummary.lastDate;
 
         let allEmps = await db.select().from(employees).orderBy(employees.id);
         allEmps = allEmps.filter((e) => {
@@ -2404,8 +2413,9 @@ async function startServer() {
         );
 
         return res.json({
-          month,
-          year,
+          month: calendarSummary.month,
+          year: calendarSummary.year,
+          calendarSummary,
           overallSummary,
           departmentReports,
           employeeCalculations,

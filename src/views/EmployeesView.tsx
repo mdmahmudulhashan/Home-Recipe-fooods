@@ -7,12 +7,11 @@ import {
   Eye,
   X,
   ArrowUpDown,
-  Upload,
   CreditCard,
   UserX,
   UserPlus,
   FileText,
-  CheckCircle,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { formatTaka, getEmploymentStatusLabel } from '../utils/formatters.ts';
@@ -21,6 +20,9 @@ import { TerminationModal } from '../components/TerminationModal.tsx';
 import { FinalSettlementSlipModal } from '../components/FinalSettlementSlipModal.tsx';
 import { RehireModal } from '../components/RehireModal.tsx';
 import { OptimizedImageUploader } from '../components/OptimizedImageUploader.tsx';
+import { BulkEmployeeImportModal } from '../components/BulkEmployeeImportModal.tsx';
+import { formatEmployeeNumberDisplay } from '../shared/profileCompleteness.ts';
+import { getDhakaTodayYMD } from '../shared/dhakaCalendar.ts';
 import {
   employeeService,
   departmentService,
@@ -34,6 +36,9 @@ interface EmployeesViewProps {
 
 const initialForm = {
   employeeCode: '',
+  hasOfficialEmployeeNumber: true,
+  officialEmployeeNumber: '',
+  branchName: '',
   fullName: '',
   photoUrl: '',
   photoStoragePath: '',
@@ -46,16 +51,23 @@ const initialForm = {
   email: '',
   nid: '',
   dateOfBirth: '',
-  joiningDate: new Date().toISOString().split('T')[0],
+  joiningDate: getDhakaTodayYMD(),
   departmentId: '',
   designationId: '',
   employmentType: 'Full Time',
   employmentStatus: 'Active',
   basicSalary: '12000',
+  basicSalaryVerifiedByAdmin: true,
   salaryType: 'Monthly',
-  monthlyBonus: '500',
+  monthlyBonus: '150',
+  fridayBonusEligible: 'true' as 'true' | 'false' | '',
   currentAddress: '',
   permanentAddress: '',
+  biometricUserId: '',
+  deviceEmployeeId: '',
+  assignedAttendanceLocation: '',
+  faceEnrollmentStatus: 'NOT_ENROLLED',
+  fingerprintEnrollmentStatus: 'NOT_ENROLLED',
 };
 
 export const EmployeesView: React.FC<EmployeesViewProps> = ({
@@ -64,6 +76,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 }) => {
   const { apiFetch, user } = useAuth();
   const isManager = user?.role === 'MANAGER';
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
   const [employeesList, setEmployeesList] = useState<any[]>([]);
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
@@ -76,10 +89,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [desigFilter, setDesigFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [completionFilter, setCompletionFilter] = useState<'ALL' | 'COMPLETE' | 'PARTIAL' | 'INCOMPLETE'>('ALL');
   const [sortBy, setSortBy] = useState<'name' | 'code' | 'joiningDate'>('code');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
   const pageSize = 10;
+
+  // Bulk Import Modal (Super Admin Only)
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
   // Add/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -116,6 +133,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
   useEffect(() => {
     loadData();
+    const onUpdated = () => loadData();
+    window.addEventListener('hr-employee-updated', onUpdated);
+    return () => window.removeEventListener('hr-employee-updated', onUpdated);
   }, []);
 
   const activeCount = employeesList.filter((e) => e.employmentStatus === 'Active').length;
@@ -142,6 +162,11 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           const match =
             emp.fullName.toLowerCase().includes(q) ||
             emp.employeeCode.toLowerCase().includes(q) ||
+            (emp.officialEmployeeNumber &&
+              String(emp.officialEmployeeNumber).toLowerCase().includes(q)) ||
+            (emp.branchName && emp.branchName.toLowerCase().includes(q)) ||
+            (emp.systemEmployeeId &&
+              String(emp.systemEmployeeId).toLowerCase().includes(q)) ||
             emp.mobile.toLowerCase().includes(q) ||
             (emp.emergencyContact && emp.emergencyContact.toLowerCase().includes(q)) ||
             (emp.nid && emp.nid.toLowerCase().includes(q));
@@ -150,6 +175,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         if (deptFilter !== 'ALL' && String(emp.departmentId) !== deptFilter) return false;
         if (desigFilter !== 'ALL' && String(emp.designationId) !== desigFilter) return false;
         if (statusFilter !== 'ALL' && emp.employmentStatus !== statusFilter) return false;
+        if (completionFilter !== 'ALL' && emp.profileCompletionStatus !== completionFilter) {
+          return false;
+        }
         return true;
       })
       .sort((a, b) => {
@@ -166,7 +194,17 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           ? String(valA).localeCompare(String(valB))
           : String(valB).localeCompare(String(valA));
       });
-  }, [employeesList, mainTab, search, deptFilter, desigFilter, statusFilter, sortBy, sortOrder]);
+  }, [
+    employeesList,
+    mainTab,
+    search,
+    deptFilter,
+    desigFilter,
+    statusFilter,
+    completionFilter,
+    sortBy,
+    sortOrder,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredEmployees.length / pageSize));
   const paginatedEmployees = filteredEmployees.slice((page - 1) * pageSize, page * pageSize);
@@ -177,6 +215,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
     setFormData({
       ...initialForm,
       employeeCode: nextCode,
+      officialEmployeeNumber: nextCode,
+      hasOfficialEmployeeNumber: true,
+      fridayBonusEligible: 'true',
       departmentId: departmentsList[0]?.id ? String(departmentsList[0].id) : '',
       designationId: designationsList[0]?.id ? String(designationsList[0].id) : '',
     });
@@ -187,41 +228,80 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
     setEditingId(emp.id);
     setFormData({
       employeeCode: emp.employeeCode,
+      hasOfficialEmployeeNumber: emp.hasOfficialEmployeeNumber !== false,
+      officialEmployeeNumber:
+        emp.officialEmployeeNumber !== undefined
+          ? String(emp.officialEmployeeNumber)
+          : emp.employeeCode,
+      branchName: emp.branchName || '',
       fullName: emp.fullName,
       photoUrl: emp.photoUrl || '',
       photoStoragePath: emp.photoStoragePath || '',
       photoFileType: emp.photoFileType || '',
       photoOriginalSize: emp.photoOriginalSize || 0,
       photoCompressedSize: emp.photoCompressedSize || 0,
-      mobile: emp.mobile,
+      mobile: emp.mobile || '',
       emergencyContact: emp.emergencyContact || '',
       bloodGroup: emp.bloodGroup || 'A+',
       email: emp.email || '',
       nid: emp.nid || '',
       dateOfBirth: emp.dateOfBirth || '',
-      joiningDate: emp.joiningDate,
+      joiningDate: emp.joiningDate || '',
       departmentId: String(emp.departmentId),
       designationId: String(emp.designationId),
       employmentType: emp.employmentType,
       employmentStatus: emp.employmentStatus,
       basicSalary: String(emp.basicSalary ?? 0),
+      basicSalaryVerifiedByAdmin: emp.basicSalaryVerifiedByAdmin !== false,
       salaryType: emp.salaryType || 'Monthly',
-      monthlyBonus: String(emp.monthlyBonus ?? 0),
+      monthlyBonus:
+        emp.monthlyBonus !== undefined && emp.monthlyBonus !== null
+          ? String(emp.monthlyBonus)
+          : '150',
+      fridayBonusEligible:
+        emp.fridayBonusEligible === true
+          ? 'true'
+          : emp.fridayBonusEligible === false
+          ? 'false'
+          : '',
       currentAddress: emp.currentAddress || '',
       permanentAddress: emp.permanentAddress || '',
+      biometricUserId: emp.biometricUserId || '',
+      deviceEmployeeId: emp.deviceEmployeeId || '',
+      assignedAttendanceLocation: emp.assignedAttendanceLocation || '',
+      faceEnrollmentStatus: emp.faceEnrollmentStatus || 'NOT_ENROLLED',
+      fingerprintEnrollmentStatus: emp.fingerprintEnrollmentStatus || 'NOT_ENROLLED',
     });
     setModalOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingId && !formData.fridayBonusEligible) {
+      showToast('শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য (হ্যাঁ / না) নির্বাচন করুন।', 'error');
+      return;
+    }
     setSubmitting(true);
     try {
+      const payloadToSend = {
+        ...formData,
+        monthlyBonus:
+          formData.monthlyBonus === ''
+            ? 150
+            : Math.max(0, Math.round(Number(formData.monthlyBonus) || 0)),
+        fridayBonusEligible:
+          formData.fridayBonusEligible === 'true'
+            ? true
+            : formData.fridayBonusEligible === 'false'
+            ? false
+            : null,
+        fridayBonusPolicyVerified: formData.fridayBonusEligible !== '',
+      };
       if (editingId) {
-        await employeeService.update(apiFetch, editingId, formData);
+        await employeeService.update(apiFetch, editingId, payloadToSend);
         showToast('কর্মচারীর তথ্য সফলভাবে আপডেট করা হয়েছে।');
       } else {
-        await employeeService.create(apiFetch, formData);
+        await employeeService.create(apiFetch, payloadToSend);
         showToast('নতুন কর্মচারী সফলভাবে যুক্ত করা হয়েছে।');
       }
       setModalOpen(false);
@@ -253,27 +333,38 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Controls */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">কর্মচারী ব্যবস্থাপনা</h2>
-            <p className="text-xs text-slate-500">
-              সক্রিয় ও অব্যাহতিপ্রাপ্ত কর্মচারীদের তথ্য, সার্ভিস রেকর্ড এবং চূড়ান্ত নিষ্পত্তি
+            <h2 className="text-lg font-bold text-[#1C1917]">কর্মচারী ব্যবস্থাপনা</h2>
+            <p className="text-xs text-[#57534E] mt-0.5">
+              সক্রিয় ও অব্যাহতিপ্রাপ্ত কর্মচারীদের তথ্য, মাসিক বোনাস, সার্ভিস রেকর্ড এবং চূড়ান্ত নিষ্পত্তি
             </p>
           </div>
           {!isManager && (
-            <button
-              onClick={handleOpenAdd}
-              className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
-            >
-              <Plus className="w-4 h-4" />
-              <span>কর্মচারী যোগ করুন</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              {isSuperAdmin && (
+                <button
+                  onClick={() => setBulkImportOpen(true)}
+                  className="px-4 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#14532D]" />
+                  <span>একসঙ্গে কর্মচারী যোগ করুন (Bulk Import)</span>
+                </button>
+              )}
+              <button
+                onClick={handleOpenAdd}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>কর্মচারী যোগ করুন</span>
+              </button>
+            </div>
           )}
         </div>
 
         {/* Tab Navigation: Active, Former (Terminated), All */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-b border-[#E5E7EB] pb-3">
           <button
             onClick={() => {
               setMainTab('ACTIVE');
@@ -281,16 +372,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             }}
             className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors ${
               mainTab === 'ACTIVE'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-[#14532D] text-white'
+                : 'bg-[#FAF9F6] text-[#57534E] border border-[#E5E7EB] hover:bg-[#F5F4EF]'
             }`}
           >
             <span>সক্রিয় কর্মচারী</span>
             <span
-              className={`px-2 py-0.5 text-[10px] rounded-full font-mono-num font-bold ${
+              className={`px-1.5 py-0.5 text-[10px] rounded font-mono-num font-bold ${
                 mainTab === 'ACTIVE'
                   ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-800'
+                  : 'bg-[#E5E7EB] text-[#1C1917]'
               }`}
             >
               {activeCount}
@@ -304,23 +395,25 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             }}
             className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors ${
               mainTab === 'FORMER'
-                ? 'bg-rose-700 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-[#B91C1C] text-white'
+                : 'bg-[#FAF9F6] text-[#57534E] border border-[#E5E7EB] hover:bg-[#F5F4EF]'
             }`}
           >
             <UserX className="w-3.5 h-3.5" />
-            <span>Former Employees / চাকরি থেকে বাদ দেওয়া কর্মচারী</span>
+            <span>প্রাক্তন ও অব্যাহতিপ্রাপ্ত</span>
             <span
-              className={`px-2 py-0.5 text-[10px] rounded-full font-mono-num font-bold ${
+              className={`px-1.5 py-0.5 text-[10px] rounded font-mono-num font-bold ${
                 mainTab === 'FORMER'
                   ? 'bg-white/20 text-white'
-                  : 'bg-rose-100 text-rose-800'
+                  : 'bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]'
               }`}
             >
               {formerCount}
             </span>
             {pendingSettlementCount > 0 && (
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" title="বকেয়া চূড়ান্ত বেতন রয়েছে" />
+              <span className="text-[10px] font-mono-num font-semibold underline" title="বকেয়া চূড়ান্ত বেতন রয়েছে">
+                ({pendingSettlementCount} বকেয়া)
+              </span>
             )}
           </button>
 
@@ -331,16 +424,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             }}
             className={`px-4 py-2 text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors ${
               mainTab === 'ALL'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-[#1C1917] text-white'
+                : 'bg-[#FAF9F6] text-[#57534E] border border-[#E5E7EB] hover:bg-[#F5F4EF]'
             }`}
           >
             <span>সকল কর্মচারী (All)</span>
             <span
-              className={`px-2 py-0.5 text-[10px] rounded-full font-mono-num font-bold ${
+              className={`px-1.5 py-0.5 text-[10px] rounded font-mono-num font-bold ${
                 mainTab === 'ALL'
                   ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-800'
+                  : 'bg-[#E5E7EB] text-[#1C1917]'
               }`}
             >
               {employeesList.length}
@@ -349,9 +442,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         </div>
 
         {/* Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-1">
           <div className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-[#57534E] absolute left-3 top-2.5" />
             <input
               type="text"
               value={search}
@@ -359,8 +452,8 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="নাম, Employee ID, মোবাইল বা NID দিয়ে খুঁজুন..."
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              placeholder="নাম, অফিসিয়াল নং, শাখা, মোবাইল বা NID দিয়ে খুঁজুন..."
+              className="w-full pl-9 pr-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
             />
           </div>
 
@@ -370,7 +463,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               setDeptFilter(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
           >
             <option value="ALL">সকল বিভাগ (Department)</option>
             {departmentsList.map((d) => (
@@ -386,7 +479,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               setDesigFilter(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
           >
             <option value="ALL">সকল পদবি (Designation)</option>
             {designationsList.map((ds) => (
@@ -402,7 +495,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
           >
             <option value="ALL">সকল স্ট্যাটাস (Status)</option>
             <option value="Active">সক্রিয় (Active)</option>
@@ -410,18 +503,32 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             <option value="Resigned">পদত্যাগ (Resigned)</option>
             <option value="Terminated">চাকরিচ্যুত (Terminated)</option>
           </select>
+
+          <select
+            value={completionFilter}
+            onChange={(e) => {
+              setCompletionFilter(e.target.value as any);
+              setPage(1);
+            }}
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
+          >
+            <option value="ALL">প্রোফাইল অবস্থা (সকল)</option>
+            <option value="COMPLETE">সম্পূর্ণ প্রোফাইল</option>
+            <option value="PARTIAL">আংশিক পূরণ</option>
+            <option value="INCOMPLETE">অসম্পূর্ণ তথ্য</option>
+          </select>
         </div>
       </div>
 
       {/* Employee Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-10 text-center text-sm text-[#57534E]">
             কর্মচারীদের তালিকা লোড হচ্ছে...
           </div>
         ) : filteredEmployees.length === 0 ? (
           <div className="p-12 text-center space-y-3">
-            <p className="text-sm font-medium text-slate-600">
+            <p className="text-sm font-medium text-[#57534E]">
               {mainTab === 'FORMER'
                 ? 'কোনো চাকরিচ্যুত বা অব্যাহতিপ্রাপ্ত কর্মচারী পাওয়া যায়নি।'
                 : 'কোনো কর্মচারী পাওয়া যায়নি।'}
@@ -429,7 +536,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             {!isManager && mainTab !== 'FORMER' && (
               <button
                 onClick={handleOpenAdd}
-                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors inline-flex items-center gap-1.5"
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors inline-flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
                 <span>কর্মচারী যোগ করুন</span>
@@ -439,29 +546,27 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         ) : (
           <>
             {mainTab === 'FORMER' ? (
-              /* =========================================================
-                 FORMER EMPLOYEES DEDICATED TABLE
-                 ========================================================= */
+              /* FORMER EMPLOYEES DEDICATED TABLE */
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-rose-50/70 border-b border-rose-200 text-rose-950 text-xs">
+              <thead className="bg-[#F5F4EF] border-b border-[#E5E7EB] text-[#57534E] text-xs font-semibold">
                 <tr>
                   <th className="py-3 px-4">Employee ID</th>
                   <th className="py-3 px-4">নাম ও ছবি</th>
                   <th className="py-3 px-4 whitespace-nowrap">বিভাগ ও পদবি</th>
                   <th className="py-3 px-4 whitespace-nowrap">যোগদানের তারিখ</th>
-                  <th className="py-3 px-4 whitespace-nowrap text-rose-800">শেষ কর্মদিবস</th>
+                  <th className="py-3 px-4 whitespace-nowrap text-[#B91C1C]">শেষ কর্মদিবস</th>
                   <th className="py-3 px-4 whitespace-nowrap">অব্যাহতির ধরন</th>
                   <th className="py-3 px-4">কারণ ও নোট</th>
-                  <th className="py-3 px-4 whitespace-nowrap text-center">পরিশোধের অবস্থা</th>
+                  <th className="py-3 px-4 whitespace-nowrap text-center">চূড়ান্ত নিষ্পত্তি</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">অ্যাকশন</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {paginatedEmployees.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-rose-50/20 transition-colors">
-                    <td className="py-3 px-4 font-mono-num text-xs font-semibold text-slate-700 whitespace-nowrap">
-                      {emp.employeeCode}
+                  <tr key={emp.id} className="hover:bg-[#FAF9F6] transition-colors">
+                    <td className="py-3 px-4 font-mono-num text-xs font-semibold text-[#1C1917] whitespace-nowrap">
+                      {emp.officialEmployeeNumber || emp.employeeCode}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-3">
@@ -470,51 +575,51 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                             src={emp.photoUrl}
                             alt={emp.fullName}
                             referrerPolicy="no-referrer"
-                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                            className="w-8 h-8 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
                           />
                         ) : (
-                          <div className="w-8 h-8 rounded-lg bg-rose-100 border border-rose-200 flex items-center justify-center text-xs font-bold text-rose-800 shrink-0">
+                          <div className="w-8 h-8 rounded-lg bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-center text-xs font-bold text-[#B91C1C] shrink-0">
                             {emp.fullName.charAt(0)}
                           </div>
                         )}
                         <button
                           onClick={() => onSelectEmployee(emp.id)}
-                          className="font-semibold text-slate-900 hover:text-rose-700 hover:underline text-left"
+                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
                         >
                           {emp.fullName}
                         </button>
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-slate-700 whitespace-nowrap text-xs">
+                    <td className="py-3 px-4 text-[#1C1917] whitespace-nowrap text-xs">
                       <div>{emp.departmentName}</div>
-                      <div className="text-[11px] text-slate-500">{emp.designationName}</div>
+                      <div className="text-[11px] text-[#57534E]">{emp.designationName}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono-num text-xs text-[#57534E] whitespace-nowrap">
                       {emp.joiningDate || '-'}
                     </td>
-                    <td className="py-3 px-4 font-mono-num text-xs font-bold text-rose-700 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono-num text-xs font-bold text-[#B91C1C] whitespace-nowrap">
                       {emp.terminationDate || '-'}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="px-2 py-0.5 text-[11px] font-semibold bg-rose-100 text-rose-800 rounded-full border border-rose-200">
+                      <span className="px-2 py-0.5 text-[11px] font-medium bg-[#FEF2F2] text-[#B91C1C] rounded border border-[#FECACA]">
                         {emp.terminationType || 'অব্যাহতিপ্রাপ্ত'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 max-w-xs">
-                      <div className="truncate font-medium">{emp.terminationReason || '-'}</div>
+                    <td className="py-3 px-4 text-xs text-[#57534E] max-w-xs">
+                      <div className="truncate font-medium text-[#1C1917]">{emp.terminationReason || '-'}</div>
                       {emp.terminationNotes && (
-                        <div className="text-[10px] text-slate-400 truncate">
+                        <div className="text-[10px] text-[#57534E] truncate">
                           নোট: {emp.terminationNotes}
                         </div>
                       )}
                     </td>
                     <td className="py-3 px-4 text-center whitespace-nowrap">
                       {emp.finalSalarySettled ? (
-                        <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300">
+                        <span className="px-2 py-0.5 text-[11px] font-semibold bg-[#F0FDF4] text-[#15803D] rounded border border-[#BBF7D0]">
                           পরিশোধিত (Paid)
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-800 rounded-full border border-rose-300">
+                        <span className="px-2 py-0.5 text-[11px] font-semibold bg-[#FEF2F2] text-[#B91C1C] rounded border border-[#FECACA]">
                           বকেয়া চূড়ান্ত বেতন
                         </span>
                       )}
@@ -524,14 +629,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         <button
                           onClick={() => onSelectEmployee(emp.id)}
                           title="বিস্তারিত প্রোফাইল দেখুন"
-                          className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-slate-100 rounded-md"
+                          className="p-1.5 text-[#57534E] hover:text-[#14532D] hover:bg-[#FAF9F6] rounded-md"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => setSettlementTarget(emp)}
                           title="চূড়ান্ত বেতন পে-স্লিপ ও নিষ্পত্তি রসিদ"
-                          className="p-1.5 text-blue-700 hover:text-blue-900 hover:bg-blue-50 rounded-md flex items-center gap-1"
+                          className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md flex items-center gap-1"
                         >
                           <FileText className="w-4 h-4" />
                         </button>
@@ -539,7 +644,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                           <button
                             onClick={() => setRehireTarget(emp)}
                             title="সংস্থায় পুনর্বহাল করুন (Rehire)"
-                            className="px-2 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md flex items-center gap-1"
+                            className="px-2 py-1 text-xs font-semibold text-[#14532D] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-md flex items-center gap-1"
                           >
                             <UserPlus className="w-3.5 h-3.5" />
                             <span>পুনর্বহাল</span>
@@ -558,7 +663,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
              ========================================================= */
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs">
+              <thead className="bg-[#F5F4EF] border-b border-[#E5E7EB] text-[#57534E] text-xs font-semibold">
                 <tr>
                   <th className="py-3 px-4">
                     <button
@@ -566,7 +671,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         setSortBy('code');
                         setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
                       }}
-                      className="flex items-center gap-1 font-semibold hover:text-slate-900 whitespace-nowrap"
+                      className="flex items-center gap-1 font-semibold hover:text-[#1C1917] whitespace-nowrap"
                     >
                       <span>Employee ID</span>
                       <ArrowUpDown className="w-3 h-3" />
@@ -578,7 +683,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         setSortBy('name');
                         setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
                       }}
-                      className="flex items-center gap-1 font-semibold hover:text-slate-900 whitespace-nowrap"
+                      className="flex items-center gap-1 font-semibold hover:text-[#1C1917] whitespace-nowrap"
                     >
                       <span>নাম ও ছবি</span>
                       <ArrowUpDown className="w-3 h-3" />
@@ -591,25 +696,39 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   <th className="py-3 px-4 whitespace-nowrap">যোগদানের তারিখ</th>
                   <th className="py-3 px-4 whitespace-nowrap">স্ট্যাটাস</th>
                   {!isManager && (
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Basic Salary</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">মূল বেতন ও বোনাস</th>
                   )}
                   <th className="py-3 px-4 text-right whitespace-nowrap">অ্যাকশন</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {paginatedEmployees.map((emp) => {
                   const isEmpTerminated =
                     emp.employmentStatus === 'Terminated' || Boolean(emp.terminationDate);
+                  const empNumInfo = formatEmployeeNumberDisplay(emp);
 
                   return (
                     <tr
                       key={emp.id}
-                      className={`hover:bg-slate-50 transition-colors ${
-                        isEmpTerminated ? 'bg-amber-50/20' : ''
+                      className={`hover:bg-[#FAF9F6] transition-colors ${
+                        isEmpTerminated ? 'bg-[#FFFBEB]/40' : ''
                       }`}
                     >
-                      <td className="py-3 px-4 font-mono-num text-xs font-semibold text-slate-700 whitespace-nowrap">
-                        {emp.employeeCode}
+                      <td className="py-3 px-4 font-mono-num text-xs whitespace-nowrap">
+                        <div
+                          className={
+                            empNumInfo.isOfficial
+                              ? 'font-semibold text-[#1C1917]'
+                              : 'text-[#57534E] italic'
+                          }
+                        >
+                          {empNumInfo.display}
+                        </div>
+                        {empNumInfo.systemId && (
+                          <div className="text-[10px] text-[#57534E]">
+                            DB: {empNumInfo.systemId}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-3">
@@ -618,48 +737,64 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                               src={emp.photoUrl}
                               alt={emp.fullName}
                               referrerPolicy="no-referrer"
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                              className="w-8 h-8 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
                             />
                           ) : (
-                            <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
+                            <div className="w-8 h-8 rounded-lg bg-[#FAF9F6] border border-[#E5E7EB] flex items-center justify-center text-xs font-bold text-[#14532D] shrink-0">
                               {emp.fullName.charAt(0)}
                             </div>
                           )}
-                          <button
-                            onClick={() => onSelectEmployee(emp.id)}
-                            className="font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
-                          >
-                            {emp.fullName}
-                          </button>
+                          <div>
+                            <button
+                              onClick={() => onSelectEmployee(emp.id)}
+                              className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left block"
+                            >
+                              {emp.fullName}
+                            </button>
+                            <div className="text-[11px] text-[#57534E]">
+                              {emp.profileCompletionStatus === 'COMPLETE' ? (
+                                <span className="text-[#15803D]">সম্পূর্ণ প্রোফাইল</span>
+                              ) : emp.profileCompletionStatus === 'PARTIAL' ? (
+                                <span className="text-[#B45309]">আংশিক পূরণ</span>
+                              ) : (
+                                <span className="text-[#57534E]">অসম্পূর্ণ তথ্য</span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
-                        {emp.departmentName}
+                      <td className="py-3 px-4 text-[#1C1917] whitespace-nowrap">
+                        <div>{emp.departmentName}</div>
+                        {emp.branchName && (
+                          <div className="text-[11px] text-[#57534E]">
+                            শাখা: {emp.branchName}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-4 text-[#57534E] whitespace-nowrap">
                         {emp.designationName}
                       </td>
-                      <td className="py-3 px-4 font-mono-num text-xs text-slate-700 whitespace-nowrap">
-                        {emp.mobile}
+                      <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917] whitespace-nowrap">
+                        {emp.mobile || <span className="text-[#57534E]">প্রদান করা হয়নি</span>}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-[#57534E] whitespace-nowrap">
                         <div className="font-mono-num">{emp.nid || '-'}</div>
-                        <div className="text-[11px] text-slate-400">{emp.email || ''}</div>
+                        <div className="text-[11px] text-[#57534E]">{emp.email || ''}</div>
                       </td>
-                      <td className="py-3 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
-                        {emp.joiningDate}
+                      <td className="py-3 px-4 font-mono-num text-xs text-[#57534E] whitespace-nowrap">
+                        {emp.joiningDate || <span>-</span>}
                       </td>
                       <td className="py-3 px-4 text-xs whitespace-nowrap">
                         {isEmpTerminated ? (
-                          <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full border border-amber-300">
+                          <span className="text-[#B91C1C] font-semibold">
                             অব্যাহতিপ্রাপ্ত ({emp.terminationDate || 'Terminated'})
                           </span>
                         ) : (
                           <span
                             className={
                               emp.employmentStatus === 'Active'
-                                ? 'text-emerald-700 font-semibold'
-                                : 'text-slate-500'
+                                ? 'text-[#15803D] font-semibold'
+                                : 'text-[#57534E]'
                             }
                           >
                             {getEmploymentStatusLabel(emp.employmentStatus)}
@@ -667,8 +802,29 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         )}
                       </td>
                       {!isManager && (
-                        <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
-                          {formatTaka(emp.basicSalary)}
+                        <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#1C1917] whitespace-nowrap">
+                          <div>{formatTaka(emp.basicSalary)}</div>
+                          <div className="text-[10px] font-normal text-[#14532D]">
+                            বোনাস: {formatTaka(emp.monthlyBonus ?? 150)}
+                          </div>
+                          {emp.fridayBonusEligible === true ? (
+                            <div className="text-[10px] font-normal text-[#15803D]">
+                              শুক্র অতিরিক্ত: হ্যাঁ
+                            </div>
+                          ) : emp.fridayBonusEligible === false ? (
+                            <div className="text-[10px] font-normal text-[#57534E]">
+                              শুক্র অতিরিক্ত: না
+                            </div>
+                          ) : (
+                            <div className="text-[10px] font-semibold text-[#B45309]">
+                              শুক্র নীতি: যাচাই বাকি
+                            </div>
+                          )}
+                          {emp.basicSalaryVerifiedByAdmin === false && (
+                            <div className="text-[10px] font-normal text-[#B45309]">
+                              বেতন যাচাই বাকি
+                            </div>
+                          )}
                         </td>
                       )}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -676,7 +832,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                           <button
                             onClick={() => onSelectEmployee(emp.id)}
                             title="প্রোফাইল দেখুন"
-                            className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-slate-100 rounded-md"
+                            className="p-1.5 text-[#57534E] hover:text-[#14532D] hover:bg-[#F5F4EF] rounded-md"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
@@ -686,7 +842,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                               window.dispatchEvent(new PopStateEvent('popstate'));
                             }}
                             title="আইডি কার্ড দেখুন"
-                            className="p-1.5 text-[#ea580c] hover:text-[#c2410c] hover:bg-orange-50 rounded-md"
+                            className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md"
                           >
                             <CreditCard className="w-4 h-4" />
                           </button>
@@ -696,7 +852,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                                 <button
                                   onClick={() => setTerminateTarget(emp)}
                                   title="চাকরি থেকে অব্যাহতি / বরখাস্ত করুন"
-                                  className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-md"
+                                  className="p-1.5 text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md"
                                 >
                                   <UserX className="w-4 h-4" />
                                 </button>
@@ -705,14 +861,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                                   <button
                                     onClick={() => setSettlementTarget(emp)}
                                     title="চূড়ান্ত বেতন রসিদ"
-                                    className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-md"
+                                    className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md"
                                   >
                                     <FileText className="w-4 h-4" />
                                   </button>
                                   <button
                                     onClick={() => setRehireTarget(emp)}
                                     title="পুনর্বহাল করুন"
-                                    className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-md"
+                                    className="p-1.5 text-[#15803D] hover:bg-[#F0FDF4] rounded-md"
                                   >
                                     <UserPlus className="w-4 h-4" />
                                   </button>
@@ -721,14 +877,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                               <button
                                 onClick={() => handleOpenEdit(emp)}
                                 title="সম্পাদনা করুন"
-                                className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md"
+                                className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md"
                               >
                                 <Edit2 className="w-4 h-4" />
                               </button>
                               <button
                                 onClick={() => setDeleteTarget(emp)}
                                 title="মুছে ফেলুন"
-                                className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md"
+                                className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -745,9 +901,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         )}
 
             {/* Pagination Footer */}
-            <div className="px-6 py-3.5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+            <div className="px-6 py-3.5 border-t border-[#E5E7EB] flex items-center justify-between text-xs text-[#57534E]">
               <div>
-                মোট <span className="font-mono-num font-semibold">{filteredEmployees.length}</span> জন
+                মোট <span className="font-mono-num font-semibold text-[#1C1917]">{filteredEmployees.length}</span> জন
                 কর্মচারীর মধ্যে পৃষ্ঠা <span className="font-mono-num">{page}</span> /{' '}
                 <span className="font-mono-num">{totalPages}</span>
               </div>
@@ -755,14 +911,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 <button
                   disabled={page <= 1}
                   onClick={() => setPage((p) => p - 1)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-md disabled:opacity-40 hover:bg-slate-50"
+                  className="px-3 py-1.5 border border-[#D6D3D1] rounded-md disabled:opacity-40 hover:bg-[#FAF9F6] text-[#1C1917]"
                 >
                   পূর্ববর্তী
                 </button>
                 <button
                   disabled={page >= totalPages}
                   onClick={() => setPage((p) => p + 1)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-md disabled:opacity-40 hover:bg-slate-50"
+                  className="px-3 py-1.5 border border-[#D6D3D1] rounded-md disabled:opacity-40 hover:bg-[#FAF9F6] text-[#1C1917]"
                 >
                   পরবর্তী
                 </button>
@@ -774,15 +930,15 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
       {/* Add / Edit Employee Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4 overflow-y-auto">
+          <div className="bg-white border border-[#E5E7EB] rounded-xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-md overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] bg-[#FAF9F6]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'কর্মচারীর তথ্য সম্পাদনা করুন' : 'নতুন কর্মচারী যোগ করুন'}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                className="p-1.5 text-[#57534E] hover:text-[#1C1917] rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -791,17 +947,37 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Employee ID *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-slate-700">
+                      অফিসিয়াল নম্বর (নং)
+                    </label>
+                    <label className="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formData.hasOfficialEmployeeNumber}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            hasOfficialEmployeeNumber: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>নম্বর আছে</span>
+                    </label>
+                  </div>
                   <input
                     type="text"
-                    required
-                    value={formData.employeeCode}
+                    disabled={!formData.hasOfficialEmployeeNumber}
+                    value={formData.hasOfficialEmployeeNumber ? formData.officialEmployeeNumber : ''}
+                    placeholder={formData.hasOfficialEmployeeNumber ? 'যেমন: 3 বা HRF-1001' : 'নম্বর নেই'}
                     onChange={(e) =>
-                      setFormData({ ...formData, employeeCode: e.target.value })
+                      setFormData({
+                        ...formData,
+                        officialEmployeeNumber: e.target.value,
+                        employeeCode: editingId ? formData.employeeCode : e.target.value,
+                      })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num disabled:bg-slate-100"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -819,12 +995,12 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    মোবাইল নম্বর *
+                    মোবাইল নম্বর (ঐচ্ছিক / পরে যুক্তযোগ্য)
                   </label>
                   <input
                     type="text"
-                    required
                     value={formData.mobile}
+                    placeholder="01XXXXXXXXX"
                     onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
                   />
@@ -874,7 +1050,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     onChange={(e) =>
                       setFormData({ ...formData, bloodGroup: e.target.value })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold text-[#ea580c]"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white font-semibold text-[#1C1917]"
                   >
                     <option value="A+">A+ (A Positive)</option>
                     <option value="A-">A- (A Negative)</option>
@@ -902,16 +1078,29 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    যোগদানের তারিখ (Joining Date) *
+                    যোগদানের তারিখ (Joining Date — ঐচ্ছিক)
                   </label>
                   <input
                     type="date"
-                    required
                     value={formData.joiningDate}
                     onChange={(e) =>
                       setFormData({ ...formData, joiningDate: e.target.value })
                     }
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    শাখা / ব্রাঞ্চ (Branch — প্রযোজ্য ক্ষেত্রে)
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.branchName}
+                    placeholder="যেমন: ১, ২, S, C.B, H.S"
+                    onChange={(e) =>
+                      setFormData({ ...formData, branchName: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div className="col-span-1 sm:col-span-2">
@@ -1062,8 +1251,8 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    মাসিক বোনাস (Monthly Bonus ৳)
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    মাসিক বোনাস / চুল কাটার বোনাস (৳)
                   </label>
                   <input
                     type="number"
@@ -1072,8 +1261,51 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     onChange={(e) =>
                       setFormData({ ...formData, monthlyBonus: e.target.value })
                     }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
+                  <p className="text-[10px] text-[#57534E] mt-0.5">
+                    ডিফল্ট ১৫০ ৳ · প্রয়োজনে ০ বা কাস্টম পরিমাণ দিন
+                  </p>
+                </div>
+
+                <div className="sm:col-span-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-[#1C1917]">
+                      শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য *
+                    </div>
+                    <p className="text-[10px] text-[#57534E] mt-0.5">
+                      হ্যাঁ হলে শুক্রবারে দায়িত্ব পালনের জন্য অতিরিক্ত বেতন যুক্ত হবে; না হলে শুক্রবারে কাজ করলেও অতিরিক্ত দিন যুক্ত হবে না।
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, fridayBonusEligible: 'true' })}
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+                        formData.fridayBonusEligible === 'true'
+                          ? 'bg-[#14532D] border-[#14532D] text-white'
+                          : 'bg-white border-[#D6D3D1] text-[#1C1917] hover:bg-[#F0FDF4]'
+                      }`}
+                    >
+                      হ্যাঁ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, fridayBonusEligible: 'false' })}
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-md border transition-colors ${
+                        formData.fridayBonusEligible === 'false'
+                          ? 'bg-[#1C1917] border-[#1C1917] text-white'
+                          : 'bg-white border-[#D6D3D1] text-[#1C1917] hover:bg-[#F5F4EF]'
+                      }`}
+                    >
+                      না
+                    </button>
+                    {editingId && formData.fridayBonusEligible === '' && (
+                      <span className="text-[11px] font-semibold text-[#B45309]">
+                        যাচাই বাকি (নির্বাচন করুন)
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1104,20 +1336,136 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     />
                   </div>
                 </div>
+                <div className="sm:col-span-3 flex items-center gap-2 pt-1">
+                  <input
+                    id="basicSalaryVerifiedCheck"
+                    type="checkbox"
+                    checked={formData.basicSalaryVerifiedByAdmin}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        basicSalaryVerifiedByAdmin: e.target.checked,
+                      })
+                    }
+                  />
+                  <label
+                    htmlFor="basicSalaryVerifiedCheck"
+                    className="font-semibold text-slate-700 cursor-pointer"
+                  >
+                    মূল বেতন অ্যাডমিন কর্তৃক যাচাইকৃত ও চূড়ান্ত (Verified Basic Salary)
+                  </label>
+                </div>
+
+                {/* Future Biometric Attendance Preparation Fields */}
+                <div className="sm:col-span-3 border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
+                  <div>
+                    <div className="font-bold text-slate-800">
+                      ভবিষ্যৎ বায়োমেট্রিক হাজিরা প্রস্তুতি (Biometric Readiness — ঐচ্ছিক)
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      ভবিষ্যতে Face Recognition ও Fingerprint মেশিন যুক্ত করলে এখান থেকে আইডি ও লোকেশন সংযুক্ত করা যাবে। এটি Employee Number-এর সাথে অভিন্ন নয়।
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Biometric User ID
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.biometricUserId}
+                        placeholder="অসংযুক্ত (Unlinked)"
+                        onChange={(e) =>
+                          setFormData({ ...formData, biometricUserId: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Device Employee ID
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.deviceEmployeeId}
+                        placeholder="অসংযুক্ত (Unlinked)"
+                        onChange={(e) =>
+                          setFormData({ ...formData, deviceEmployeeId: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono-num"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Assigned Attendance Location
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.assignedAttendanceLocation}
+                        placeholder="যেমন: মূল কারখানা / দোকান-১"
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            assignedAttendanceLocation: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Face Enrollment Status
+                      </label>
+                      <select
+                        value={formData.faceEnrollmentStatus}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            faceEnrollmentStatus: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="NOT_ENROLLED">অসংযুক্ত (Unenrolled)</option>
+                        <option value="PENDING">প্রক্রিয়াধীন (Pending)</option>
+                        <option value="ENROLLED">এনরোল্ড (Enrolled)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Fingerprint Enrollment Status
+                      </label>
+                      <select
+                        value={formData.fingerprintEnrollmentStatus}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            fingerprintEnrollmentStatus: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="NOT_ENROLLED">অসংযুক্ত (Unenrolled)</option>
+                        <option value="PENDING">প্রক্রিয়াধীন (Pending)</option>
+                        <option value="ENROLLED">এনরোল্ড (Enrolled)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                  className="px-4 py-2 text-xs font-medium text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg"
                 >
                   বাতিল করুন
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
+                  className="px-5 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg disabled:opacity-50"
                 >
                   {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
@@ -1134,6 +1482,18 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
       />
+
+      {/* Bulk Employee Import Modal (Super Admin Only) */}
+      {isSuperAdmin && (
+        <BulkEmployeeImportModal
+          open={bulkImportOpen}
+          onClose={() => setBulkImportOpen(false)}
+          existingEmployees={employeesList}
+          apiFetch={apiFetch}
+          onImportComplete={() => loadData()}
+          showToast={showToast}
+        />
+      )}
 
       {/* Employee Termination Modal */}
       <TerminationModal

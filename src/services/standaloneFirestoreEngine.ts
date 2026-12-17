@@ -21,6 +21,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  writeBatch,
   serverTimestamp,
   query,
   where,
@@ -32,6 +33,20 @@ import {
   getDailyAttendanceStatus,
   getDatesBetween,
 } from '../shared/salaryEngine.ts';
+import {
+  getDhakaNowParts,
+  getMonthCalendarSummary,
+  parseDateYMD,
+} from '../shared/dhakaCalendar.ts';
+import {
+  computeProfileCompleteness,
+  createDefaultBiometricReadiness,
+} from '../shared/profileCompleteness.ts';
+import {
+  BulkImportExecutionResult,
+  BulkImportRequestPayload,
+  BulkImportRowOutcome,
+} from '../types/bulkImport.ts';
 
 export interface CloudUser {
   id: number;
@@ -562,10 +577,20 @@ async function fetchFirestoreEmployees(
       const id = extractNumericId(d.id, i + 1);
       const deptId = Number(data.departmentId || 1);
       const desigId = Number(data.designationId || 1);
-      return {
+      const hasOfficialEmployeeNumber = data.hasOfficialEmployeeNumber !== false;
+      const officialEmployeeNumber =
+        data.officialEmployeeNumber !== undefined
+          ? String(data.officialEmployeeNumber || '')
+          : hasOfficialEmployeeNumber
+          ? String(data.employeeId || '')
+          : '';
+      const mapped = {
         id,
         docId: d.id,
         employeeCode: data.employeeId || d.id,
+        officialEmployeeNumber,
+        hasOfficialEmployeeNumber,
+        systemEmployeeId: data.systemEmployeeId || d.id,
         fullName: data.name || '',
         photoUrl: data.profilePhotoUrl || '',
         mobile: data.mobile || '',
@@ -576,16 +601,49 @@ async function fetchFirestoreEmployees(
         dateOfBirth: data.dateOfBirth || '',
         joiningDate: data.joiningDate || '',
         departmentId: deptId,
-        departmentName: deptMap[deptId] || '',
+        departmentName: deptMap[deptId] || data.departmentRawName || '',
+        departmentRawName: data.departmentRawName || deptMap[deptId] || '',
+        branchName: data.branchName || '',
         designationId: desigId,
         designationName: desigMap[desigId] || '',
         employmentType: data.employmentType || 'Full Time',
         employmentStatus: data.employmentStatus || 'Active',
         basicSalary: Number(data.basicSalary || 0),
+        basicSalaryVerifiedByAdmin: data.basicSalaryVerifiedByAdmin !== false,
         salaryType: data.salaryType || 'Monthly',
-        monthlyBonus: Number(data.monthlyBonus || 0),
+        monthlyBonus: (() => {
+          const isLegacyBulkZero =
+            Number(data.monthlyBonus) === 0 &&
+            Boolean(data.importedSource || data.importBatchId) &&
+            data.monthlyBonusExplicitlySet !== true;
+          return data.monthlyBonus !== undefined &&
+            data.monthlyBonus !== null &&
+            !isLegacyBulkZero
+            ? Math.max(0, Number(data.monthlyBonus))
+            : 150;
+        })(),
+        monthlyBonusExplicitlySet: data.monthlyBonusExplicitlySet === true,
+        fridayBonusEligible:
+          data.fridayBonusEligible === true
+            ? true
+            : data.fridayBonusEligible === false
+            ? false
+            : null,
+        fridayBonusPolicyVerified:
+          data.fridayBonusPolicyVerified === true ||
+          data.fridayBonusEligible === true ||
+          data.fridayBonusEligible === false,
+        fridayBonusPolicyUpdatedBy: data.fridayBonusPolicyUpdatedBy || '',
+        fridayBonusPolicyUpdatedAt: data.fridayBonusPolicyUpdatedAt || '',
         currentAddress: data.currentAddress || '',
         permanentAddress: data.permanentAddress || '',
+        importedSource: data.importedSource || '',
+        importBatchId: data.importBatchId || '',
+        biometricUserId: data.biometricUserId || '',
+        deviceEmployeeId: data.deviceEmployeeId || '',
+        assignedAttendanceLocation: data.assignedAttendanceLocation || '',
+        faceEnrollmentStatus: data.faceEnrollmentStatus || 'NOT_ENROLLED',
+        fingerprintEnrollmentStatus: data.fingerprintEnrollmentStatus || 'NOT_ENROLLED',
         terminationDate: data.terminationDate || null,
         terminationType: data.terminationType || null,
         terminationReason: data.terminationReason || '',
@@ -602,6 +660,14 @@ async function fetchFirestoreEmployees(
         createdBy: data.createdBy || '',
         rawCreatedAt: data.createdAt,
         createdAt: formatTimestamp(data.createdAt),
+      };
+      const completeness = computeProfileCompleteness(mapped);
+      return {
+        ...mapped,
+        profileCompletionStatus: completeness.status,
+        profileCompletionLabel: completeness.label,
+        missingFields: completeness.missingFields,
+        profileCompletionPercent: completeness.percent,
       };
     })
   ).sort((a, b) => a.id - b.id);
@@ -757,6 +823,96 @@ async function fetchFirestoreAdvances(
   ).sort((a, b) => b.date.localeCompare(a.date));
 }
 
+async function fetchSavedSalaryRecordsMap(
+  user: CloudUser,
+  year: number,
+  month: number
+): Promise<Record<number, any>> {
+  if (user.role === 'MANAGER') return {};
+  try {
+    const q = query(
+      collection(firestoreDb, 'salary_records'),
+      where('year', '==', Number(year)),
+      where('month', '==', Number(month))
+    );
+    const snap = await getDocs(q);
+    const map: Record<number, any> = {};
+    snap.docs.forEach((d) => {
+      const data = d.data();
+      const empId = Number(data.employeeId);
+      if (empId > 0) {
+        map[empId] = {
+          docId: d.id,
+          ...data,
+          savedAtText: formatTimestamp(data.updatedAt || data.createdAt),
+        };
+      }
+    });
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+function mergeSavedSalarySnapshot<T extends Record<string, any>>(
+  liveCalc: T,
+  savedRecord: any
+): T & { isFinalizedSnapshot: boolean; finalizedAt?: string } {
+  if (!savedRecord) {
+    return {
+      ...liveCalc,
+      isFinalizedSnapshot: false,
+    };
+  }
+  const basicSalary = Number(savedRecord.basicSalary ?? liveCalc.basicSalary);
+  const dailySalary = Number(savedRecord.dailySalary ?? liveCalc.dailySalary);
+  const regularPaidDays = Number(savedRecord.regularPaidDays ?? liveCalc.regularPaidDays);
+  const fridayOvertimeDays = Number(savedRecord.fridayOvertimeDays ?? liveCalc.fridayOvertimeDays);
+  const fridayExtraPayableDays = Number(
+    savedRecord.fridayExtraPayableDays ?? fridayOvertimeDays
+  );
+  const fridayWorkedDays = Number(savedRecord.fridayWorkedDays ?? liveCalc.fridayWorkedDays);
+  const totalCalendarDays = Number(savedRecord.totalCalendarDays ?? liveCalc.totalCalendarDays);
+  const totalFridaysInMonth = Number(savedRecord.totalFridaysInMonth ?? liveCalc.totalFridaysInMonth);
+  const fridayBonusEligible =
+    savedRecord.fridayBonusEligible === true
+      ? true
+      : savedRecord.fridayBonusEligible === false
+      ? false
+      : liveCalc.fridayBonusEligible;
+  const totalDays = Number(savedRecord.totalDays ?? liveCalc.totalDays);
+  const overtimePay = Number(savedRecord.overtimePay ?? liveCalc.overtimePay);
+  const monthlyBonus = Number(savedRecord.monthlyBonus ?? liveCalc.monthlyBonus);
+  const grossSalary = Number(savedRecord.grossSalary ?? liveCalc.grossSalary);
+  const regularSalary = Math.max(0, Math.round(grossSalary - overtimePay - monthlyBonus));
+  const totalAdvance = Number(savedRecord.totalAdvance ?? liveCalc.totalAdvance);
+  const totalSnack = Number(savedRecord.totalSnack ?? liveCalc.totalSnack);
+  const payableSalary = Number(savedRecord.payableSalary ?? liveCalc.payableSalary);
+
+  return {
+    ...liveCalc,
+    basicSalary,
+    dailySalary,
+    regularPaidDays,
+    fridayOvertimeDays,
+    fridayExtraPayableDays,
+    fridayWorkedDays,
+    totalCalendarDays,
+    totalFridaysInMonth,
+    fridayBonusEligible,
+    totalDays,
+    regularSalary,
+    overtimePay,
+    monthlyBonus,
+    grossSalary,
+    totalAdvance,
+    totalSnack,
+    payableSalary,
+    isFinalizedSnapshot: true,
+    finalizedAt: savedRecord.savedAtText || '',
+  };
+}
+
 async function fetchFirestoreSettings() {
   try {
     const snap = await getDoc(doc(firestoreDb, 'settings', 'company_config'));
@@ -870,10 +1026,8 @@ export async function handleStandaloneApiRequest(
   const parsedUrl = new URL(url, window.location.origin);
   const pathname = parsedUrl.pathname;
 
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-    now.getDate()
-  ).padStart(2, '0')}`;
+  const dhakaNow = getDhakaNowParts();
+  const todayStr = dhakaNow.ymd;
 
   // 1. Auth Login via Firebase Authentication (storied-tine-xz0s9)
   if (pathname === '/api/auth/login' && method === 'POST') {
@@ -994,7 +1148,7 @@ export async function handleStandaloneApiRequest(
       'কর্মকর্তা';
 
     const issueDate = targetDoc.joiningDate || todayStr;
-    const issueYear = Number(issueDate.split('-')[0]) || now.getFullYear();
+    const issueYear = Number(issueDate.split('-')[0]) || dhakaNow.year;
     const expiryYear = issueYear + (idSettings.validityYears || 5);
     const expireDate = `${expiryYear}-${issueDate.split('-').slice(1).join('-') || '01-01'}`;
 
@@ -1278,6 +1432,555 @@ export async function handleStandaloneApiRequest(
   const empsList = await fetchFirestoreEmployees(currentUser, deptMap, desigMap);
   const empMap = Object.fromEntries(empsList.map((e) => [e.id, e]));
 
+  // 6A. Bulk Employee Import (Strictly SUPER_ADMIN Only)
+  if (pathname === '/api/employees/bulk-import' && method === 'POST') {
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      throw new Error('শুধুমাত্র সুপার অ্যাডমিন Bulk Employee Import পরিচালনা করতে পারবেন।');
+    }
+
+    const payload = body as BulkImportRequestPayload;
+    const incomingRows = Array.isArray(payload?.rows) ? payload.rows : [];
+    if (incomingRows.length === 0) {
+      throw new Error('ইমপোর্ট করার জন্য কোনো কর্মচারীর তথ্য পাওয়া যায়নি।');
+    }
+
+    const batchId = `batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const preImportEmployeeCount = empsList.filter((e) => e.employmentStatus !== 'Deleted').length;
+
+    // Step 1: Resolve or safely create missing Departments (preserving existing departments untouched)
+    const workingDepts = [...deptsList];
+    const createdDepartments: string[] = [];
+    const findOrCreateDeptId = async (rawDeptName: string): Promise<number> => {
+      const cleanName = String(rawDeptName || '').trim() || 'সাধারণ';
+      const normalizedTarget = cleanName.toLowerCase().replace(/\s+/g, '');
+      const existing = workingDepts.find(
+        (d) => d.name.trim().toLowerCase().replace(/\s+/g, '') === normalizedTarget
+      );
+      if (existing) return existing.id;
+
+      const nextId = workingDepts.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+      const docId = `dept_${nextId}`;
+      await setDoc(doc(firestoreDb, 'departments', docId), {
+        name: cleanName,
+        description: `${cleanName} বিভাগ (Bulk Import থেকে সংযুক্ত)`,
+        status: 'ACTIVE',
+        managerIds: [],
+        createdBy: currentUser.uid,
+        updatedBy: currentUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      workingDepts.push({
+        id: nextId,
+        docId,
+        name: cleanName,
+        description: `${cleanName} বিভাগ`,
+        status: 'ACTIVE',
+        managerIds: [],
+        createdBy: currentUser.uid,
+        createdAt: new Date(),
+      });
+      createdDepartments.push(cleanName);
+      return nextId;
+    };
+
+    // Step 2: Resolve or create Designations cleanly
+    const workingDesigs = [...desigsList];
+    const findOrCreateDesigId = async (
+      rawDesigName: string,
+      rawDeptName: string
+    ): Promise<number> => {
+      const explicitName = String(rawDesigName || '').trim();
+      if (explicitName) {
+        const norm = explicitName.toLowerCase().replace(/\s+/g, '');
+        const matched = workingDesigs.find(
+          (ds) => ds.name.trim().toLowerCase().replace(/\s+/g, '') === norm
+        );
+        if (matched) return matched.id;
+
+        const nextId = workingDesigs.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+        const docId = `desig_${nextId}`;
+        await setDoc(doc(firestoreDb, 'designations', docId), {
+          name: explicitName,
+          description: `${explicitName} (Bulk Import)`,
+          status: 'ACTIVE',
+          createdBy: currentUser.uid,
+          updatedBy: currentUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        workingDesigs.push({
+          id: nextId,
+          docId,
+          name: explicitName,
+          description: explicitName,
+          status: 'ACTIVE',
+          createdBy: currentUser.uid,
+          createdAt: new Date(),
+        });
+        return nextId;
+      }
+
+      // Smart match existing designation based on department without bloating designations list
+      const deptLower = String(rawDeptName || '').trim().toLowerCase();
+      const matchByName = (candidate: string) =>
+        workingDesigs.find((ds) => ds.name.toLowerCase().includes(candidate));
+
+      if (deptLower.includes('দোকান') || deptLower.includes('sales')) {
+        return matchByName('sales')?.id || workingDesigs[0]?.id || 1;
+      }
+      if (deptLower.includes('ক্লিনার') || deptLower.includes('clean')) {
+        return matchByName('clean')?.id || workingDesigs[0]?.id || 1;
+      }
+      if (deptLower.includes('অফিস') || deptLower.includes('office')) {
+        return matchByName('officer')?.id || workingDesigs[0]?.id || 1;
+      }
+      return matchByName('worker')?.id || workingDesigs[0]?.id || 1;
+    };
+
+    // Pre-resolve unique departments/designations once before batching
+    const deptNameToId = new Map<string, number>();
+    const desigKeyToId = new Map<string, number>();
+    for (const r of incomingRows) {
+      if (r.duplicateStatus === 'INVALID' || r.resolutionAction === 'SKIP') continue;
+      const dName = String(r.departmentRawName || '').trim() || 'সাধারণ';
+      if (!deptNameToId.has(dName)) {
+        deptNameToId.set(dName, await findOrCreateDeptId(dName));
+      }
+      const dsKey = `${String(r.designationRawName || '').trim()}::${dName}`;
+      if (!desigKeyToId.has(dsKey)) {
+        desigKeyToId.set(
+          dsKey,
+          await findOrCreateDesigId(r.designationRawName || '', dName)
+        );
+      }
+    }
+
+    const usedDocIds = new Set(empsList.map((e) => e.docId));
+    const usedEmpCodes = new Set(empsList.map((e) => String(e.employeeCode).toLowerCase()));
+    let nextNumericSeed = empsList.reduce((m, e) => Math.max(m, Number(e.id) || 0), 1000) + 1;
+
+    const outcomes: BulkImportRowOutcome[] = [];
+    let createdCount = 0;
+    let mergedCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    let historicalPayrollSavedCount = 0;
+
+    interface QueuedWrite {
+      row: (typeof incomingRows)[number];
+      mode: 'CREATE' | 'MERGE';
+      docId: string;
+      numericId: number;
+      systemEmployeeId: string;
+      empPayload: Record<string, any>;
+      histDocId?: string;
+      histPayload?: Record<string, any>;
+    }
+
+    const writeQueue: QueuedWrite[] = [];
+
+    for (const row of incomingRows) {
+      if (row.duplicateStatus === 'INVALID') {
+        failedCount++;
+        outcomes.push({
+          rowId: row.rowId,
+          rowNumber: row.rowNumber,
+          fullName: row.fullName,
+          departmentRawName: row.departmentRawName,
+          officialEmployeeNumber: row.officialEmployeeNumber,
+          status: 'FAILED',
+          errorMessage: row.validationErrors[0] || 'ভ্যালিডেশন ত্রুটি',
+        });
+        continue;
+      }
+
+      if (row.resolutionAction === 'SKIP') {
+        skippedCount++;
+        outcomes.push({
+          rowId: row.rowId,
+          rowNumber: row.rowNumber,
+          fullName: row.fullName,
+          departmentRawName: row.departmentRawName,
+          officialEmployeeNumber: row.officialEmployeeNumber,
+          status: 'SKIPPED',
+          errorMessage: row.duplicateReason || 'সুপার অ্যাডমিন কর্তৃক স্কিপ করা হয়েছে',
+        });
+        continue;
+      }
+
+      const dName = String(row.departmentRawName || '').trim() || 'সাধারণ';
+      const departmentId = deptNameToId.get(dName) || 1;
+      const dsKey = `${String(row.designationRawName || '').trim()}::${dName}`;
+      const designationId = desigKeyToId.get(dsKey) || 1;
+
+      if (row.resolutionAction === 'MERGE_MISSING_ONLY' && row.existingMatch?.docId) {
+        try {
+          const existingRef = doc(firestoreDb, 'employees', row.existingMatch.docId);
+          const existingSnap = await getDoc(existingRef);
+          if (!existingSnap.exists()) {
+            throw new Error('বিদ্যমান কর্মচারীর ডকুমেন্ট পাওয়া যায়নি।');
+          }
+          const ex = existingSnap.data();
+          const mergedFields: Record<string, any> = {
+            ...ex,
+            mobile: String(ex.mobile || '').trim() || String(row.mobile || '').trim(),
+            branchName: String(ex.branchName || '').trim() || String(row.branchName || '').trim(),
+            currentAddress: String(ex.currentAddress || '').trim() || String(row.currentAddress || '').trim(),
+            permanentAddress: String(ex.permanentAddress || '').trim() || String(row.permanentAddress || '').trim(),
+            dateOfBirth: String(ex.dateOfBirth || '').trim() || String(row.dateOfBirth || '').trim(),
+            nid: String(ex.nid || '').trim() || String(row.nid || '').trim(),
+            emergencyContact: String(ex.emergencyContact || '').trim() || String(row.emergencyContact || '').trim(),
+            email: String(ex.email || '').trim() || String(row.email || '').trim(),
+            joiningDate: String(ex.joiningDate || '').trim() || String(row.joiningDate || '').trim(),
+            updatedBy: currentUser.uid,
+            updatedAt: serverTimestamp(),
+          };
+          if (
+            (!ex.officialEmployeeNumber && ex.hasOfficialEmployeeNumber === false) &&
+            row.hasOfficialEmployeeNumber &&
+            row.officialEmployeeNumber
+          ) {
+            mergedFields.hasOfficialEmployeeNumber = true;
+            mergedFields.officialEmployeeNumber = row.officialEmployeeNumber;
+          }
+          const completeness = computeProfileCompleteness({
+            ...mergedFields,
+            fullName: mergedFields.name,
+            photoUrl: mergedFields.profilePhotoUrl,
+          });
+          mergedFields.profileCompletionStatus = completeness.status;
+          mergedFields.missingFields = completeness.missingFields;
+
+          const numericId = extractNumericId(row.existingMatch.docId, row.existingMatch.id);
+          const histDocId =
+            payload.saveHistoricalPayroll && row.historicalPayroll
+              ? `hist_${row.historicalPayroll.year}_${row.historicalPayroll.month}_${row.existingMatch.docId}`
+              : undefined;
+          const histPayload =
+            payload.saveHistoricalPayroll && row.historicalPayroll
+              ? {
+                  employeeDocId: row.existingMatch.docId,
+                  employeeId: numericId,
+                  employeeName: String(ex.name || row.fullName).slice(0, 200),
+                  officialEmployeeNumber: row.officialEmployeeNumber || '',
+                  departmentRawName: dName.slice(0, 120),
+                  branchName: String(row.branchName || '').slice(0, 120),
+                  year: Number(row.historicalPayroll.year || 2026),
+                  month: Number(row.historicalPayroll.month || 11),
+                  monthLabel: String(row.historicalPayroll.monthLabel || 'নভেম্বর ২০২৬').slice(0, 100),
+                  basicSalary: Number(row.historicalPayroll.basicSalary || 0),
+                  oneDaySalary: Number(row.historicalPayroll.oneDaySalary || 0),
+                  totalDays: Number(row.historicalPayroll.totalDays || 0),
+                  daysSalary: Number(row.historicalPayroll.daysSalary || 0),
+                  bonus: Number(row.historicalPayroll.bonus || 0),
+                  grossSalary: Number(row.historicalPayroll.grossSalary || 0),
+                  purchasedSnacks: Number(row.historicalPayroll.purchasedSnacks || 0),
+                  snackDiscount15: Number(row.historicalPayroll.snackDiscount15 || 0),
+                  netSnackDeduction: Number(row.historicalPayroll.netSnackDeduction || 0),
+                  advance: Number(row.historicalPayroll.advance || 0),
+                  payableSalary: Number(row.historicalPayroll.payableSalary || 0),
+                  importBatchId: batchId,
+                  createdBy: currentUser.uid,
+                  createdAt: serverTimestamp(),
+                }
+              : undefined;
+
+          writeQueue.push({
+            row,
+            mode: 'MERGE',
+            docId: row.existingMatch.docId,
+            numericId,
+            systemEmployeeId: String(ex.systemEmployeeId || row.existingMatch.docId),
+            empPayload: mergedFields,
+            histDocId,
+            histPayload,
+          });
+        } catch (err: any) {
+          failedCount++;
+          outcomes.push({
+            rowId: row.rowId,
+            rowNumber: row.rowNumber,
+            fullName: row.fullName,
+            departmentRawName: row.departmentRawName,
+            officialEmployeeNumber: row.officialEmployeeNumber,
+            status: 'FAILED',
+            errorMessage: err?.message || 'মার্জ করতে সমস্যা হয়েছে',
+          });
+        }
+        continue;
+      }
+
+      // CREATE_NEW path — collision-safe numeric & docId generation
+      const seqNum = nextNumericSeed++;
+      let docId = `emp_${seqNum}`;
+      while (usedDocIds.has(docId)) {
+        docId = `emp_${nextNumericSeed++}`;
+      }
+      usedDocIds.add(docId);
+
+      const hasOfficial = Boolean(row.hasOfficialEmployeeNumber && row.officialEmployeeNumber);
+      const offNum = hasOfficial ? String(row.officialEmployeeNumber).trim() : '';
+      const systemEmployeeId = `SYS-${seqNum}`;
+
+      // Keep Firestore employeeId globally unique while separating Official Employee Number
+      let uniqueEmployeeCode = hasOfficial
+        ? `D${departmentId}-NO-${offNum.replace(/[^a-zA-Z0-9]/g, '')}`
+        : systemEmployeeId;
+      if (usedEmpCodes.has(uniqueEmployeeCode.toLowerCase())) {
+        uniqueEmployeeCode = `${uniqueEmployeeCode}-${seqNum}`;
+      }
+      usedEmpCodes.add(uniqueEmployeeCode.toLowerCase());
+
+      const baseBasicSalary =
+        payload.salaryImportMode === 'PROVISIONAL_REFERENCE'
+          ? Math.max(0, Number(row.basicSalary || 0))
+          : 0;
+
+      const biometricDefaults = createDefaultBiometricReadiness();
+      const completeness = computeProfileCompleteness({
+        fullName: row.fullName,
+        mobile: row.mobile,
+        currentAddress: row.currentAddress,
+        permanentAddress: row.permanentAddress,
+        dateOfBirth: row.dateOfBirth,
+        nid: row.nid,
+        emergencyContact: row.emergencyContact,
+        joiningDate: row.joiningDate,
+        hasOfficialEmployeeNumber: hasOfficial,
+        officialEmployeeNumber: offNum,
+      });
+
+      const empPayload = {
+        employeeId: uniqueEmployeeCode.slice(0, 100),
+        name: String(row.fullName).trim().slice(0, 200),
+        profilePhotoUrl: '',
+        mobile: String(row.mobile || '').trim().slice(0, 60),
+        emergencyContact: String(row.emergencyContact || '').trim().slice(0, 200),
+        bloodGroup: String(row.bloodGroup || '').trim().slice(0, 20),
+        email: String(row.email || '').trim().slice(0, 200),
+        nid: String(row.nid || '').trim().slice(0, 100),
+        dateOfBirth: String(row.dateOfBirth || '').trim().slice(0, 40),
+        joiningDate: String(row.joiningDate || '').trim().slice(0, 40),
+        departmentId: Number(departmentId),
+        designationId: Number(designationId),
+        employmentType: String(row.employmentType || 'Full Time').slice(0, 60),
+        employmentStatus: String(row.employmentStatus || 'Active').slice(0, 60),
+        basicSalary: baseBasicSalary,
+        salaryType: String(row.salaryType || 'Monthly').slice(0, 60),
+        monthlyBonus:
+          row.monthlyBonus !== undefined &&
+          row.monthlyBonus !== null &&
+          Number(row.monthlyBonus) > 0
+            ? Math.max(0, Math.round(Number(row.monthlyBonus)))
+            : 150,
+        monthlyBonusExplicitlySet:
+          row.monthlyBonus !== undefined &&
+          row.monthlyBonus !== null &&
+          Number(row.monthlyBonus) > 0,
+        fridayBonusEligible: null, // Never guess Friday extra salary policy on bulk import — flag for Super Admin review
+        fridayBonusPolicyVerified: false,
+        currentAddress: String(row.currentAddress || '').trim().slice(0, 500),
+        permanentAddress: String(row.permanentAddress || '').trim().slice(0, 500),
+        officialEmployeeNumber: offNum.slice(0, 64),
+        hasOfficialEmployeeNumber: hasOfficial,
+        systemEmployeeId,
+        branchName: String(row.branchName || '').trim().slice(0, 120),
+        departmentRawName: dName.slice(0, 120),
+        profileCompletionStatus: completeness.status,
+        missingFields: completeness.missingFields,
+        basicSalaryVerifiedByAdmin: false,
+        importedSource: String(payload.sourceLabel || 'Bulk Import').slice(0, 200),
+        importBatchId: batchId,
+        ...biometricDefaults,
+        createdBy: currentUser.uid,
+        updatedBy: currentUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      const histDocId =
+        payload.saveHistoricalPayroll && row.historicalPayroll
+          ? `hist_${row.historicalPayroll.year}_${row.historicalPayroll.month}_${docId}`
+          : undefined;
+      const histPayload =
+        payload.saveHistoricalPayroll && row.historicalPayroll
+          ? {
+              employeeDocId: docId,
+              employeeId: seqNum,
+              employeeName: empPayload.name,
+              officialEmployeeNumber: offNum,
+              departmentRawName: dName.slice(0, 120),
+              branchName: empPayload.branchName,
+              year: Number(row.historicalPayroll.year || 2026),
+              month: Number(row.historicalPayroll.month || 11),
+              monthLabel: String(row.historicalPayroll.monthLabel || 'নভেম্বর ২০২৬').slice(0, 100),
+              basicSalary: Number(row.historicalPayroll.basicSalary || 0),
+              oneDaySalary: Number(row.historicalPayroll.oneDaySalary || 0),
+              totalDays: Number(row.historicalPayroll.totalDays || 0),
+              daysSalary: Number(row.historicalPayroll.daysSalary || 0),
+              bonus: Number(row.historicalPayroll.bonus || 0),
+              grossSalary: Number(row.historicalPayroll.grossSalary || 0),
+              purchasedSnacks: Number(row.historicalPayroll.purchasedSnacks || 0),
+              snackDiscount15: Number(row.historicalPayroll.snackDiscount15 || 0),
+              netSnackDeduction: Number(row.historicalPayroll.netSnackDeduction || 0),
+              advance: Number(row.historicalPayroll.advance || 0),
+              payableSalary: Number(row.historicalPayroll.payableSalary || 0),
+              importBatchId: batchId,
+              createdBy: currentUser.uid,
+              createdAt: serverTimestamp(),
+            }
+          : undefined;
+
+      writeQueue.push({
+        row,
+        mode: 'CREATE',
+        docId,
+        numericId: seqNum,
+        systemEmployeeId,
+        empPayload,
+        histDocId,
+        histPayload,
+      });
+    }
+
+    // Step 3: Commit in safe Firestore writeBatch chunks (<= 150 employees per batch = <= 300 ops)
+    const CHUNK_SIZE = 150;
+    for (let i = 0; i < writeQueue.length; i += CHUNK_SIZE) {
+      const chunk = writeQueue.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(firestoreDb);
+
+      for (const item of chunk) {
+        batch.set(doc(firestoreDb, 'employees', item.docId), item.empPayload);
+        if (item.histDocId && item.histPayload) {
+          batch.set(
+            doc(firestoreDb, 'historical_payroll_records', item.histDocId),
+            item.histPayload
+          );
+        }
+      }
+
+      try {
+        await batch.commit();
+        for (const item of chunk) {
+          if (item.mode === 'CREATE') createdCount++;
+          else mergedCount++;
+          if (item.histDocId) historicalPayrollSavedCount++;
+          outcomes.push({
+            rowId: item.row.rowId,
+            rowNumber: item.row.rowNumber,
+            fullName: item.row.fullName,
+            departmentRawName: item.row.departmentRawName,
+            officialEmployeeNumber: item.row.officialEmployeeNumber,
+            status: item.mode === 'CREATE' ? 'CREATED' : 'MERGED',
+            docId: item.docId,
+            systemEmployeeId: item.systemEmployeeId,
+          });
+        }
+      } catch {
+        // Fallback per-row writes inside failed chunk so valid rows still commit and failed rows report cleanly
+        for (const item of chunk) {
+          try {
+            await setDoc(doc(firestoreDb, 'employees', item.docId), item.empPayload);
+            if (item.histDocId && item.histPayload) {
+              await setDoc(
+                doc(firestoreDb, 'historical_payroll_records', item.histDocId),
+                item.histPayload
+              );
+              historicalPayrollSavedCount++;
+            }
+            if (item.mode === 'CREATE') createdCount++;
+            else mergedCount++;
+            outcomes.push({
+              rowId: item.row.rowId,
+              rowNumber: item.row.rowNumber,
+              fullName: item.row.fullName,
+              departmentRawName: item.row.departmentRawName,
+              officialEmployeeNumber: item.row.officialEmployeeNumber,
+              status: item.mode === 'CREATE' ? 'CREATED' : 'MERGED',
+              docId: item.docId,
+              systemEmployeeId: item.systemEmployeeId,
+            });
+          } catch (rowErr: any) {
+            failedCount++;
+            outcomes.push({
+              rowId: item.row.rowId,
+              rowNumber: item.row.rowNumber,
+              fullName: item.row.fullName,
+              departmentRawName: item.row.departmentRawName,
+              officialEmployeeNumber: item.row.officialEmployeeNumber,
+              status: 'FAILED',
+              errorMessage: rowErr?.message || 'ফায়ারস্টোরে সংরক্ষণ ব্যর্থ হয়েছে',
+            });
+          }
+        }
+      }
+    }
+
+    const postImportEmployeeCount = preImportEmployeeCount + createdCount;
+
+    // Step 4: Audit logs in bulk_import_logs & activity_logs
+    try {
+      await setDoc(doc(firestoreDb, 'bulk_import_logs', batchId), {
+        batchId,
+        fileName: String(payload.fileName || '').slice(0, 300),
+        sourceLabel: String(payload.sourceLabel || 'Bulk Import').slice(0, 200),
+        importedByUid: currentUser.uid,
+        importedByName: currentUser.name.slice(0, 200),
+        totalRows: incomingRows.length,
+        createdCount,
+        mergedCount,
+        skippedCount,
+        failedCount,
+        historicalPayrollSavedCount,
+        preImportCount: preImportEmployeeCount,
+        postImportCount: postImportEmployeeCount,
+        salaryImportMode: String(payload.salaryImportMode || 'PROVISIONAL_REFERENCE'),
+        createdAt: serverTimestamp(),
+      });
+    } catch {
+      // Non-blocking audit log write
+    }
+
+    await writeActivityLog({
+      user: currentUser,
+      action: `একসঙ্গে কর্মচারী ইমপোর্ট (Bulk Import): ${createdCount} জন নতুন, ${mergedCount} জন মার্জ`,
+      module: 'কর্মচারীগণ (Bulk Import)',
+      recordId: batchId,
+      newValue: `মোট সারি: ${incomingRows.length}, তৈরি: ${createdCount}, মার্জ: ${mergedCount}, স্কিপ: ${skippedCount}, ব্যর্থ: ${failedCount}`,
+    });
+
+    const result: BulkImportExecutionResult = {
+      batchId,
+      totalProcessed: incomingRows.length,
+      createdCount,
+      mergedCount,
+      skippedCount,
+      failedCount,
+      historicalPayrollSavedCount,
+      preImportEmployeeCount,
+      postImportEmployeeCount,
+      createdDepartments,
+      outcomes,
+    };
+
+    return result;
+  }
+
+  if (pathname === '/api/bulk-import-logs' && method === 'GET') {
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      throw new Error('শুধুমাত্র সুপার অ্যাডমিন এই লগ দেখতে পারবেন।');
+    }
+    const snap = await getDocs(collection(firestoreDb, 'bulk_import_logs'));
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...d.data(),
+        createdAt: formatTimestamp(d.data().createdAt),
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
   // 6. Employees CRUD (Cloud Firestore /employees)
   if (pathname === '/api/employees') {
     if (method === 'GET') {
@@ -1285,30 +1988,86 @@ export async function handleStandaloneApiRequest(
     }
 
     if (method === 'POST') {
-      const cleanCode = String(body.employeeCode || `HRF-${1001 + empsList.length}`).trim();
-      const docId = cleanCode.replace(/[^a-zA-Z0-9_-]/g, '_') || `emp_${Date.now()}`;
+      const hasOfficialEmployeeNumber = body.hasOfficialEmployeeNumber !== false;
+      const officialEmployeeNumber = hasOfficialEmployeeNumber
+        ? String(body.officialEmployeeNumber ?? body.employeeCode ?? '').trim()
+        : '';
+      const cleanCode = String(
+        body.employeeCode ||
+          (officialEmployeeNumber ? officialEmployeeNumber : `HRF-${1001 + empsList.length}`)
+      ).trim();
+      const docId =
+        cleanCode.replace(/[^a-zA-Z0-9_-]/g, '_') || `emp_${Date.now()}`;
       const docRef = doc(firestoreDb, 'employees', docId);
+      const joiningDateVal =
+        body.joiningDate !== undefined ? String(body.joiningDate).trim() : todayStr;
+      const mobileVal = String(body.mobile || '').trim();
+      const completeness = computeProfileCompleteness({
+        fullName: String(body.fullName || '').trim(),
+        mobile: mobileVal,
+        currentAddress: String(body.currentAddress || ''),
+        permanentAddress: String(body.permanentAddress || ''),
+        dateOfBirth: String(body.dateOfBirth || ''),
+        nid: String(body.nid || ''),
+        photoUrl: String(body.photoUrl || ''),
+        emergencyContact: String(body.emergencyContact || ''),
+        joiningDate: joiningDateVal,
+        hasOfficialEmployeeNumber,
+        officialEmployeeNumber: officialEmployeeNumber || cleanCode,
+      });
 
       const firestorePayload = {
         employeeId: cleanCode,
         name: String(body.fullName || '').trim(),
         profilePhotoUrl: String(body.photoUrl || '').slice(0, 750000),
-        mobile: String(body.mobile || '').trim(),
+        mobile: mobileVal,
         emergencyContact: String(body.emergencyContact || '').trim().slice(0, 200),
         bloodGroup: String(body.bloodGroup || 'A+').trim().slice(0, 20),
         email: String(body.email || '').trim(),
         nid: String(body.nid || '').trim(),
         dateOfBirth: String(body.dateOfBirth || ''),
-        joiningDate: String(body.joiningDate || todayStr),
+        joiningDate: joiningDateVal,
         departmentId: Number(body.departmentId || 1),
         designationId: Number(body.designationId || 1),
         employmentType: String(body.employmentType || 'Full Time'),
         employmentStatus: String(body.employmentStatus || 'Active'),
         basicSalary: Number(body.basicSalary || 0),
         salaryType: String(body.salaryType || 'Monthly'),
-        monthlyBonus: Number(body.monthlyBonus || 0),
+        monthlyBonus:
+          body.monthlyBonus !== undefined &&
+          body.monthlyBonus !== null &&
+          body.monthlyBonus !== ''
+            ? Math.max(0, Math.round(Number(body.monthlyBonus) || 0))
+            : 150,
+        monthlyBonusExplicitlySet: true,
+        fridayBonusEligible:
+          body.fridayBonusEligible === true
+            ? true
+            : body.fridayBonusEligible === false
+            ? false
+            : null,
+        fridayBonusPolicyVerified:
+          body.fridayBonusEligible === true || body.fridayBonusEligible === false,
+        ...(body.fridayBonusEligible === true || body.fridayBonusEligible === false
+          ? {
+              fridayBonusPolicyUpdatedBy: currentUser.uid,
+              fridayBonusPolicyUpdatedAt: new Date().toISOString(),
+            }
+          : {}),
         currentAddress: String(body.currentAddress || ''),
         permanentAddress: String(body.permanentAddress || ''),
+        officialEmployeeNumber: officialEmployeeNumber.slice(0, 64),
+        hasOfficialEmployeeNumber,
+        systemEmployeeId: String(body.systemEmployeeId || docId).slice(0, 128),
+        branchName: String(body.branchName || '').trim().slice(0, 120),
+        basicSalaryVerifiedByAdmin: body.basicSalaryVerifiedByAdmin !== false,
+        profileCompletionStatus: completeness.status,
+        missingFields: completeness.missingFields,
+        biometricUserId: String(body.biometricUserId || '').trim().slice(0, 128),
+        deviceEmployeeId: String(body.deviceEmployeeId || '').trim().slice(0, 128),
+        assignedAttendanceLocation: String(body.assignedAttendanceLocation || '').trim().slice(0, 150),
+        faceEnrollmentStatus: String(body.faceEnrollmentStatus || 'NOT_ENROLLED'),
+        fingerprintEnrollmentStatus: String(body.fingerprintEnrollmentStatus || 'NOT_ENROLLED'),
         photoStoragePath: String(body.photoStoragePath || '').slice(0, 480),
         photoFileType: String(body.photoFileType || '').slice(0, 60),
         photoOriginalSize: Number(body.photoOriginalSize || 0),
@@ -1333,7 +2092,12 @@ export async function handleStandaloneApiRequest(
       const id = extractNumericId(docId, empsList.length + 1);
       return {
         id,
+        docId,
         employeeCode: cleanCode,
+        officialEmployeeNumber: firestorePayload.officialEmployeeNumber,
+        hasOfficialEmployeeNumber: firestorePayload.hasOfficialEmployeeNumber,
+        systemEmployeeId: firestorePayload.systemEmployeeId,
+        branchName: firestorePayload.branchName,
         fullName: firestorePayload.name,
         photoUrl: firestorePayload.profilePhotoUrl,
         mobile: firestorePayload.mobile,
@@ -1350,8 +2114,12 @@ export async function handleStandaloneApiRequest(
         basicSalary: firestorePayload.basicSalary,
         salaryType: firestorePayload.salaryType,
         monthlyBonus: firestorePayload.monthlyBonus,
+        fridayBonusEligible: firestorePayload.fridayBonusEligible,
+        fridayBonusPolicyVerified: firestorePayload.fridayBonusPolicyVerified,
         currentAddress: firestorePayload.currentAddress,
         permanentAddress: firestorePayload.permanentAddress,
+        profileCompletionStatus: completeness.status,
+        missingFields: completeness.missingFields,
       };
     }
   }
@@ -1372,6 +2140,7 @@ export async function handleStandaloneApiRequest(
     const empSnacks = snacksList.filter((s) => s.employeeId === emp.id);
 
     let empSalHistory: any[] = [];
+    let historicalPayrollRecords: any[] = [];
     if (!isManager) {
       try {
         const srSnap = await getDocs(
@@ -1379,6 +2148,20 @@ export async function handleStandaloneApiRequest(
         );
         empSalHistory = srSnap.docs.map((d, i) => ({
           id: extractNumericId(d.id, i + 1),
+          ...d.data(),
+        }));
+      } catch {
+        // ignore
+      }
+      try {
+        const histSnap = await getDocs(
+          query(
+            collection(firestoreDb, 'historical_payroll_records'),
+            where('employeeDocId', '==', emp.docId)
+          )
+        );
+        historicalPayrollRecords = histSnap.docs.map((d) => ({
+          id: d.id,
           ...d.data(),
         }));
       } catch {
@@ -1396,17 +2179,45 @@ export async function handleStandaloneApiRequest(
 
     const isTerminated = emp.employmentStatus === 'Terminated' || Boolean(emp.terminationDate);
     const termDate = emp.terminationDate ? String(emp.terminationDate).trim() : null;
-    const calcYear = isTerminated && termDate ? Number(termDate.split('-')[0]) : now.getFullYear();
-    const calcMonth = isTerminated && termDate ? Number(termDate.split('-')[1]) : (now.getMonth() + 1);
+    const parsedTerm = termDate ? parseDateYMD(termDate) : null;
+    const queryYear = Number(parsedUrl.searchParams.get('year'));
+    const queryMonth = Number(parsedUrl.searchParams.get('month'));
 
-    const currentMonthCalculation = calculateEmployeeMonthlySalary(
+    const calcYear =
+      queryYear > 0
+        ? queryYear
+        : isTerminated && parsedTerm
+        ? parsedTerm.year
+        : dhakaNow.year;
+    const calcMonth =
+      queryMonth >= 1 && queryMonth <= 12
+        ? queryMonth
+        : isTerminated && parsedTerm
+        ? parsedTerm.month
+        : dhakaNow.month;
+
+    const sysSettings = await fetchFirestoreSettings();
+    const calendarSummary = getMonthCalendarSummary(calcYear, calcMonth);
+
+    const liveCalculation = calculateEmployeeMonthlySalary(
       emp,
       calcYear,
       calcMonth,
       empLeaves,
       empAbsences,
       empAdvances,
-      empSnacks
+      empSnacks,
+      sysSettings.standardMonthDays,
+      sysSettings.fridayOvertimeEnabled
+    );
+
+    const matchingSnapshot = empSalHistory.find(
+      (sr) => Number(sr.year) === calcYear && Number(sr.month) === calcMonth
+    );
+    const currentMonthCalculation = mergeSavedSalarySnapshot(liveCalculation, matchingSnapshot);
+
+    const sortedSalHistory = [...empSalHistory].sort(
+      (a, b) => Number(b.year || 0) - Number(a.year || 0) || Number(b.month || 0) - Number(a.month || 0)
     );
 
     return {
@@ -1418,7 +2229,9 @@ export async function handleStandaloneApiRequest(
       absences: empAbsences,
       advances: empAdvances,
       snacks: empSnacks,
-      salaryHistory: empSalHistory,
+      salaryHistory: sortedSalHistory,
+      historicalPayrollRecords,
+      calendarSummary,
       currentMonthCalculation,
     };
   }
@@ -1654,33 +2467,145 @@ export async function handleStandaloneApiRequest(
       const existingSnap = await getDoc(docRef);
       const existingData = existingSnap.exists() ? existingSnap.data() : {};
       const cleanCode = String(body.employeeCode ?? target.employeeCode).trim();
+      const hasOfficialEmployeeNumber =
+        body.hasOfficialEmployeeNumber !== undefined
+          ? Boolean(body.hasOfficialEmployeeNumber)
+          : existingData.hasOfficialEmployeeNumber !== false;
+      const officialEmployeeNumber = hasOfficialEmployeeNumber
+        ? String(
+            body.officialEmployeeNumber ??
+              existingData.officialEmployeeNumber ??
+              target.officialEmployeeNumber ??
+              cleanCode
+          ).trim()
+        : '';
+
+      const nextName = String(body.fullName ?? target.fullName).trim();
+      const nextPhoto = String(body.photoUrl ?? target.photoUrl ?? '').slice(0, 750000);
+      const nextMobile = String(body.mobile ?? target.mobile ?? '').trim();
+      const nextJoining = String(body.joiningDate ?? target.joiningDate ?? '').trim();
+      const nextCurrentAddr = String(body.currentAddress ?? target.currentAddress ?? '');
+      const nextPermanentAddr = String(body.permanentAddress ?? target.permanentAddress ?? '');
+      const nextDob = String(body.dateOfBirth ?? target.dateOfBirth ?? '');
+      const nextNid = String(body.nid ?? target.nid ?? '').trim();
+      const nextEmergency = String(
+        body.emergencyContact ?? target.emergencyContact ?? existingData.emergencyContact ?? ''
+      )
+        .trim()
+        .slice(0, 200);
+
+      const completeness = computeProfileCompleteness({
+        fullName: nextName,
+        mobile: nextMobile,
+        currentAddress: nextCurrentAddr,
+        permanentAddress: nextPermanentAddr,
+        dateOfBirth: nextDob,
+        nid: nextNid,
+        photoUrl: nextPhoto,
+        emergencyContact: nextEmergency,
+        joiningDate: nextJoining,
+        hasOfficialEmployeeNumber,
+        officialEmployeeNumber,
+      });
 
       const firestorePayload = {
+        ...existingData,
         employeeId: cleanCode,
-        name: String(body.fullName ?? target.fullName).trim(),
-        profilePhotoUrl: String(body.photoUrl ?? target.photoUrl ?? '').slice(0, 750000),
-        mobile: String(body.mobile ?? target.mobile).trim(),
-        emergencyContact: String(
-          body.emergencyContact ?? target.emergencyContact ?? existingData.emergencyContact ?? ''
-        )
-          .trim()
-          .slice(0, 200),
+        name: nextName,
+        profilePhotoUrl: nextPhoto,
+        mobile: nextMobile,
+        emergencyContact: nextEmergency,
         bloodGroup: String(
           body.bloodGroup ?? target.bloodGroup ?? existingData.bloodGroup ?? 'A+'
-        ).trim().slice(0, 20),
+        )
+          .trim()
+          .slice(0, 20),
         email: String(body.email ?? target.email ?? '').trim(),
-        nid: String(body.nid ?? target.nid ?? '').trim(),
-        dateOfBirth: String(body.dateOfBirth ?? target.dateOfBirth ?? ''),
-        joiningDate: String(body.joiningDate ?? target.joiningDate),
+        nid: nextNid,
+        dateOfBirth: nextDob,
+        joiningDate: nextJoining,
         departmentId: Number(body.departmentId ?? target.departmentId),
         designationId: Number(body.designationId ?? target.designationId),
         employmentType: String(body.employmentType ?? target.employmentType ?? 'Full Time'),
         employmentStatus: String(body.employmentStatus ?? target.employmentStatus ?? 'Active'),
-        basicSalary: Number(body.basicSalary ?? target.basicSalary ?? 0),
+        basicSalary: Math.max(0, Number(body.basicSalary ?? target.basicSalary ?? 0)),
         salaryType: String(body.salaryType ?? target.salaryType ?? 'Monthly'),
-        monthlyBonus: Number(body.monthlyBonus ?? target.monthlyBonus ?? 0),
-        currentAddress: String(body.currentAddress ?? target.currentAddress ?? ''),
-        permanentAddress: String(body.permanentAddress ?? target.permanentAddress ?? ''),
+        monthlyBonus:
+          body.monthlyBonus !== undefined && body.monthlyBonus !== null && body.monthlyBonus !== ''
+            ? Math.max(0, Math.round(Number(body.monthlyBonus) || 0))
+            : existingData.monthlyBonus !== undefined && existingData.monthlyBonus !== null
+            ? Math.max(0, Number(existingData.monthlyBonus))
+            : Number(target.monthlyBonus ?? 150),
+        monthlyBonusExplicitlySet:
+          body.monthlyBonus !== undefined && body.monthlyBonus !== null && body.monthlyBonus !== ''
+            ? true
+            : existingData.monthlyBonusExplicitlySet === true,
+        fridayBonusEligible:
+          body.fridayBonusEligible !== undefined
+            ? body.fridayBonusEligible === true
+              ? true
+              : body.fridayBonusEligible === false
+              ? false
+              : null
+            : existingData.fridayBonusEligible === true
+            ? true
+            : existingData.fridayBonusEligible === false
+            ? false
+            : null,
+        fridayBonusPolicyVerified:
+          body.fridayBonusEligible !== undefined
+            ? body.fridayBonusEligible === true || body.fridayBonusEligible === false
+            : existingData.fridayBonusPolicyVerified === true ||
+              existingData.fridayBonusEligible === true ||
+              existingData.fridayBonusEligible === false,
+        ...(body.fridayBonusEligible !== undefined &&
+        (body.fridayBonusEligible === true || body.fridayBonusEligible === false)
+          ? {
+              fridayBonusPolicyUpdatedBy: currentUser.uid,
+              fridayBonusPolicyUpdatedAt: new Date().toISOString(),
+            }
+          : {}),
+        currentAddress: nextCurrentAddr,
+        permanentAddress: nextPermanentAddr,
+        officialEmployeeNumber: officialEmployeeNumber.slice(0, 64),
+        hasOfficialEmployeeNumber,
+        systemEmployeeId: String(
+          existingData.systemEmployeeId ?? target.systemEmployeeId ?? target.docId
+        ).slice(0, 128),
+        branchName: String(
+          body.branchName ?? target.branchName ?? existingData.branchName ?? ''
+        )
+          .trim()
+          .slice(0, 120),
+        basicSalaryVerifiedByAdmin:
+          body.basicSalaryVerifiedByAdmin !== undefined
+            ? Boolean(body.basicSalaryVerifiedByAdmin)
+            : existingData.basicSalaryVerifiedByAdmin !== false,
+        profileCompletionStatus: completeness.status,
+        missingFields: completeness.missingFields,
+        biometricUserId: String(
+          body.biometricUserId ?? existingData.biometricUserId ?? ''
+        )
+          .trim()
+          .slice(0, 128),
+        deviceEmployeeId: String(
+          body.deviceEmployeeId ?? existingData.deviceEmployeeId ?? ''
+        )
+          .trim()
+          .slice(0, 128),
+        assignedAttendanceLocation: String(
+          body.assignedAttendanceLocation ?? existingData.assignedAttendanceLocation ?? ''
+        )
+          .trim()
+          .slice(0, 150),
+        faceEnrollmentStatus: String(
+          body.faceEnrollmentStatus ?? existingData.faceEnrollmentStatus ?? 'NOT_ENROLLED'
+        ),
+        fingerprintEnrollmentStatus: String(
+          body.fingerprintEnrollmentStatus ??
+            existingData.fingerprintEnrollmentStatus ??
+            'NOT_ENROLLED'
+        ),
         photoStoragePath: String(
           body.photoStoragePath ?? target.photoStoragePath ?? existingData.photoStoragePath ?? ''
         ).slice(0, 480),
@@ -1691,7 +2616,10 @@ export async function handleStandaloneApiRequest(
           body.photoOriginalSize ?? target.photoOriginalSize ?? existingData.photoOriginalSize ?? 0
         ),
         photoCompressedSize: Number(
-          body.photoCompressedSize ?? target.photoCompressedSize ?? existingData.photoCompressedSize ?? 0
+          body.photoCompressedSize ??
+            target.photoCompressedSize ??
+            existingData.photoCompressedSize ??
+            0
         ),
         createdBy: existingData.createdBy || currentUser.uid,
         updatedBy: currentUser.uid,
@@ -1707,12 +2635,15 @@ export async function handleStandaloneApiRequest(
         module: 'কর্মচারীগণ',
         recordId: target.docId,
         employeeId: cleanCode,
-        newValue: firestorePayload.name,
+        newValue: `${firestorePayload.name} (${completeness.label})`,
       });
 
       return {
         id: target.id,
         employeeCode: cleanCode,
+        officialEmployeeNumber: firestorePayload.officialEmployeeNumber,
+        hasOfficialEmployeeNumber: firestorePayload.hasOfficialEmployeeNumber,
+        branchName: firestorePayload.branchName,
         fullName: firestorePayload.name,
         photoUrl: firestorePayload.profilePhotoUrl,
         mobile: firestorePayload.mobile,
@@ -1729,8 +2660,12 @@ export async function handleStandaloneApiRequest(
         basicSalary: firestorePayload.basicSalary,
         salaryType: firestorePayload.salaryType,
         monthlyBonus: firestorePayload.monthlyBonus,
+        fridayBonusEligible: firestorePayload.fridayBonusEligible,
+        fridayBonusPolicyVerified: firestorePayload.fridayBonusPolicyVerified,
         currentAddress: firestorePayload.currentAddress,
         permanentAddress: firestorePayload.permanentAddress,
+        profileCompletionStatus: completeness.status,
+        missingFields: completeness.missingFields,
       };
     }
 
@@ -2162,7 +3097,8 @@ export async function handleStandaloneApiRequest(
         todayStr,
         emp.employmentStatus,
         visibleLeaves.filter((l) => l.employeeId === emp.id),
-        visibleAbsences.filter((a) => a.employeeId === emp.id)
+        visibleAbsences.filter((a) => a.employeeId === emp.id),
+        emp.terminationDate
       );
       if (st === 'PRESENT') presentToday++;
       else if (st === 'ABSENT') absentToday++;
@@ -2180,7 +3116,8 @@ export async function handleStandaloneApiRequest(
           todayStr,
           emp.employmentStatus,
           visibleLeaves.filter((l) => l.employeeId === emp.id),
-          visibleAbsences.filter((a) => a.employeeId === emp.id)
+          visibleAbsences.filter((a) => a.employeeId === emp.id),
+          emp.terminationDate
         );
         if (st === 'PRESENT') dp++;
         else if (st === 'ABSENT') da++;
@@ -2227,6 +3164,7 @@ export async function handleStandaloneApiRequest(
 
     return {
       todayDate: todayStr,
+      calendarSummary: getMonthCalendarSummary(dhakaNow.year, dhakaNow.month),
       totalEmployees: visibleEmps.length,
       activeEmployees: activeEmps.length,
       inactiveEmployees: inactiveEmps.length,
@@ -2240,22 +3178,108 @@ export async function handleStandaloneApiRequest(
     };
   }
 
-  // 12. Salary Sheet & Reports (computed from Firestore collections)
+  // 11b. Dynamic Monthly Attendance & Friday Duty Summary (real-time computed, zero extra collections)
+  if (pathname === '/api/attendance/monthly-summary' && method === 'GET') {
+    const year = Number(parsedUrl.searchParams.get('year')) || dhakaNow.year;
+    const month = Number(parsedUrl.searchParams.get('month')) || dhakaNow.month;
+    const deptParam = parsedUrl.searchParams.get('departmentId');
+    const departmentId = deptParam && deptParam !== 'ALL' ? Number(deptParam) : null;
+
+    const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
+    const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
+    const sysSettings = await fetchFirestoreSettings();
+    const calendarSummary = getMonthCalendarSummary(year, month);
+
+    let eligibleEmps = empsList.filter((e) => {
+      if (e.employmentStatus === 'Deleted') return false;
+      if (e.joiningDate && e.joiningDate > calendarSummary.lastDate) return false;
+      if (
+        (e.employmentStatus === 'Terminated' || Boolean(e.terminationDate)) &&
+        e.terminationDate &&
+        e.terminationDate < calendarSummary.firstDate
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (departmentId) {
+      eligibleEmps = eligibleEmps.filter((e) => e.departmentId === departmentId);
+    }
+
+    const rows = eligibleEmps.map((emp) => {
+      const calc = calculateEmployeeMonthlySalary(
+        emp,
+        calendarSummary.year,
+        calendarSummary.month,
+        leavesList.filter((l) => l.employeeId === emp.id),
+        absencesList.filter((a) => a.employeeId === emp.id),
+        [],
+        [],
+        sysSettings.standardMonthDays,
+        sysSettings.fridayOvertimeEnabled
+      );
+      return {
+        employeeId: calc.employeeId,
+        employeeCode: calc.employeeCode,
+        fullName: calc.fullName,
+        departmentId: calc.departmentId,
+        departmentName: calc.departmentName,
+        designationName: calc.designationName,
+        totalCalendarDays: calc.totalCalendarDays,
+        totalFridaysInMonth: calc.totalFridaysInMonth,
+        totalWorkingDaysInMonth: calc.totalWorkingDaysInMonth,
+        regularPresentDays: calc.regularPresentDays,
+        totalPresentDays: calc.totalPresentDays,
+        totalAbsenceDays: calc.totalAbsenceDays,
+        regularAbsenceDays: calc.regularAbsenceDays,
+        fridayAbsenceDays: calc.fridayAbsenceDays,
+        approvedLeaveDays: calc.approvedPaidLeaveDays + calc.approvedUnpaidLeaveDays,
+        approvedPaidLeaveDays: calc.approvedPaidLeaveDays,
+        approvedUnpaidLeaveDays: calc.approvedUnpaidLeaveDays,
+        fridayWorkedDays: calc.fridayWorkedDays,
+        fridayNotWorkedDays: calc.fridayNotWorkedDays,
+        fridayExtraPayableDays: calc.fridayExtraPayableDays,
+        fridayOvertimeDays: calc.fridayOvertimeDays,
+        fridayBonusEligible: calc.fridayBonusEligible,
+        fridayPolicyStatus: calc.fridayPolicyStatus,
+        needsFridayPolicyVerification: calc.needsFridayPolicyVerification,
+        hasPendingAttendance: calc.hasPendingAttendance,
+        approvedAdditionalDutyDays: calc.approvedAdditionalDutyDays,
+        overtimePay: isManager ? 0 : calc.overtimePay,
+        fridaysDetail: calc.fridaysDetail,
+        employmentStatus: calc.employmentStatus,
+        isTerminated: calc.isTerminated,
+      };
+    });
+
+    return {
+      month: calendarSummary.month,
+      year: calendarSummary.year,
+      calendarSummary,
+      departmentId,
+      departmentName: departmentId ? deptMap[departmentId] || 'সকল বিভাগ' : 'সকল বিভাগ',
+      rows,
+    };
+  }
+
+  // 12. Salary Sheet & Reports (computed from Firestore collections + finalized monthly snapshots)
   if (pathname === '/api/salary-sheet' && method === 'GET') {
-    const year = Number(parsedUrl.searchParams.get('year')) || now.getFullYear();
-    const month = Number(parsedUrl.searchParams.get('month')) || now.getMonth() + 1;
+    const year = Number(parsedUrl.searchParams.get('year')) || dhakaNow.year;
+    const month = Number(parsedUrl.searchParams.get('month')) || dhakaNow.month;
     const deptParam = parsedUrl.searchParams.get('departmentId');
     const departmentId = deptParam ? Number(deptParam) : null;
+    const mode = parsedUrl.searchParams.get('mode') === 'live' ? 'live' : 'snapshot';
 
     const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
     const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
     const snacksList = await fetchFirestoreSnacks(currentUser, empMap, deptMap);
     const advancesList = await fetchFirestoreAdvances(currentUser, empMap, deptMap);
     const sysSettings = await fetchFirestoreSettings();
-
-    const firstDayOfMonth = `${year}-${String(month).padStart(2, '0')}-01`;
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const lastDayOfMonth = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+    const calendarSummary = getMonthCalendarSummary(year, month);
+    const firstDayOfMonth = calendarSummary.firstDate;
+    const lastDayOfMonth = calendarSummary.lastDate;
+    const savedSnapshotMap =
+      mode === 'live' ? {} : await fetchSavedSalaryRecordsMap(currentUser, year, month);
 
     let eligibleEmps = empsList.filter((e) => {
       if (e.employmentStatus === 'Deleted') return false;
@@ -2273,19 +3297,28 @@ export async function handleStandaloneApiRequest(
       eligibleEmps = eligibleEmps.filter((e) => e.departmentId === departmentId);
     }
 
-    const rows = eligibleEmps.map((emp) =>
-      calculateEmployeeMonthlySalary(
+    const rows = eligibleEmps.map((emp) => {
+      const liveCalc = calculateEmployeeMonthlySalary(
         emp,
-        year,
-        month,
+        calendarSummary.year,
+        calendarSummary.month,
         leavesList.filter((l) => l.employeeId === emp.id),
         absencesList.filter((a) => a.employeeId === emp.id),
         advancesList.filter((ad) => ad.employeeId === emp.id),
         snacksList.filter((sn) => sn.employeeId === emp.id),
         sysSettings.standardMonthDays,
         sysSettings.fridayOvertimeEnabled
-      )
-    );
+      );
+      return mergeSavedSalarySnapshot(liveCalc, savedSnapshotMap[emp.id]);
+    });
+
+    const hasFinalizedSnapshot = rows.some((r) => r.isFinalizedSnapshot);
+    const unverifiedFridayPolicyCount = rows.filter(
+      (r) => r.needsFridayPolicyVerification && !r.isFinalizedSnapshot
+    ).length;
+    const pendingAttendanceCount = rows.filter(
+      (r) => r.hasPendingAttendance && !r.isFinalizedSnapshot
+    ).length;
 
     const totals = rows.reduce(
       (acc, r) => ({
@@ -2298,6 +3331,7 @@ export async function handleStandaloneApiRequest(
         totalSnack: acc.totalSnack + r.totalSnack,
         payableSalary: acc.payableSalary + r.payableSalary,
         totalOvertimeDays: acc.totalOvertimeDays + r.fridayOvertimeDays,
+        totalFridayWorkedDays: acc.totalFridayWorkedDays + (r.fridayWorkedDays ?? 0),
       }),
       {
         basicSalary: 0,
@@ -2309,41 +3343,128 @@ export async function handleStandaloneApiRequest(
         totalSnack: 0,
         payableSalary: 0,
         totalOvertimeDays: 0,
+        totalFridayWorkedDays: 0,
       }
     );
 
     return {
-      month,
-      year,
+      month: calendarSummary.month,
+      year: calendarSummary.year,
+      calendarSummary,
       departmentId,
       departmentName: departmentId ? deptMap[departmentId] || 'সকল বিভাগ' : 'সকল বিভাগ',
       companyName: sysSettings.companyName,
       companyAddress: sysSettings.companyAddress,
+      hasFinalizedSnapshot,
+      unverifiedFridayPolicyCount,
+      pendingAttendanceCount,
+      mode,
       rows,
       totals,
     };
   }
 
   if (pathname === '/api/salary-sheet/save' && method === 'POST') {
+    const year = Number(body.year) || dhakaNow.year;
+    const month = Number(body.month) || dhakaNow.month;
+    const deptNum = body.departmentId ? Number(body.departmentId) : 0;
+    const rowsInput = Array.isArray(body.rows) ? body.rows : null;
+
+    if (rowsInput && rowsInput.length > 0) {
+      const sheetRef = doc(firestoreDb, 'salary_sheets', `sheet_${year}_${month}_${deptNum}`);
+      const totalPayable = rowsInput.reduce(
+        (sum: number, r: any) => sum + Number(r.payableSalary || 0),
+        0
+      );
+      await setDoc(sheetRef, {
+        month,
+        year,
+        departmentId: deptNum,
+        totalEmployees: rowsInput.length,
+        totalPayableSalary: totalPayable,
+        createdBy: currentUser.uid,
+        updatedBy: currentUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const chunkSize = 400;
+      for (let i = 0; i < rowsInput.length; i += chunkSize) {
+        const batch = writeBatch(firestoreDb);
+        for (const row of rowsInput.slice(i, i + chunkSize)) {
+          const recRef = doc(
+            firestoreDb,
+            'salary_records',
+            `sal_${year}_${month}_${row.employeeId}`
+          );
+          batch.set(recRef, {
+            employeeId: Number(row.employeeId),
+            departmentId: Number(row.departmentId),
+            month,
+            year,
+            basicSalary: Number(row.basicSalary || 0),
+            dailySalary: Number(row.dailySalary || 0),
+            regularPaidDays: Number(row.regularPaidDays || 0),
+            fridayOvertimeDays: Number(row.fridayOvertimeDays || 0),
+            fridayWorkedDays: Number(row.fridayWorkedDays ?? row.fridayOvertimeDays ?? 0),
+            fridayExtraPayableDays: Number(
+              row.fridayExtraPayableDays ?? row.fridayOvertimeDays ?? 0
+            ),
+            fridayBonusEligible:
+              row.fridayBonusEligible === true
+                ? true
+                : row.fridayBonusEligible === false
+                ? false
+                : null,
+            totalCalendarDays: Number(row.totalCalendarDays || 0),
+            totalFridaysInMonth: Number(row.totalFridaysInMonth || 0),
+            totalDays: Number(row.totalDays || 0),
+            overtimePay: Number(row.overtimePay || 0),
+            monthlyBonus: Number(row.monthlyBonus || 0),
+            grossSalary: Number(row.grossSalary || 0),
+            totalAdvance: Number(row.totalAdvance || 0),
+            totalSnack: Number(row.totalSnack || 0),
+            payableSalary: Number(row.payableSalary || 0),
+            createdBy: currentUser.uid,
+            updatedBy: currentUser.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+    }
+
+    const savedMap = await fetchSavedSalaryRecordsMap(currentUser, year, month);
+    const savedCount = rowsInput?.length || Object.keys(savedMap).length;
+
+    await writeActivityLog({
+      user: currentUser,
+      action: 'মাসিক বেতন শিট সংরক্ষণ ও চূড়ান্ত করেছেন',
+      module: 'বেতন শিট',
+      recordId: `sheet_${year}_${month}_${deptNum}`,
+      newValue: `${year}-${String(month).padStart(2, '0')} (${savedCount} জন কর্মচারী)`,
+    });
+
     return {
-      message: 'সকল কর্মচারীর বেতন রেকর্ড সফলভাবে ফায়ারবেসে সংরক্ষণ করা হয়েছে।',
-      savedCount: empsList.filter((e) => e.employmentStatus === 'Active' || e.employmentStatus === 'Terminated').length,
+      message: `${year} সালের ${month} মাসের ${savedCount} জন কর্মচারীর বেতন স্ন্যাপশট সফলভাবে সংরক্ষণ করা হয়েছে।`,
+      savedCount,
     };
   }
 
   if (pathname === '/api/reports' && method === 'GET') {
-    const year = Number(parsedUrl.searchParams.get('year')) || now.getFullYear();
-    const month = Number(parsedUrl.searchParams.get('month')) || now.getMonth() + 1;
+    const year = Number(parsedUrl.searchParams.get('year')) || dhakaNow.year;
+    const month = Number(parsedUrl.searchParams.get('month')) || dhakaNow.month;
 
     const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
     const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
     const snacksList = await fetchFirestoreSnacks(currentUser, empMap, deptMap);
     const advancesList = await fetchFirestoreAdvances(currentUser, empMap, deptMap);
     const sysSettings = await fetchFirestoreSettings();
-
-    const firstDayOfMonth = `${year}-${String(month).padStart(2, '0')}-01`;
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const lastDayOfMonth = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+    const calendarSummary = getMonthCalendarSummary(year, month);
+    const firstDayOfMonth = calendarSummary.firstDate;
+    const lastDayOfMonth = calendarSummary.lastDate;
+    const savedSnapshotMap = await fetchSavedSalaryRecordsMap(currentUser, year, month);
 
     const eligibleEmps = empsList.filter((e) => {
       if (e.employmentStatus === 'Deleted') return false;
@@ -2358,19 +3479,20 @@ export async function handleStandaloneApiRequest(
       return true;
     });
 
-    const employeeCalculations = eligibleEmps.map((emp) =>
-      calculateEmployeeMonthlySalary(
+    const employeeCalculations = eligibleEmps.map((emp) => {
+      const liveCalc = calculateEmployeeMonthlySalary(
         emp,
-        year,
-        month,
+        calendarSummary.year,
+        calendarSummary.month,
         leavesList.filter((l) => l.employeeId === emp.id),
         absencesList.filter((a) => a.employeeId === emp.id),
         advancesList.filter((ad) => ad.employeeId === emp.id),
         snacksList.filter((sn) => sn.employeeId === emp.id),
         sysSettings.standardMonthDays,
         sysSettings.fridayOvertimeEnabled
-      )
-    );
+      );
+      return mergeSavedSalarySnapshot(liveCalc, savedSnapshotMap[emp.id]);
+    });
 
     const departmentReports = deptsList.map((dept) => {
       const deptCalcs = employeeCalculations.filter((c) => c.departmentId === dept.id);
@@ -2415,8 +3537,9 @@ export async function handleStandaloneApiRequest(
     );
 
     return {
-      month,
-      year,
+      month: calendarSummary.month,
+      year: calendarSummary.year,
+      calendarSummary,
       overallSummary,
       departmentReports,
       employeeCalculations,

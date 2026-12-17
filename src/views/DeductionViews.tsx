@@ -2,6 +2,11 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Plus, Edit2, Trash2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { BENGALI_MONTHS, formatTaka } from '../utils/formatters.ts';
+import {
+  getDhakaNowParts,
+  getDhakaTodayYMD,
+  getSelectableYears,
+} from '../shared/dhakaCalendar.ts';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import {
   snackPurchaseService,
@@ -22,16 +27,16 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const now = new Date();
-  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const dhakaNow = getDhakaNowParts();
+  const [selectedMonth, setSelectedMonth] = useState(dhakaNow.month);
+  const [selectedYear, setSelectedYear] = useState(dhakaNow.year);
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [empFilter, setEmpFilter] = useState('ALL');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [employeeId, setEmployeeId] = useState('');
-  const [date, setDate] = useState(now.toISOString().split('T')[0]);
+  const [date, setDate] = useState(dhakaNow.ymd);
   const [itemDescription, setItemDescription] = useState('বিকালের নাস্তা');
   const [quantity, setQuantity] = useState('1');
   const [amount, setAmount] = useState('50');
@@ -118,20 +123,20 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1C1917]">
               নাস্তা ক্রয় ব্যবস্থাপনা (Snack Purchase)
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#57534E] mt-0.5">
               কর্মচারীদের মাসিক নাস্তা ক্রয়ের মোট টাকা স্বয়ংক্রিয়ভাবে পাওনা বেতন থেকে কর্তন করা হয়।
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-1.5 text-right">
-              <div className="text-[11px] text-slate-500">নির্বাচিত মাসের মোট নাস্তা</div>
-              <div className="text-sm font-bold font-mono-num text-red-600">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-3.5 py-1.5 text-right">
+              <div className="text-[11px] text-[#57534E]">নির্বাচিত মাসের মোট নাস্তা</div>
+              <div className="text-sm font-bold font-mono-num text-[#B91C1C]">
                 {formatTaka(totalSnackAmount)}
               </div>
             </div>
@@ -139,14 +144,14 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
               onClick={() => {
                 setEditingId(null);
                 setEmployeeId(employeesList[0]?.id ? String(employeesList[0].id) : '');
-                setDate(new Date().toISOString().split('T')[0]);
+                setDate(getDhakaTodayYMD());
                 setItemDescription('নাস্তা ক্রয়');
                 setQuantity('1');
                 setAmount('50');
                 setRemarks('');
                 setModalOpen(true);
               }}
-              className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>নাস্তা ক্রয় যোগ করুন</span>
@@ -158,7 +163,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(Number(e.target.value))}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             {BENGALI_MONTHS.map((m) => (
               <option key={m.value} value={m.value}>
@@ -170,9 +175,9 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white font-mono-num"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white font-mono-num"
           >
-            {[2024, 2025, 2026, 2027].map((yr) => (
+            {getSelectableYears(selectedYear).map((yr) => (
               <option key={yr} value={yr}>
                 {yr}
               </option>
@@ -182,7 +187,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             <option value="ALL">সকল বিভাগ</option>
             {departmentsList.map((d) => (
@@ -195,7 +200,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
           <select
             value={empFilter}
             onChange={(e) => setEmpFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             <option value="ALL">সকল কর্মচারী</option>
             {employeesList.map((e) => (
@@ -207,17 +212,17 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : filteredSnacks.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-10 text-center text-sm text-[#57534E]">
             এই মাসে কোনো নাস্তা ক্রয়ের রেকর্ড পাওয়া যায়নি।
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-4">কর্মচারী</th>
                   <th className="py-3 px-4">বিভাগ</th>
@@ -230,33 +235,33 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                   <th className="py-3 px-4 text-right">অ্যাকশন</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {filteredSnacks.map((sn) => (
-                  <tr key={sn.id} className="hover:bg-slate-50">
+                  <tr key={sn.id} className="hover:bg-[#FAF9F6] transition-colors">
                     <td className="py-3 px-4">
                       <button
                         onClick={() => onSelectEmployee(sn.employeeId)}
-                        className="font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                        className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
                       >
                         {sn.employeeName}
                       </button>
-                      <div className="text-[11px] font-mono-num text-slate-400">
+                      <div className="text-[11px] font-mono-num text-[#78716C]">
                         {sn.employeeCode}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">{sn.departmentName}</td>
-                    <td className="py-3 px-4 font-mono-num text-xs">{sn.date}</td>
-                    <td className="py-3 px-4 text-xs font-medium text-slate-800">
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{sn.departmentName}</td>
+                    <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{sn.date}</td>
+                    <td className="py-3 px-4 text-xs font-medium text-[#1C1917]">
                       {sn.itemDescription}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-xs">
+                    <td className="py-3 px-4 text-right font-mono-num text-xs text-[#1C1917]">
                       {sn.quantity}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono-num font-semibold text-slate-900">
+                    <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#1C1917]">
                       {formatTaka(sn.amount)}
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-500">{sn.remarks || '-'}</td>
-                    <td className="py-3 px-4 text-xs text-slate-500">{sn.addedByName}</td>
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{sn.remarks || '-'}</td>
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{sn.addedByName}</td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button
@@ -270,13 +275,13 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                             setRemarks(sn.remarks || '');
                             setModalOpen(true);
                           }}
-                          className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+                          className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => setDeleteTarget(sn)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md"
+                          className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -291,25 +296,25 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'নাস্তা ক্রয় সম্পাদনা করুন' : 'নতুন নাস্তা ক্রয় যুক্ত করুন'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400">
+              <button onClick={() => setModalOpen(false)} className="text-[#57534E] hover:text-[#1C1917]">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
               {!editingId && (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">কর্মচারী *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
                   <select
                     required
                     value={employeeId}
                     onChange={(e) => setEmployeeId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="">নির্বাচন করুন</option>
                     {employeesList.map((emp) => (
@@ -322,18 +327,18 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
               )}
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">তারিখ *</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">তারিখ *</label>
                 <input
                   type="date"
                   required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-semibold text-[#1C1917] mb-1">
                   আইটেম / বিবরণ (Item/Description) *
                 </label>
                 <input
@@ -341,56 +346,56 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                   required
                   value={itemDescription}
                   onChange={(e) => setItemDescription(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">পরিমাণ (Quantity)</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">পরিমাণ (Quantity)</label>
                   <input
                     type="number"
                     min="1"
                     required
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">টাকা (Amount ৳) *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">টাকা (Amount ৳) *</label>
                   <input
                     type="number"
                     min="1"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">মন্তব্য (Remarks)</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">মন্তব্য (Remarks)</label>
                 <input
                   type="text"
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-lg"
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
                 >
                   সংরক্ষণ করুন
                 </button>
@@ -417,16 +422,16 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const now = new Date();
-  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const dhakaNow = getDhakaNowParts();
+  const [selectedMonth, setSelectedMonth] = useState(dhakaNow.month);
+  const [selectedYear, setSelectedYear] = useState(dhakaNow.year);
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [empFilter, setEmpFilter] = useState('ALL');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [employeeId, setEmployeeId] = useState('');
-  const [date, setDate] = useState(now.toISOString().split('T')[0]);
+  const [date, setDate] = useState(dhakaNow.ymd);
   const [amount, setAmount] = useState('1000');
   const [reason, setReason] = useState('জরুরি পারিবারিক প্রয়োজন');
   const [remarks, setRemarks] = useState('');
@@ -513,20 +518,20 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1C1917]">
               অগ্রিম টাকা ব্যবস্থাপনা (Advance Money)
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#57534E] mt-0.5">
               একজন কর্মচারী মাসে একাধিকবার অগ্রিম নিতে পারেন। মাসের মোট অগ্রিম টাকা স্বয়ংক্রিয়ভাবে বেতন থেকে কর্তন হবে।
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-1.5 text-right">
-              <div className="text-[11px] text-slate-500">নির্বাচিত মাসের মোট অগ্রিম</div>
-              <div className="text-sm font-bold font-mono-num text-red-600">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-3.5 py-1.5 text-right">
+              <div className="text-[11px] text-[#57534E]">নির্বাচিত মাসের মোট অগ্রিম</div>
+              <div className="text-sm font-bold font-mono-num text-[#B91C1C]">
                 {formatTaka(totalAdvanceAmount)}
               </div>
             </div>
@@ -534,13 +539,13 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
               onClick={() => {
                 setEditingId(null);
                 setEmployeeId(employeesList[0]?.id ? String(employeesList[0].id) : '');
-                setDate(new Date().toISOString().split('T')[0]);
+                setDate(getDhakaTodayYMD());
                 setAmount('1000');
                 setReason('জরুরি প্রয়োজন');
                 setRemarks('');
                 setModalOpen(true);
               }}
-              className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>অগ্রিম টাকা যোগ করুন</span>
@@ -552,7 +557,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(Number(e.target.value))}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             {BENGALI_MONTHS.map((m) => (
               <option key={m.value} value={m.value}>
@@ -564,9 +569,9 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white font-mono-num"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white font-mono-num"
           >
-            {[2024, 2025, 2026, 2027].map((yr) => (
+            {getSelectableYears(selectedYear).map((yr) => (
               <option key={yr} value={yr}>
                 {yr}
               </option>
@@ -576,7 +581,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             <option value="ALL">সকল বিভাগ</option>
             {departmentsList.map((d) => (
@@ -589,7 +594,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
           <select
             value={empFilter}
             onChange={(e) => setEmpFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white"
           >
             <option value="ALL">সকল কর্মচারী</option>
             {employeesList.map((e) => (
@@ -601,17 +606,17 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">লোড হচ্ছে...</div>
+          <div className="p-8 text-center text-sm text-[#57534E]">লোড হচ্ছে...</div>
         ) : filteredAdvances.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-10 text-center text-sm text-[#57534E]">
             এই মাসে কোনো অগ্রিম টাকার রেকর্ড পাওয়া যায়নি।
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-4">কর্মচারী</th>
                   <th className="py-3 px-4">বিভাগ</th>
@@ -623,28 +628,28 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
                   <th className="py-3 px-4 text-right">অ্যাকশন</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-[#E5E7EB]">
                 {filteredAdvances.map((ad) => (
-                  <tr key={ad.id} className="hover:bg-slate-50">
+                  <tr key={ad.id} className="hover:bg-[#FAF9F6] transition-colors">
                     <td className="py-3 px-4">
                       <button
                         onClick={() => onSelectEmployee(ad.employeeId)}
-                        className="font-semibold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                        className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
                       >
                         {ad.employeeName}
                       </button>
-                      <div className="text-[11px] font-mono-num text-slate-400">
+                      <div className="text-[11px] font-mono-num text-[#78716C]">
                         {ad.employeeCode}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">{ad.departmentName}</td>
-                    <td className="py-3 px-4 font-mono-num text-xs">{ad.date}</td>
-                    <td className="py-3 px-4 text-xs text-slate-800">{ad.reason}</td>
-                    <td className="py-3 px-4 text-xs text-slate-500">{ad.remarks || '-'}</td>
-                    <td className="py-3 px-4 text-right font-mono-num font-bold text-slate-900">
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{ad.departmentName}</td>
+                    <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{ad.date}</td>
+                    <td className="py-3 px-4 text-xs text-[#1C1917]">{ad.reason}</td>
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{ad.remarks || '-'}</td>
+                    <td className="py-3 px-4 text-right font-mono-num font-bold text-[#1C1917]">
                       {formatTaka(ad.amount)}
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-500">{ad.addedByName}</td>
+                    <td className="py-3 px-4 text-xs text-[#57534E]">{ad.addedByName}</td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button
@@ -657,13 +662,13 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
                             setRemarks(ad.remarks || '');
                             setModalOpen(true);
                           }}
-                          className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-md"
+                          className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => setDeleteTarget(ad)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md"
+                          className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -678,25 +683,25 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6 shadow-lg">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
+              <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'অগ্রিম টাকা সম্পাদনা করুন' : 'অগ্রিম টাকা প্রদান রেকর্ড করুন'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400">
+              <button onClick={() => setModalOpen(false)} className="text-[#57534E] hover:text-[#1C1917]">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
               {!editingId && (
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">কর্মচারী *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
                   <select
                     required
                     value={employeeId}
                     onChange={(e) => setEmployeeId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                   >
                     <option value="">নির্বাচন করুন</option>
                     {employeesList.map((emp) => (
@@ -710,17 +715,17 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">তারিখ *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">তারিখ *</label>
                   <input
                     type="date"
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
+                  <label className="block font-semibold text-[#1C1917] mb-1">
                     অগ্রিম টাকা (Amount ৳) *
                   </label>
                   <input
@@ -729,43 +734,43 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num"
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">কারণ (Reason) *</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">কারণ (Reason) *</label>
                 <input
                   type="text"
                   required
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">মন্তব্য (Remarks)</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">মন্তব্য (Remarks)</label>
                 <input
                   type="text"
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 text-white font-semibold rounded-lg"
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
                 >
                   সংরক্ষণ করুন
                 </button>

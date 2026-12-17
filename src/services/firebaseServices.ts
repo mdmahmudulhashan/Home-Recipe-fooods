@@ -14,8 +14,8 @@ import {
 } from 'firebase/auth';
 import {
   doc,
-  getDocFromServer,
   setDoc,
+  writeBatch,
   serverTimestamp,
 } from 'firebase/firestore';
 import {
@@ -250,8 +250,15 @@ export const employeeService = {
     return apiFetch<any[]>('/api/employees');
   },
 
-  async getProfile(apiFetch: ApiFetcher, employeeId: number) {
-    return apiFetch<any>(`/api/employees/${employeeId}/profile`);
+  async getProfile(
+    apiFetch: ApiFetcher,
+    employeeId: number,
+    year?: number,
+    month?: number
+  ) {
+    const params =
+      year && month ? `?year=${Number(year)}&month=${Number(month)}` : '';
+    return apiFetch<any>(`/api/employees/${employeeId}/profile${params}`);
   },
 
   async create(apiFetch: ApiFetcher, payload: Record<string, any>) {
@@ -270,17 +277,17 @@ export const employeeService = {
   },
 
   async update(apiFetch: ApiFetcher, id: number, payload: Record<string, any>) {
-    let finalPhotoUrl = payload.photoUrl || '';
-    if (finalPhotoUrl.startsWith('data:image/')) {
-      finalPhotoUrl = await fileUploadService.uploadEmployeePhoto(
+    const nextPayload: Record<string, any> = { ...payload };
+    if (typeof payload.photoUrl === 'string' && payload.photoUrl.startsWith('data:image/')) {
+      nextPayload.photoUrl = await fileUploadService.uploadEmployeePhoto(
         payload.employeeCode,
-        finalPhotoUrl
+        payload.photoUrl
       );
     }
 
     return await apiFetch<any>(`/api/employees/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({ ...payload, photoUrl: finalPhotoUrl }),
+      body: JSON.stringify(nextPayload),
     });
   },
 
@@ -328,6 +335,17 @@ export const employeeService = {
     return await apiFetch<any>(`/api/employees/${id}/settle-final-salary`, {
       method: 'POST',
     });
+  },
+
+  async bulkImport(apiFetch: ApiFetcher, payload: Record<string, any>) {
+    return await apiFetch<any>('/api/employees/bulk-import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getBulkImportLogs(apiFetch: ApiFetcher) {
+    return await apiFetch<any[]>('/api/bulk-import-logs');
   },
 };
 
@@ -537,10 +555,12 @@ export const salaryService = {
     apiFetch: ApiFetcher,
     year: number,
     month: number,
-    departmentId: string = 'ALL'
+    departmentId: string = 'ALL',
+    mode: 'snapshot' | 'live' = 'snapshot'
   ) {
     const deptQuery = departmentId !== 'ALL' ? `&departmentId=${departmentId}` : '';
-    return apiFetch<any>(`/api/salary-sheet?year=${year}&month=${month}${deptQuery}`);
+    const modeQuery = mode === 'live' ? '&mode=live' : '';
+    return apiFetch<any>(`/api/salary-sheet?year=${year}&month=${month}${deptQuery}${modeQuery}`);
   },
 
   async saveSheet(
@@ -571,35 +591,52 @@ export const salaryService = {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await getDocFromServer(sheetRef);
 
-      for (const row of sheetData.rows || []) {
-        const recRef = doc(
-          firestoreDb,
-          'salary_records',
-          `sal_${year}_${month}_${row.employeeId}`
-        );
-        await setDoc(recRef, {
-          employeeId: Number(row.employeeId),
-          departmentId: Number(row.departmentId),
-          month: Number(month),
-          year: Number(year),
-          basicSalary: Number(row.basicSalary),
-          dailySalary: Number(row.dailySalary),
-          regularPaidDays: Number(row.regularPaidDays),
-          fridayOvertimeDays: Number(row.fridayOvertimeDays),
-          totalDays: Number(row.totalDays),
-          overtimePay: Number(row.overtimePay),
-          monthlyBonus: Number(row.monthlyBonus),
-          grossSalary: Number(row.grossSalary),
-          totalAdvance: Number(row.totalAdvance),
-          totalSnack: Number(row.totalSnack),
-          payableSalary: Number(row.payableSalary),
-          createdBy: uid,
-          updatedBy: uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+      const rowsList = Array.isArray(sheetData.rows) ? sheetData.rows : [];
+      const chunkSize = 400;
+      for (let i = 0; i < rowsList.length; i += chunkSize) {
+        const batch = writeBatch(firestoreDb);
+        for (const row of rowsList.slice(i, i + chunkSize)) {
+          const recRef = doc(
+            firestoreDb,
+            'salary_records',
+            `sal_${year}_${month}_${row.employeeId}`
+          );
+          batch.set(recRef, {
+            employeeId: Number(row.employeeId),
+            departmentId: Number(row.departmentId),
+            month: Number(month),
+            year: Number(year),
+            basicSalary: Number(row.basicSalary),
+            dailySalary: Number(row.dailySalary),
+            regularPaidDays: Number(row.regularPaidDays),
+            fridayOvertimeDays: Number(row.fridayOvertimeDays),
+            fridayWorkedDays: Number(row.fridayWorkedDays ?? row.fridayOvertimeDays ?? 0),
+            fridayExtraPayableDays: Number(
+              row.fridayExtraPayableDays ?? row.fridayOvertimeDays ?? 0
+            ),
+            fridayBonusEligible:
+              row.fridayBonusEligible === true
+                ? true
+                : row.fridayBonusEligible === false
+                ? false
+                : null,
+            totalCalendarDays: Number(row.totalCalendarDays ?? 0),
+            totalFridaysInMonth: Number(row.totalFridaysInMonth ?? 0),
+            totalDays: Number(row.totalDays),
+            overtimePay: Number(row.overtimePay),
+            monthlyBonus: Number(row.monthlyBonus),
+            grossSalary: Number(row.grossSalary),
+            totalAdvance: Number(row.totalAdvance),
+            totalSnack: Number(row.totalSnack),
+            payableSalary: Number(row.payableSalary),
+            createdBy: uid,
+            updatedBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
       }
     }
 
@@ -624,6 +661,18 @@ export const reportService = {
 
   async getReports(apiFetch: ApiFetcher, year: number, month: number) {
     return apiFetch<any>(`/api/reports?year=${year}&month=${month}`);
+  },
+
+  async getMonthlyAttendanceSummary(
+    apiFetch: ApiFetcher,
+    year: number,
+    month: number,
+    departmentId: string = 'ALL'
+  ) {
+    const deptQuery = departmentId !== 'ALL' ? `&departmentId=${departmentId}` : '';
+    return apiFetch<any>(
+      `/api/attendance/monthly-summary?year=${year}&month=${month}${deptQuery}`
+    );
   },
 };
 

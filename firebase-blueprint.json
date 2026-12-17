@@ -84,6 +84,11 @@
         "basicSalary": { "type": "number" },
         "salaryType": { "type": "string", "enum": ["Monthly", "Daily"] },
         "monthlyBonus": { "type": "number" },
+        "fridayBonusEligible": { "type": "boolean" },
+        "fridayBonusPolicyVerified": { "type": "boolean" },
+        "fridayBonusPolicyUpdatedBy": { "type": "string", "maxLength": 128 },
+        "fridayBonusPolicyUpdatedAt": { "type": "string", "maxLength": 64 },
+        "monthlyBonusExplicitlySet": { "type": "boolean" },
         "currentAddress": { "type": "string", "maxLength": 300 },
         "permanentAddress": { "type": "string", "maxLength": 300 },
         "terminationDate": { "type": "string", "maxLength": 40 },
@@ -100,6 +105,21 @@
         "photoFileType": { "type": "string", "maxLength": 80 },
         "photoOriginalSize": { "type": "number" },
         "photoCompressedSize": { "type": "number" },
+        "officialEmployeeNumber": { "type": "string", "maxLength": 64 },
+        "hasOfficialEmployeeNumber": { "type": "boolean" },
+        "systemEmployeeId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "departmentRawName": { "type": "string", "maxLength": 120 },
+        "profileCompletionStatus": { "type": "string", "enum": ["COMPLETE", "PARTIAL", "INCOMPLETE"] },
+        "missingFields": { "type": "array", "items": { "type": "string" } },
+        "basicSalaryVerifiedByAdmin": { "type": "boolean" },
+        "importedSource": { "type": "string", "maxLength": 200 },
+        "importBatchId": { "type": "string", "maxLength": 128 },
+        "biometricUserId": { "type": "string", "maxLength": 128 },
+        "deviceEmployeeId": { "type": "string", "maxLength": 128 },
+        "assignedAttendanceLocation": { "type": "string", "maxLength": 150 },
+        "faceEnrollmentStatus": { "type": "string", "enum": ["NOT_ENROLLED", "PENDING", "ENROLLED"] },
+        "fingerprintEnrollmentStatus": { "type": "string", "enum": ["NOT_ENROLLED", "PENDING", "ENROLLED"] },
         "createdBy": { "type": "string", "maxLength": 128 },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -108,8 +128,6 @@
       "required": [
         "employeeId",
         "name",
-        "mobile",
-        "joiningDate",
         "departmentId",
         "designationId",
         "employmentStatus"
@@ -223,6 +241,11 @@
         "dailySalary": { "type": "number" },
         "regularPaidDays": { "type": "number" },
         "fridayOvertimeDays": { "type": "number" },
+        "fridayWorkedDays": { "type": "number" },
+        "fridayExtraPayableDays": { "type": "number" },
+        "fridayBonusEligible": { "type": "boolean" },
+        "totalCalendarDays": { "type": "number" },
+        "totalFridaysInMonth": { "type": "number" },
         "totalDays": { "type": "number" },
         "overtimePay": { "type": "number" },
         "monthlyBonus": { "type": "number" },
@@ -293,6 +316,60 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["companyName", "companyEmail", "companyPhone"]
+    },
+    "HistoricalPayrollRecord": {
+      "title": "HistoricalPayrollRecord",
+      "description": "Historical monthly payroll snapshot stored separately from active salary engine rules",
+      "type": "object",
+      "properties": {
+        "employeeDocId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "number" },
+        "employeeName": { "type": "string", "maxLength": 200 },
+        "officialEmployeeNumber": { "type": "string", "maxLength": 64 },
+        "departmentRawName": { "type": "string", "maxLength": 120 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "monthLabel": { "type": "string", "maxLength": 100 },
+        "basicSalary": { "type": "number" },
+        "oneDaySalary": { "type": "number" },
+        "totalDays": { "type": "number" },
+        "daysSalary": { "type": "number" },
+        "bonus": { "type": "number" },
+        "grossSalary": { "type": "number" },
+        "purchasedSnacks": { "type": "number" },
+        "snackDiscount15": { "type": "number" },
+        "netSnackDeduction": { "type": "number" },
+        "advance": { "type": "number" },
+        "payableSalary": { "type": "number" },
+        "importBatchId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeDocId", "employeeId", "employeeName", "year", "month", "payableSalary"]
+    },
+    "BulkImportLog": {
+      "title": "BulkImportLog",
+      "description": "Immutable Super Admin bulk employee import audit record",
+      "type": "object",
+      "properties": {
+        "batchId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 300 },
+        "sourceLabel": { "type": "string", "maxLength": 200 },
+        "importedByUid": { "type": "string", "maxLength": 128 },
+        "importedByName": { "type": "string", "maxLength": 200 },
+        "totalRows": { "type": "number" },
+        "createdCount": { "type": "number" },
+        "mergedCount": { "type": "number" },
+        "skippedCount": { "type": "number" },
+        "failedCount": { "type": "number" },
+        "historicalPayrollSavedCount": { "type": "number" },
+        "preImportCount": { "type": "number" },
+        "postImportCount": { "type": "number" },
+        "salaryImportMode": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["batchId", "importedByUid", "importedByName", "totalRows", "createdCount"]
     }
   },
   "firestore": {
@@ -351,6 +428,14 @@
     "/id_card_settings/{settingId}": {
       "schema": { "$ref": "#/entities/IdCardSettings" },
       "description": "ID card visual template and authorized signature settings"
+    },
+    "/historical_payroll_records/{recordId}": {
+      "schema": { "$ref": "#/entities/HistoricalPayrollRecord" },
+      "description": "Imported historical monthly payroll snapshots"
+    },
+    "/bulk_import_logs/{logId}": {
+      "schema": { "$ref": "#/entities/BulkImportLog" },
+      "description": "Super Admin bulk import execution audit logs"
     }
   }
 }
