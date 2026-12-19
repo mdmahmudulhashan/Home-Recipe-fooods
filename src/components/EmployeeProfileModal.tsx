@@ -1806,7 +1806,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                                 : 'bg-white border-[#D6D3D1] text-[#57534E]'
                             }`}
                           >
-                            {calc.isFinalizedSnapshot ? 'সংরক্ষিত স্ন্যাপশট' : 'লাইভ হিসাব'}
+                            {calc.isFinalizedSnapshot ? 'অনুমোদিত (লাইভ সিঙ্ক)' : 'লাইভ হিসাব'}
                           </span>
                         </div>
                         <p className="text-[11px] text-[#57534E] mt-0.5">
@@ -2034,9 +2034,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           মাসিক বোনাস পরিবর্তন (চুল কাটার বোনাস)
                         </div>
                         <div className="text-[11px] text-[#57534E]">
-                          {calc.isFinalizedSnapshot
-                            ? 'সংরক্ষিত স্ন্যাপশট অপরিবর্তিত থাকবে।'
-                            : 'বোনাস পরিবর্তন করলে এই মাসের হিসাবে তাৎক্ষণিকভাবে সমন্বয় হবে।'}
+                          বোনাস পরিবর্তন করলে বেতন শিট ও স্লিপে তাৎক্ষণিকভাবে সমন্বয় হবে।
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">

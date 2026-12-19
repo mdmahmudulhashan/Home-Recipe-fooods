@@ -877,7 +877,8 @@ export const salaryService = {
     month: number,
     departmentId: string = 'ALL',
     employeeId: string = 'ALL',
-    onlyFinalized = false
+    onlyFinalized = false,
+    mode: 'snapshot' | 'live' = 'snapshot'
   ) {
     const activeUser = getActiveCloudUser();
     if (!hasPermission(activeUser, 'salary_slip', 'view')) {
@@ -890,6 +891,7 @@ export const salaryService = {
     if (departmentId && departmentId !== 'ALL') params.set('departmentId', String(departmentId));
     if (employeeId && employeeId !== 'ALL') params.set('employeeId', String(employeeId));
     if (onlyFinalized) params.set('onlyFinalized', 'true');
+    if (mode === 'live') params.set('mode', 'live');
     return apiFetch<any>(`/api/salary-slips?${params.toString()}`);
   },
 

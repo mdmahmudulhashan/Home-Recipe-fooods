@@ -15,6 +15,11 @@ import {
   isFridayYMD,
   isGregorianLeapYear,
 } from './dhakaCalendar.ts';
+import {
+  normalizeLooseYMD,
+  parseMoneyNumber,
+  resolveSnackRecordAmounts,
+} from './snackDiscount.ts';
 
 export type FridayPolicyStatus = 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNVERIFIED';
 
@@ -52,6 +57,10 @@ export interface SnackRecordInput {
   employeeId: number;
   date: string; // YYYY-MM-DD
   amount: number | string;
+  grossAmount?: number | string;
+  discountPercent?: number | string;
+  discountAmount?: number | string;
+  netAmount?: number | string;
 }
 
 export interface EmployeeCalculationInput {
@@ -117,7 +126,7 @@ export interface MonthlyCalculationResult {
   fridayNotInServiceDays: number; // Fridays before joining or after termination
   fridayWorkedDays: number; // Actual unique Fridays worked in service
   fridayNotWorkedDays: number; // Fridays not worked (absent + leave + unmarked + not in service)
-  fridayExtraPayableDays: number; // Equal to fridayWorkedDays when fridayBonusEligible === true, else 0
+  fridayExtraPayableDays: number; // Eligible Fridays (present + approved leave, excluding absent Fridays) when fridayBonusEligible === true, else 0
   fridayOvertimeDays: number; // Alias for fridayExtraPayableDays (backward-compatible)
   approvedAdditionalDutyDays: number; // Equals fridayExtraPayableDays
   fridayBonusEligible: boolean | null;
@@ -128,14 +137,19 @@ export interface MonthlyCalculationResult {
   hasPendingAttendance: boolean;
   pendingAttendanceReasons: string[];
   totalPresentDays: number; // Total physical attendance days in month (regularPresentDays + fridayWorkedDays)
-  regularPaidDays: number; // Actual monthly calendar days - regularAbsenceDays - regularUnpaidLeaveDays (or prorated for partial month)
-  totalDays: number; // regularPaidDays + fridayExtraPayableDays
+  regularPaidDays: number; // Base calendar days - totalAbsenceDays (approved leave NEVER deducted)
+  totalDays: number; // baseCalendarDays - totalAbsenceDays + fridayExtraPayableDays
   regularSalary: number; // dailySalary * regularPaidDays
   overtimePay: number; // dailySalary * fridayExtraPayableDays
   monthlyBonus: number;
   grossSalary: number; // regularSalary + overtimePay + monthlyBonus
   totalAdvance: number;
-  totalSnack: number;
+  pendingAdvanceAmount?: number;
+  pendingAdvanceCount?: number;
+  rejectedAdvanceCount?: number;
+  totalSnack: number; // Net Snack Deduction (after discount)
+  totalSnackGross?: number;
+  totalSnackDiscount?: number;
   payableSalary: number; // grossSalary - totalAdvance - totalSnack
   fridaysDetail: FridayDayDetail[];
   // Termination & settlement metadata
@@ -171,18 +185,22 @@ export function getDatesInMonth(year: number, month: number): string[] {
 }
 
 /**
- * Checks if a specific date (YYYY-MM-DD) falls inside an approved leave record
+ * Checks if a specific date (YYYY-MM-DD) falls inside an approved leave record.
+ * Case-insensitive status and normalized YYYY-MM-DD dates guarantee reliable matching.
  */
 export function findLeaveOnDate(
   dateStr: string,
   leaves: LeaveRecordInput[]
 ): LeaveRecordInput | undefined {
-  return leaves.find(
-    (l) =>
-      l.status === 'Approved' &&
-      dateStr >= l.startDate &&
-      dateStr <= l.endDate
-  );
+  const target = normalizeLooseYMD(dateStr);
+  if (!target) return undefined;
+  return leaves.find((l) => {
+    const status = String(l.status || '').trim().toLowerCase();
+    if (status !== 'approved') return false;
+    const start = normalizeLooseYMD(l.startDate);
+    const end = normalizeLooseYMD(l.endDate || l.startDate);
+    return Boolean(start && end && target >= start && target <= end);
+  });
 }
 
 /**
@@ -192,12 +210,15 @@ export function findPendingLeaveOnDate(
   dateStr: string,
   leaves: LeaveRecordInput[]
 ): LeaveRecordInput | undefined {
-  return leaves.find(
-    (l) =>
-      l.status === 'Pending' &&
-      dateStr >= l.startDate &&
-      dateStr <= l.endDate
-  );
+  const target = normalizeLooseYMD(dateStr);
+  if (!target) return undefined;
+  return leaves.find((l) => {
+    const status = String(l.status || '').trim().toLowerCase();
+    if (status !== 'pending') return false;
+    const start = normalizeLooseYMD(l.startDate);
+    const end = normalizeLooseYMD(l.endDate || l.startDate);
+    return Boolean(start && end && target >= start && target <= end);
+  });
 }
 
 /**
@@ -215,17 +236,19 @@ export function getDailyAttendanceStatus(
   absences: AbsenceRecordInput[],
   terminationDate?: string | null
 ): 'PRESENT' | 'ABSENT' | 'LEAVE' | 'INACTIVE' | 'TERMINATED' {
-  if (terminationDate && dateStr > terminationDate) {
+  const target = normalizeLooseYMD(dateStr);
+  const term = terminationDate ? normalizeLooseYMD(terminationDate) : null;
+  if (term && target > term) {
     return 'TERMINATED';
   }
   if (employeeStatus !== 'Active') {
     return 'INACTIVE';
   }
-  const leave = findLeaveOnDate(dateStr, leaves);
+  const leave = findLeaveOnDate(target, leaves);
   if (leave) {
     return 'LEAVE';
   }
-  const hasAbsence = absences.some((a) => String(a.date || '').trim() === dateStr);
+  const hasAbsence = absences.some((a) => normalizeLooseYMD(a.date) === target);
   if (hasAbsence) {
     return 'ABSENT';
   }
@@ -461,15 +484,15 @@ export function calculateEmployeeMonthlySalary(
     !isTerminated &&
     String(employee.employmentStatus || 'Active').toLowerCase() !== 'active';
 
-  // Deduplicate absences and optional explicit daily attendance records by YYYY-MM-DD date
+  // Deduplicate absences and optional explicit daily attendance records by normalized YYYY-MM-DD date
   const absenceDateSet = new Set(
-    employeeAbsences.map((a) => String(a.date || '').trim()).filter(Boolean)
+    employeeAbsences.map((a) => normalizeLooseYMD(a.date)).filter(Boolean)
   );
   const hasExplicitDailyAttendance = Array.isArray(employeeDailyAttendance);
   const explicitAttendanceMap = new Map<string, DailyAttendanceRecordInput['status']>();
   if (employeeDailyAttendance) {
     for (const rec of employeeDailyAttendance) {
-      const cleanDate = String(rec.date || '').trim();
+      const cleanDate = normalizeLooseYMD(rec.date);
       if (!cleanDate) continue;
       // Deduplicate same date safely; if duplicate entry exists, never count twice
       if (!explicitAttendanceMap.has(cleanDate)) {
@@ -479,6 +502,7 @@ export function calculateEmployeeMonthlySalary(
   }
 
   const seenFridayDates = new Set<string>();
+  const actualAbsenceDateSet = new Set<string>();
   let regularAbsenceDays = 0;
   let fridayAbsenceDays = 0;
   let approvedPaidLeaveDays = 0;
@@ -524,16 +548,22 @@ export function calculateEmployeeMonthlySalary(
       const hasAbsence = absenceDateSet.has(dateStr) || explicitStatus === 'ABSENT';
       const pendingLeave = findPendingLeaveOnDate(dateStr, employeeLeaves);
 
+      // Approved Leave ALWAYS takes priority over Absence and is ALWAYS fully payable
+      // (including on Fridays and Saturdays — never deducted from salary or Friday policy days).
       if (approvedLeave || explicitStatus === 'LEAVE') {
         fridayLeaveDays++;
-        if (approvedLeave && approvedLeave.isPaid === false) {
-          approvedUnpaidLeaveDays++;
-        } else {
-          approvedPaidLeaveDays++;
+        approvedPaidLeaveDays++;
+        if (fridayBonusEligible === true) {
+          fridayExtraPayableDays++;
         }
         fridaysDetail.push({ date: dateStr, status: 'ON_LEAVE' });
       } else if (hasAbsence) {
-        fridayAbsenceDays++;
+        // Actual absence on Friday: deducted once from base calendar days AND
+        // that Friday does NOT earn an extra Friday payable day.
+        if (!actualAbsenceDateSet.has(dateStr)) {
+          actualAbsenceDateSet.add(dateStr);
+          fridayAbsenceDays++;
+        }
         fridaysDetail.push({ date: dateStr, status: 'ABSENT' });
       } else if (
         pendingLeave ||
@@ -570,16 +600,15 @@ export function calculateEmployeeMonthlySalary(
       const hasAbsence = absenceDateSet.has(dateStr) || explicitStatus === 'ABSENT';
       const pendingLeave = findPendingLeaveOnDate(dateStr, employeeLeaves);
 
+      // Approved Leave ALWAYS takes priority over Absence and is NEVER deducted from salary.
       if (approvedLeave || explicitStatus === 'LEAVE') {
         regularLeaveDays++;
-        if (approvedLeave && approvedLeave.isPaid === false) {
-          approvedUnpaidLeaveDays++;
-          regularUnpaidLeaveDays++;
-        } else {
-          approvedPaidLeaveDays++;
-        }
+        approvedPaidLeaveDays++;
       } else if (hasAbsence) {
-        regularAbsenceDays++;
+        if (!actualAbsenceDateSet.has(dateStr)) {
+          actualAbsenceDateSet.add(dateStr);
+          regularAbsenceDays++;
+        }
       } else if (
         pendingLeave ||
         explicitStatus === 'UNMARKED' ||
@@ -599,7 +628,7 @@ export function calculateEmployeeMonthlySalary(
     }
   }
 
-  const totalAbsenceDays = regularAbsenceDays + fridayAbsenceDays;
+  const totalAbsenceDays = actualAbsenceDateSet.size;
   const fridayNotWorkedDays = Math.max(0, totalFridaysInMonth - fridayWorkedDays);
   const totalPresentDays = regularPresentDays + fridayWorkedDays;
   const fridayOvertimeDays = fridayExtraPayableDays;
@@ -607,30 +636,20 @@ export function calculateEmployeeMonthlySalary(
   const hasPendingAttendance = pendingLeaveDays > 0 || unmarkedAttendanceDays > 0;
   const pendingAttendanceReasons = Array.from(pendingReasonSet);
 
-  // Base Payable Days:
-  // - Full-month active employee: Actual Monthly Calendar Days (28/29/30/31) minus regular-day absences & unpaid leaves
-  //   (Friday absences/leaves do NOT deduct from Base Payable Days; they yield 0 Friday Extra Days)
-  // - Mid-month join or termination: scheduled calendar days in service minus regular-day absences & unpaid leaves
-  // - Inactive/Resigned employee: 0
+  // Unified Canonical Payable Days Formula (Approved Leave is NEVER deducted):
+  //   মাসের কার্যদিবস (calendar.totalCalendarDays) NEVER decreases due to absence.
+  //   মোট বেতনযোগ্য দিন = baseCalendarDays - totalAbsenceDays + fridayExtraPayableDays
+  //   (Friday absent => deducted from baseCalendarDays AND 0 extra Friday day added.)
   const scheduledCalendarDaysInService =
     scheduledRegularDaysInService + scheduledFridaysInService;
 
-  let regularPaidDays: number;
-  if (isInactiveEmployee) {
-    regularPaidDays = 0;
-  } else if (isTerminatedThisMonth || isJoinedThisMonth) {
-    regularPaidDays = Math.max(
-      0,
-      scheduledCalendarDaysInService - regularAbsenceDays - regularUnpaidLeaveDays
-    );
-  } else {
-    regularPaidDays = Math.max(
-      0,
-      calendar.totalCalendarDays - regularAbsenceDays - regularUnpaidLeaveDays
-    );
-  }
+  const baseCalendarDays = isInactiveEmployee
+    ? 0
+    : isTerminatedThisMonth || isJoinedThisMonth
+    ? scheduledCalendarDaysInService
+    : calendar.totalCalendarDays;
 
-  // Final Payable Days = Base Payable Days (Total Calendar Days minus regular absences/unpaid leaves) + Eligible Friday Duty Days
+  const regularPaidDays = Math.max(0, baseCalendarDays - totalAbsenceDays);
   const totalDays = regularPaidDays + fridayExtraPayableDays;
 
   const exactDaily =
@@ -646,31 +665,63 @@ export function calculateEmployeeMonthlySalary(
   const grossSalary = totalDaysPay + effectiveBonus;
 
   // Sum Advances for the selected month (strictly up to lastDayOfMonth and terminationDate)
-  const totalAdvance = employeeAdvances
-    .filter(
-      (a) =>
-        (a as any).approvalStatus !== 'Pending' &&
-        (a as any).approvalStatus !== 'Rejected' &&
-        a.date.startsWith(monthPrefix) &&
-        a.date >= firstDayOfMonth &&
-        a.date <= lastDayOfMonth &&
-        (!terminationDate || a.date <= terminationDate)
-    )
-    .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+  const monthAdvances = employeeAdvances.filter((a) => {
+    const advDate = normalizeLooseYMD(a.date);
+    return (
+      advDate.startsWith(monthPrefix) &&
+      advDate >= firstDayOfMonth &&
+      advDate <= lastDayOfMonth &&
+      (!terminationDate || advDate <= terminationDate)
+    );
+  });
 
-  // Sum Snack Purchases for the selected month (strictly up to lastDayOfMonth and terminationDate)
-  const totalSnack = employeeSnacks
-    .filter(
-      (s) =>
-        s.date.startsWith(monthPrefix) &&
-        s.date >= firstDayOfMonth &&
-        s.date <= lastDayOfMonth &&
-        (!terminationDate || s.date <= terminationDate)
-    )
-    .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+  let totalAdvance = 0;
+  let pendingAdvanceAmount = 0;
+  let pendingAdvanceCount = 0;
+  let rejectedAdvanceCount = 0;
 
-  // Final Payable Salary = Gross Salary - Total Advance - Total Snack Purchase
-  const payableSalary = Math.max(0, Math.round(grossSalary - totalAdvance - totalSnack));
+  for (const a of monthAdvances) {
+    const parsedAmt = parseMoneyNumber(a.amount);
+    const amt = parsedAmt !== null ? parsedAmt : 0;
+    const status = String((a as any).approvalStatus ?? 'Approved').trim().toLowerCase();
+    if (status === 'pending') {
+      pendingAdvanceAmount += amt;
+      pendingAdvanceCount += 1;
+    } else if (status === 'rejected') {
+      rejectedAdvanceCount += 1;
+    } else {
+      totalAdvance += amt;
+    }
+  }
+
+  // Sum Snack Purchases for the selected month using strictly NET Amount (after discount).
+  // Legacy records without discount fields automatically resolve as 0% discount.
+  const monthSnacks = employeeSnacks.filter((s) => {
+    const snackDate = normalizeLooseYMD(s.date);
+    return (
+      snackDate.startsWith(monthPrefix) &&
+      snackDate >= firstDayOfMonth &&
+      snackDate <= lastDayOfMonth &&
+      (!terminationDate || snackDate <= terminationDate)
+    );
+  });
+  let totalSnackGross = 0;
+  let totalSnackDiscount = 0;
+  let totalSnack = 0;
+  for (const s of monthSnacks) {
+    const resolved = resolveSnackRecordAmounts(s);
+    totalSnackGross += resolved.grossAmount;
+    totalSnackDiscount += resolved.discountAmount;
+    totalSnack += resolved.netAmount;
+  }
+
+  const roundedAdvance = Math.round(totalAdvance);
+  const roundedSnackNet = Math.round(totalSnack);
+  const roundedSnackGross = Math.round(totalSnackGross);
+  const roundedSnackDiscount = Math.round(totalSnackDiscount);
+
+  // Final Payable Salary = Gross Salary - Total Advance - Net Snack Deduction
+  const payableSalary = Math.max(0, Math.round(grossSalary - roundedAdvance - roundedSnackNet));
 
   const isFinalSalaryPending = isTerminated && !employee.finalSalarySettled;
   const paymentStatus: 'PAID' | 'PENDING' = isTerminated
@@ -731,8 +782,13 @@ export function calculateEmployeeMonthlySalary(
     overtimePay,
     monthlyBonus: effectiveBonus,
     grossSalary,
-    totalAdvance: Math.round(totalAdvance),
-    totalSnack: Math.round(totalSnack),
+    totalAdvance: roundedAdvance,
+    pendingAdvanceAmount: Math.round(pendingAdvanceAmount),
+    pendingAdvanceCount,
+    rejectedAdvanceCount,
+    totalSnack: roundedSnackNet,
+    totalSnackGross: roundedSnackGross,
+    totalSnackDiscount: roundedSnackDiscount,
     payableSalary,
     fridaysDetail,
     employmentStatus: employee.employmentStatus || (isTerminated ? 'Terminated' : 'Active'),

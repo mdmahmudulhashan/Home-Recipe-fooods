@@ -5,11 +5,11 @@ import {
   Eye,
   Save,
   X,
-  RefreshCw,
   Lock,
-  Unlock,
   FileSpreadsheet,
   Receipt,
+  User,
+  AlertCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
@@ -21,6 +21,7 @@ import {
 } from '../shared/dhakaCalendar.ts';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { salaryService, departmentService, employeeService } from '../services/firebaseServices.ts';
+import { usePayrollLiveSync } from '../hooks/usePayrollLiveSync.ts';
 import {
   SALARY_COLUMN_WIDTHS,
   ensureBengaliPrintFontsLoaded,
@@ -38,13 +39,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   showToast,
 }) => {
   const { apiFetch, user } = useAuth();
-  const canRecalcLive = hasAnyPermission(user, [
-    ['salary_management', 'calculate'],
-    ['salary_management', 'edit'],
-    ['salary_management', 'view'],
-  ]);
   const canFinalize = hasPermission(user, 'salary_finalize', 'finalize');
-  const canReopen = hasPermission(user, 'salary_finalize', 'reopen');
   const canPrint = hasPermission(user, 'salary_sheet', 'print');
   const canExportPdf = hasPermission(user, 'salary_sheet', 'pdf_export');
   const canExportExcel = hasPermission(user, 'salary_sheet', 'excel_export');
@@ -60,13 +55,11 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   const [month, setMonth] = useState(dhakaNow.month);
   const [year, setYear] = useState(dhakaNow.year);
   const [departmentId, setDepartmentId] = useState('ALL');
-  const [viewMode, setViewMode] = useState<'snapshot' | 'live'>('snapshot');
 
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
   const [sheetData, setSheetData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [reopening, setReopening] = useState(false);
   const [preparingPrint, setPreparingPrint] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -75,7 +68,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   const [settlingId, setSettlingId] = useState<number | null>(null);
   const [settleTarget, setSettleTarget] = useState<{ id: number; name: string } | null>(null);
   const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false);
-  const [reopenConfirmOpen, setReopenConfirmOpen] = useState(false);
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Set<number>>(new Set());
   const fetchSeqRef = useRef(0);
 
   const calendarSummary = getMonthCalendarSummary(year, month);
@@ -92,8 +85,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   const loadSalarySheet = async (
     targetYear = year,
     targetMonth = month,
-    targetDept = departmentId,
-    targetMode: 'snapshot' | 'live' = viewMode
+    targetDept = departmentId
   ) => {
     const seq = ++fetchSeqRef.current;
     setLoading(true);
@@ -103,10 +95,11 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         targetYear,
         targetMonth,
         targetDept,
-        targetMode
+        'live'
       );
       if (seq === fetchSeqRef.current) {
         setSheetData(res);
+        setFailedPhotoIds(new Set());
       }
     } catch (err: any) {
       if (seq === fetchSeqRef.current) {
@@ -124,16 +117,25 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   }, []);
 
   useEffect(() => {
-    loadSalarySheet(year, month, departmentId, viewMode);
-  }, [month, year, departmentId, viewMode]);
+    loadSalarySheet(year, month, departmentId);
+  }, [month, year, departmentId]);
 
   useEffect(() => {
     const onUpdated = () => {
-      loadSalarySheet(year, month, departmentId, viewMode);
+      loadSalarySheet(year, month, departmentId);
     };
     window.addEventListener('hr-employee-updated', onUpdated);
     return () => window.removeEventListener('hr-employee-updated', onUpdated);
-  }, [year, month, departmentId, viewMode]);
+  }, [year, month, departmentId]);
+
+  usePayrollLiveSync({
+    enabled: salarySubTab === 'sheet',
+    userRole: user?.role,
+    assignedDepartmentIds: user?.assignedDepartmentIds,
+    onDataChanged: () => {
+      loadSalarySheet(year, month, departmentId);
+    },
+  });
 
   useEffect(() => {
     return () => {
@@ -177,8 +179,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         sheetData
       );
       showToast(res.message);
-      setViewMode('snapshot');
-      await loadSalarySheet(year, month, departmentId, 'snapshot');
+      await loadSalarySheet(year, month, departmentId);
     } catch (err: any) {
       showToast(err.message, 'error');
     } finally {
@@ -199,23 +200,6 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
     await executeSaveSheet();
   };
 
-  const handleConfirmReopenSheet = async () => {
-    if (!canReopen || reopening) return;
-    setReopening(true);
-    try {
-      const res = await salaryService.reopenSheet(apiFetch, year, month, departmentId);
-      showToast(res?.message || 'চূড়ান্তকৃত বেতন শিট পুনরায় খোলা হয়েছে।', 'success');
-      setReopenConfirmOpen(false);
-      setViewMode('live');
-      await loadSalarySheet(year, month, departmentId, 'live');
-    } catch (err: any) {
-      showToast(err?.message || 'বেতন শিট পুনরায় খুলতে সমস্যা হয়েছে।', 'error');
-      setReopenConfirmOpen(false);
-    } finally {
-      setReopening(false);
-    }
-  };
-
   const handleConfirmSettleFinalSalary = async () => {
     if (!settleTarget) return;
     setSettlingId(settleTarget.id);
@@ -226,7 +210,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         'success'
       );
       setSettleTarget(null);
-      await loadSalarySheet(year, month, departmentId, viewMode);
+      await loadSalarySheet(year, month, departmentId);
     } catch (err: any) {
       showToast(err.message || 'পরিশোধ চিহ্নিত করতে সমস্যা হয়েছে।', 'error');
     } finally {
@@ -267,6 +251,37 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
       );
+      const printContainer = document.querySelector('.print-container');
+      if (printContainer) {
+        const imgs = Array.from(printContainer.querySelectorAll('img'));
+        await Promise.all(
+          imgs.map(
+            (img) =>
+              new Promise<void>((resolve) => {
+                const finish = async () => {
+                  try {
+                    if (img.naturalWidth > 0 && typeof img.decode === 'function') {
+                      await Promise.race([
+                        img.decode(),
+                        new Promise<void>((r) => setTimeout(r, 1000)),
+                      ]);
+                    }
+                  } catch {
+                    // non-fatal
+                  }
+                  resolve();
+                };
+                if (img.complete) {
+                  void finish();
+                  return;
+                }
+                const t = setTimeout(resolve, 3500);
+                img.addEventListener('load', () => { clearTimeout(t); void finish(); }, { once: true });
+                img.addEventListener('error', () => { clearTimeout(t); resolve(); }, { once: true });
+              })
+          )
+        );
+      }
       window.print();
     } finally {
       setPreparingPrint(false);
@@ -506,38 +521,62 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                 <td className="py-2 px-1.5 border-r border-[#E5E7EB] text-center font-salary-num font-medium text-[#57534E]">
                   {idx + 1}
                 </td>
-                <td className="py-2 px-2.5 border-r border-[#E5E7EB] align-top break-words">
-                  {isPrintMode || !canViewProfile ? (
-                    <div className="text-[11.5px] font-semibold text-[#1C1917] leading-snug">
-                      {r.fullName}
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => onSelectEmployee(r.employeeId)}
-                      className="text-[13px] font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left leading-snug block print:text-[11px] print:no-underline"
+                <td className="py-2 px-2.5 border-r border-[#E5E7EB] align-middle">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={`sheet-emp-photo-box shrink-0 rounded border border-[#D6D3D1] bg-[#F3F4F6] overflow-hidden flex items-center justify-center ${
+                        isPrintMode ? 'w-7 h-7' : 'w-8 h-8 print:w-7 print:h-7'
+                      }`}
                     >
-                      {r.fullName}
-                    </button>
-                  )}
-                  <div
-                    className={`${
-                      isPrintMode ? 'text-[9.5px]' : 'text-[11px] print:text-[9.5px]'
-                    } font-salary-num font-normal text-[#78716C] leading-tight mt-0.5`}
-                  >
-                    ID: {displayEmpCode}
-                  </div>
-                  <div
-                    className={`${
-                      isPrintMode ? 'text-[9.5px]' : 'text-[11px] print:text-[9.5px]'
-                    } font-normal text-[#57534E] leading-tight mt-0.5`}
-                  >
-                    বিভাগ: {r.departmentName || 'অনির্ধারিত'}
-                  </div>
-                  {r.isTerminated && (
-                    <div className="text-[9.5px] text-[#B45309] font-medium leading-tight mt-0.5">
-                      অব্যাহতি: {r.lastWorkingDay || r.terminationDate}
+                      {r.photoUrl && String(r.photoUrl).trim() && !failedPhotoIds.has(r.employeeId) ? (
+                        <img
+                          src={String(r.photoUrl).trim()}
+                          alt={r.fullName}
+                          crossOrigin="anonymous"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedPhotoIds((prev) => new Set(prev).add(r.employeeId))
+                          }
+                          className="sheet-emp-photo w-full h-full object-cover object-top block"
+                        />
+                      ) : (
+                        <User className="w-4 h-4 text-[#78716C]" strokeWidth={1.7} />
+                      )}
                     </div>
-                  )}
+                    <div className="min-w-0 flex-1 break-words">
+                      {isPrintMode || !canViewProfile ? (
+                        <div className="text-[11.5px] font-semibold text-[#1C1917] leading-snug">
+                          {r.fullName}
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => onSelectEmployee(r.employeeId)}
+                          className="text-[13px] font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left leading-snug block print:text-[11px] print:no-underline"
+                        >
+                          {r.fullName}
+                        </button>
+                      )}
+                      <div
+                        className={`${
+                          isPrintMode ? 'text-[9.5px]' : 'text-[11px] print:text-[9.5px]'
+                        } font-salary-num font-normal text-[#78716C] leading-tight mt-0.5`}
+                      >
+                        ID: {displayEmpCode}
+                      </div>
+                      <div
+                        className={`${
+                          isPrintMode ? 'text-[9.5px]' : 'text-[11px] print:text-[9.5px]'
+                        } font-normal text-[#57534E] leading-tight mt-0.5`}
+                      >
+                        বিভাগ: {r.departmentName || 'অনির্ধারিত'}
+                      </div>
+                      {r.isTerminated && (
+                        <div className="text-[9.5px] text-[#B45309] font-medium leading-tight mt-0.5">
+                          অব্যাহতি: {r.lastWorkingDay || r.terminationDate}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </td>
                 <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-medium text-[#1C1917] whitespace-nowrap">
                   {(Number(r.basicSalary) || 0).toLocaleString('en-IN')}
@@ -546,10 +585,23 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                   {(Number(r.dailySalary) || 0).toLocaleString('en-IN')}
                 </td>
                 <td className="py-2 px-2 border-r border-[#E5E7EB] text-center font-salary-num font-semibold text-[#1C1917] whitespace-nowrap">
-                  {monthTotalDays} দিন
+                  <div>{monthTotalDays} দিন</div>
+                  {!isPrintMode && (
+                    <div className="text-[10px] font-medium text-[#57534E] leading-tight mt-0.5 no-print">
+                      বেতনযোগ্য: <span className="font-semibold text-[#14532D]">{Number(r.totalDays) || 0}</span>
+                      {Number(r.totalAbsenceDays) > 0 && (
+                        <span className="text-[#B91C1C]"> · অনুপস্থিত: {Number(r.totalAbsenceDays)}</span>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="py-2 px-2 border-r border-[#E5E7EB] text-center font-salary-num font-medium text-[#1C1917] whitespace-nowrap">
-                  {monthFridays} টি
+                  <div>{monthFridays} টি</div>
+                  {!isPrintMode && (
+                    <div className="text-[10px] font-normal text-[#57534E] leading-tight mt-0.5 no-print">
+                      যোগ্য: {Number(r.fridayExtraPayableDays ?? r.fridayOvertimeDays) || 0}
+                    </div>
+                  )}
                 </td>
                 <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-medium text-[#14532D] whitespace-nowrap">
                   {(Number(r.monthlyBonus) || 0).toLocaleString('en-IN')} ৳
@@ -699,53 +751,16 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
               <h2 className="text-lg font-bold text-[#1C1917]">
                 মাসিক সেলারি শিট ও ওভারটাইম ক্যালকুলেশন
               </h2>
-              {isSyncedWithSelection && sheetData?.hasFinalizedSnapshot && viewMode === 'snapshot' && (
+              {isSyncedWithSelection && sheetData?.hasFinalizedSnapshot && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-[#14532D] bg-[#F0FDF4] border border-[#BBF7D0] rounded">
                   <Lock className="w-3 h-3" />
-                  <span>সংরক্ষিত স্ন্যাপশট (ফাইনালাইজড)</span>
-                </span>
-              )}
-              {isSyncedWithSelection && viewMode === 'live' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded">
-                  <RefreshCw className="w-3 h-3" />
-                  <span>লাইভ প্রিভিউ (অসংরক্ষিত পরিবর্তনসহ)</span>
+                  <span>অনুমোদিত</span>
                 </span>
               )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {canRecalcLive &&
-              (isSyncedWithSelection && sheetData?.hasFinalizedSnapshot && viewMode === 'snapshot' ? (
-                <button
-                  onClick={() => setViewMode('live')}
-                  className="px-3 py-2 text-xs font-medium text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
-                  title="বর্তমান কর্মচারী প্রোফাইল ও হাজিরার ভিত্তিতে পুনরায় হিসাব করুন"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>পুনরায় হিসাব (Live)</span>
-                </button>
-              ) : viewMode === 'live' ? (
-                <button
-                  onClick={() => setViewMode('snapshot')}
-                  className="px-3 py-2 text-xs font-medium text-[#14532D] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>সংরক্ষিত স্ন্যাপশটে ফিরুন</span>
-                </button>
-              ) : null)}
-
-            {canReopen && isSyncedWithSelection && sheetData?.hasFinalizedSnapshot && (
-              <button
-                onClick={() => setReopenConfirmOpen(true)}
-                disabled={reopening || loading}
-                className="px-3.5 py-2 text-xs font-semibold text-[#B45309] bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#FDE68A] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
-              >
-                <Unlock className="w-4 h-4" />
-                <span>{reopening ? 'খোলা হচ্ছে...' : 'পুনরায় খুলুন (Reopen)'}</span>
-              </button>
-            )}
-
             {canFinalize && (
               <button
                 onClick={handleSaveSheet}
@@ -753,7 +768,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                 className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
               >
                 <Save className="w-4 h-4 text-[#14532D]" />
-                <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'সেলারি শিট সংরক্ষণ'}</span>
+                <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'সেলারি শিট অনুমোদন ও সংরক্ষণ'}</span>
               </button>
             )}
 
@@ -844,10 +859,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
             </label>
             <select
               value={month}
-              onChange={(e) => {
-                setViewMode('snapshot');
-                setMonth(Number(e.target.value));
-              }}
+              onChange={(e) => setMonth(Number(e.target.value))}
               className="w-full px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
             >
               {BENGALI_MONTHS.map((m) => (
@@ -864,10 +876,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
             </label>
             <select
               value={year}
-              onChange={(e) => {
-                setViewMode('snapshot');
-                setYear(Number(e.target.value));
-              }}
+              onChange={(e) => setYear(Number(e.target.value))}
               className="w-full px-3 py-2 text-xs border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917] font-mono-num"
             >
               {[...getSelectableYears(year)].map((yr) => (
@@ -912,6 +921,35 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Data Load Error / Missing Source Warning Banner (No Print) */}
+      {isSyncedWithSelection &&
+        Array.isArray(sheetData?.dataLoadWarnings) &&
+        sheetData.dataLoadWarnings.length > 0 && (
+          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-4 text-xs text-[#991B1B] space-y-1 no-print">
+            <div className="font-bold flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>ডেটা লোড ত্রুটি — অনুগ্রহ করে যাচাই করুন (ভুলবশত ৳0 হিসেবে বিবেচনা করবেন না):</span>
+            </div>
+            {sheetData.dataLoadWarnings.map((w: string, idx: number) => (
+              <div key={idx} className="pl-5">· {w}</div>
+            ))}
+          </div>
+        )}
+
+      {/* Pending Advances / Snapshot Verification Info Banners (No Print) */}
+      {isSyncedWithSelection && Number(sheetData?.pendingAdvanceEmployeesCount || 0) > 0 && (
+        <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-lg p-3.5 text-xs text-[#92400E] flex items-start gap-2 no-print">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+          <span>
+            এই মাসে <strong>{sheetData.pendingAdvanceEmployeesCount} জন</strong> কর্মচারীর মোট{' '}
+            <strong className="font-mono-num">
+              ৳{Number(sheetData.totalPendingAdvanceAmount || 0).toLocaleString('en-IN')}
+            </strong>{' '}
+            অগ্রিম টাকা এখনো <strong>Pending (অনুমোদনের অপেক্ষায়)</strong> অবস্থায় আছে, তাই তা বেতন থেকে কর্তন করা হয়নি। অগ্রিম অনুমোদন হলে এখানে ও Salary Slip-এ স্বয়ংক্রিয়ভাবে দেখাবে।
+          </span>
+        </div>
+      )}
 
       {/* Pre-Finalization Validation Warning Banner (No Print) */}
       {isSyncedWithSelection &&
@@ -1068,19 +1106,6 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         onCancel={() => setFinalizeConfirmOpen(false)}
         onConfirm={executeSaveSheet}
         loading={saving}
-      />
-
-      <ConfirmDialog
-        open={reopenConfirmOpen}
-        title="বেতন শিট পুনরায় খোলা নিশ্চিত করুন"
-        message={`আপনি কি নিশ্চিতভাবে ${getMonthLabel(month)} ${year}-এর চূড়ান্তকৃত বেতন শিট পুনরায় খুলতে (Reopen) চান? এতে সংরক্ষিত স্ন্যাপশট মুছে যাবে এবং লাইভ হিসাব চালু হবে।`}
-        confirmLabel="হ্যাঁ, পুনরায় খুলুন"
-        cancelLabel="বাতিল"
-        onCancel={() => {
-          if (!reopening) setReopenConfirmOpen(false);
-        }}
-        onConfirm={handleConfirmReopenSheet}
-        loading={reopening}
       />
       </>
       )}

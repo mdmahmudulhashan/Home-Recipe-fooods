@@ -268,24 +268,24 @@ export const SalarySlipCard: React.FC<SalarySlipCardProps> = ({
         {[
           {
             label: 'মোট বেতনের দিন',
-            value: `${Number(slip.totalDays) || 0} দিন`,
+            value: `${Number.isFinite(Number(slip.totalDays)) ? Number(slip.totalDays) : 0} দিন`,
           },
           {
             label: 'মাসিক বোনাস',
-            value: formatSlipTaka(slip.monthlyBonus),
+            value: formatSlipTaka(slip.monthlyBonus ?? 0),
           },
           {
             label: 'মোট বেতন',
-            value: formatSlipTaka(slip.grossSalary),
+            value: formatSlipTaka(slip.grossSalary ?? 0),
             boldValue: true,
           },
           {
             label: 'অগ্রিম টাকা',
-            value: formatSlipTaka(slip.totalAdvance),
+            value: formatSlipTaka(slip.totalAdvance ?? 0),
           },
           {
             label: 'নাস্তার বিল',
-            value: formatSlipTaka(slip.totalSnack),
+            value: formatSlipTaka(slip.totalSnack ?? 0),
           },
         ].map((item, idx, arr) => (
           <div

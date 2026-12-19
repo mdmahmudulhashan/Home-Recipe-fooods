@@ -204,6 +204,26 @@
     page-break-inside: avoid !important;
   }
 
+  .print-table .sheet-emp-photo-box {
+    width: 7.5mm !important;
+    height: 7.5mm !important;
+    min-width: 7.5mm !important;
+    min-height: 7.5mm !important;
+    border: 0.5pt solid #94A3B8 !important;
+    border-radius: 1mm !important;
+    overflow: hidden !important;
+    flex-shrink: 0 !important;
+    background-color: #F3F4F6 !important;
+  }
+
+  .print-table .sheet-emp-photo {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    object-position: top center !important;
+    display: block !important;
+  }
+
   .print-signature-section {
     break-inside: avoid !important;
     page-break-inside: avoid !important;

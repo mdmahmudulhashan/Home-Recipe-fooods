@@ -15,17 +15,17 @@ const MAX_PAGE_CONTENT_HEIGHT_PX = 716;
 
 export const SALARY_COLUMN_WIDTHS = [
   '3.5%',  // ক্রমিক
-  '20.5%', // কর্মচারীর নাম
-  '7.5%',  // মূল বেতন
+  '21.5%', // কর্মচারীর নাম (বাম পাশে বর্গাকার প্রোফাইল ছবিসহ)
+  '7.0%',  // মূল বেতন
   '6.8%',  // দৈনিক বেতন
   '7.2%',  // মাসের কার্যদিবস
   '6.2%',  // মোট শুক্রবার
   '7.3%',  // মাসিক বোনাস
   '8.5%',  // মোট Salary
   '6.5%',  // অগ্রিম
-  '6%',    // নাস্তা
-  '10%',   // সর্বশেষ প্রদেয় বেতন
-  '10%',   // গ্রহণকারীর স্বাক্ষর
+  '6.0%',  // নাস্তা
+  '10.0%', // সর্বশেষ প্রদেয় বেতন
+  '9.5%',  // গ্রহণকারীর স্বাক্ষর
 ] as const;
 
 export interface SalaryPdfExportInput {
@@ -137,26 +137,134 @@ function buildTheadHtml(): string {
   `;
 }
 
-function buildRowHtml(r: any, idx: number, input: SalaryPdfExportInput): string {
+const SHEET_NEUTRAL_USER_SVG = `
+  <svg viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;display:block;">
+    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+    <circle cx="12" cy="7" r="4"></circle>
+  </svg>
+`;
+
+/**
+ * Offscreen square cover-crop helper matching object-fit: cover + object-position: top center.
+ * Prevents html2canvas stretching and gracefully returns null if CORS blocks canvas export.
+ */
+function cropSheetPhotoToSquareDataUrl(img: HTMLImageElement, targetPx = 128): string | null {
+  try {
+    const natW = img.naturalWidth;
+    const natH = img.naturalHeight;
+    if (!natW || !natH) return null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetPx;
+    canvas.height = targetPx;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#F3F4F6';
+    ctx.fillRect(0, 0, targetPx, targetPx);
+
+    let sX = 0;
+    let sY = 0;
+    let sW = natW;
+    let sH = natH;
+
+    if (natW > natH) {
+      sW = natH;
+      sX = Math.round((natW - sW) / 2);
+    } else if (natH > natW) {
+      sH = natW;
+      sY = Math.round((natH - sH) * 0.14);
+    }
+
+    ctx.drawImage(img, sX, sY, sW, sH, 0, 0, targetPx, targetPx);
+    return canvas.toDataURL('image/jpeg', 0.9);
+  } catch {
+    return null;
+  }
+}
+
+async function resolvePreparedPhotoMap(rows: any[]): Promise<Record<string, string>> {
+  const uniqueUrls = Array.from(
+    new Set(
+      rows
+        .map((r) => String(r?.photoUrl || '').trim())
+        .filter((u) => u.length > 0)
+    )
+  );
+  const result: Record<string, string> = {};
+  if (uniqueUrls.length === 0) return result;
+
+  // Load in modest concurrency batches so large payroll sheets stay fast and safe
+  const concurrency = 12;
+  for (let i = 0; i < uniqueUrls.length; i += concurrency) {
+    const slice = uniqueUrls.slice(i, i + concurrency);
+    await Promise.all(
+      slice.map(
+        (url) =>
+          new Promise<void>((resolve) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.referrerPolicy = 'no-referrer';
+            let settled = false;
+            const done = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve();
+            };
+            const timer = setTimeout(done, 4000);
+            img.onload = () => {
+              const cropped = cropSheetPhotoToSquareDataUrl(img, 128);
+              if (cropped) {
+                result[url] = cropped;
+              }
+              done();
+            };
+            img.onerror = done;
+            img.src = url;
+          })
+      )
+    );
+  }
+  return result;
+}
+
+function buildRowHtml(
+  r: any,
+  idx: number,
+  input: SalaryPdfExportInput,
+  photoDataMap: Record<string, string>
+): string {
   const monthTotalDays = Number(r.totalCalendarDays) || input.totalCalendarDays;
   const monthFridays = Number(r.totalFridaysInMonth) || input.totalFridays;
   const displayEmpCode = r.officialEmployeeNumber || r.employeeCode || '';
   const rowBg = r.isTerminated ? '#FFFBEB' : '#FFFFFF';
   const tdBase = `border:1px solid #44403C;padding:5px 6px;vertical-align:middle;background:${rowBg};color:#1C1917;line-height:1.28;`;
   const numFont = 'font-family:"Inter","Hind Siliguri","Noto Sans Bengali",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;';
+  const rawPhotoUrl = String(r.photoUrl || '').trim();
+  const preparedPhotoSrc = rawPhotoUrl ? photoDataMap[rawPhotoUrl] : '';
+
+  const photoHtml = preparedPhotoSrc
+    ? `<img src="${escapeHtml(preparedPhotoSrc)}" alt="${escapeHtml(r.fullName)}" style="width:30px;height:30px;display:block;border-radius:4px;border:1px solid #CBD5E1;object-fit:cover;object-position:top center;" />`
+    : `<div style="width:30px;height:30px;border-radius:4px;border:1px solid #CBD5E1;background:#F3F4F6;display:flex;align-items:center;justify-content:center;">${SHEET_NEUTRAL_USER_SVG}</div>`;
 
   return `
     <tr data-row-idx="${idx}">
       <td style="${tdBase}${numFont}text-align:center;font-size:11px;font-weight:500;color:#57534E;">${idx + 1}</td>
-      <td style="${tdBase}text-align:left;vertical-align:top;word-wrap:break-word;overflow-wrap:break-word;">
-        <div style="font-size:12px;font-weight:600;color:#1C1917;line-height:1.3;">${escapeHtml(r.fullName)}</div>
-        <div style="font-size:10px;font-weight:400;color:#78716C;margin-top:1px;${numFont}">ID: ${escapeHtml(displayEmpCode)}</div>
-        <div style="font-size:10px;font-weight:400;color:#57534E;margin-top:1px;">বিভাগ: ${escapeHtml(r.departmentName || 'অনির্ধারিত')}</div>
-        ${
-          r.isTerminated
-            ? `<div style="font-size:9.5px;font-weight:500;color:#B45309;margin-top:1px;">অব্যাহতি: ${escapeHtml(r.lastWorkingDay || r.terminationDate)}</div>`
-            : ''
-        }
+      <td style="${tdBase}text-align:left;vertical-align:middle;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <div style="width:30px;height:30px;min-width:30px;min-height:30px;flex-shrink:0;overflow:hidden;border-radius:4px;">${photoHtml}</div>
+          <div style="min-width:0;flex:1;word-wrap:break-word;overflow-wrap:break-word;">
+            <div style="font-size:11.5px;font-weight:600;color:#1C1917;line-height:1.3;">${escapeHtml(r.fullName)}</div>
+            <div style="font-size:9.8px;font-weight:400;color:#78716C;margin-top:1px;${numFont}">ID: ${escapeHtml(displayEmpCode)}</div>
+            <div style="font-size:9.8px;font-weight:400;color:#57534E;margin-top:1px;">বিভাগ: ${escapeHtml(r.departmentName || 'অনির্ধারিত')}</div>
+            ${
+              r.isTerminated
+                ? `<div style="font-size:9.3px;font-weight:500;color:#B45309;margin-top:1px;">অব্যাহতি: ${escapeHtml(r.lastWorkingDay || r.terminationDate)}</div>`
+                : ''
+            }
+          </div>
+        </div>
       </td>
       <td style="${tdBase}${numFont}text-align:right;font-size:11px;font-weight:500;">${(Number(r.basicSalary) || 0).toLocaleString('en-IN')}</td>
       <td style="${tdBase}${numFont}text-align:right;font-size:11px;font-weight:500;color:#57534E;">${(Number(r.dailySalary) || 0).toLocaleString('en-IN')}</td>
@@ -257,7 +365,8 @@ export async function exportSalarySheetToLegalLandscapePdf(
   document.body.appendChild(stage);
 
   try {
-    const rowHtmls = input.rows.map((r, idx) => buildRowHtml(r, idx, input));
+    const photoDataMap = await resolvePreparedPhotoMap(input.rows);
+    const rowHtmls = input.rows.map((r, idx) => buildRowHtml(r, idx, input, photoDataMap));
     const colGroup = buildColGroupHtml();
     const thead = buildTheadHtml();
     const tfoot = buildTfootHtml(input);

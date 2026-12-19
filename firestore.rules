@@ -318,6 +318,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'employeeId', 'departmentId', 'date', 'item', 'quantity', 'amount',
+          'grossAmount', 'discountPercent', 'discountAmount', 'netAmount',
           'remarks', 'addedBy', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         data.employeeId is number &&
@@ -326,6 +327,10 @@ service cloud.firestore {
         data.item is string && data.item.size() >= 1 && data.item.size() <= 300 &&
         data.quantity is number && data.quantity >= 1 &&
         data.amount is number && data.amount >= 0 &&
+        (!('grossAmount' in data) || (data.grossAmount is number && data.grossAmount >= 0)) &&
+        (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100)) &&
+        (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0)) &&
+        (!('netAmount' in data) || (data.netAmount is number && data.netAmount >= 0)) &&
         data.remarks is string && data.remarks.size() <= 500 &&
         data.addedBy is string && data.addedBy.size() <= 200 &&
         data.createdBy is string && data.createdBy.size() <= 128 &&

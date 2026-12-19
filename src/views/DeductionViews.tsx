@@ -15,6 +15,13 @@ import {
   employeeService,
   departmentService,
 } from '../services/firebaseServices.ts';
+import {
+  DEFAULT_SNACK_DISCOUNT_PERCENT,
+  calculateSnackDiscount,
+  normalizeLooseYMD,
+  previewSnackDiscount,
+  resolveSnackRecordAmounts,
+} from '../shared/snackDiscount.ts';
 
 interface DeductionProps {
   onSelectEmployee: (id: number) => void;
@@ -45,6 +52,9 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
   const [itemDescription, setItemDescription] = useState('বিকালের নাস্তা');
   const [quantity, setQuantity] = useState('1');
   const [amount, setAmount] = useState('50');
+  const [discountPercent, setDiscountPercent] = useState(
+    String(DEFAULT_SNACK_DISCOUNT_PERCENT)
+  );
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -77,14 +87,34 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
 
   const filteredSnacks = useMemo(() => {
     return snacksList.filter((s) => {
-      if (!String(s.date || '').startsWith(ymPrefix)) return false;
+      if (!normalizeLooseYMD(s.date).startsWith(ymPrefix)) return false;
       if (deptFilter !== 'ALL' && String(s.departmentId) !== deptFilter) return false;
       if (empFilter !== 'ALL' && String(s.employeeId) !== empFilter) return false;
       return true;
     });
   }, [snacksList, ymPrefix, deptFilter, empFilter]);
 
-  const totalSnackAmount = filteredSnacks.reduce((sum, s) => sum + Number(s.amount || 0), 0);
+  const snackTotals = useMemo(() => {
+    let gross = 0;
+    let discount = 0;
+    let net = 0;
+    for (const s of filteredSnacks) {
+      const r = resolveSnackRecordAmounts(s);
+      gross += r.grossAmount;
+      discount += r.discountAmount;
+      net += r.netAmount;
+    }
+    return {
+      gross: Math.round(gross),
+      discount: Math.round(discount),
+      net: Math.round(net),
+    };
+  }, [filteredSnacks]);
+
+  const liveDiscountPreview = useMemo(
+    () => previewSnackDiscount(amount, discountPercent),
+    [amount, discountPercent]
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,19 +140,23 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
       return;
     }
     const parsedQty = Math.round(Number(quantity));
-    const parsedAmount = Number(amount);
     if (!Number.isFinite(parsedQty) || parsedQty < 1) {
       const msg = 'পরিমাণ অবশ্যই কমপক্ষে ১ হতে হবে।';
       setModalError(msg);
       showToast(msg, 'error');
       return;
     }
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      const msg = 'টাকার পরিমাণ অবশ্যই ০ এর বেশি হতে হবে।';
+
+    let computedDiscount;
+    try {
+      computedDiscount = calculateSnackDiscount(amount, discountPercent);
+    } catch (calcErr: any) {
+      const msg = calcErr?.message || 'টাকার পরিমাণ বা ডিসকাউন্ট সঠিক নয়।';
       setModalError(msg);
       showToast(msg, 'error');
       return;
     }
+
     setSubmitting(true);
     try {
       if (editingId) {
@@ -130,7 +164,11 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
           date,
           itemDescription: trimmedDesc,
           quantity: parsedQty,
-          amount: parsedAmount,
+          grossAmount: computedDiscount.grossAmount,
+          discountPercent: computedDiscount.discountPercent,
+          discountAmount: computedDiscount.discountAmount,
+          netAmount: computedDiscount.netAmount,
+          amount: computedDiscount.netAmount,
           remarks: remarks.trim(),
         });
         showToast('নাস্তা ক্রয়ের তথ্য আপডেট করা হয়েছে।');
@@ -140,7 +178,11 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
           date,
           itemDescription: trimmedDesc,
           quantity: parsedQty,
-          amount: parsedAmount,
+          grossAmount: computedDiscount.grossAmount,
+          discountPercent: computedDiscount.discountPercent,
+          discountAmount: computedDiscount.discountAmount,
+          netAmount: computedDiscount.netAmount,
+          amount: computedDiscount.netAmount,
           remarks: remarks.trim(),
         });
         showToast('নাস্তা ক্রয়ের রেকর্ড সফলভাবে সংরক্ষণ করা হয়েছে।');
@@ -152,6 +194,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
       }
       setModalOpen(false);
       await loadData();
+      window.dispatchEvent(new Event('hr-employee-updated'));
     } catch (err: any) {
       const msg = err?.message || 'নাস্তা ক্রয়ের রেকর্ড সংরক্ষণ করতে সমস্যা হয়েছে।';
       setModalError(msg);
@@ -169,6 +212,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
       showToast('নাস্তা ক্রয়ের রেকর্ড মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await loadData();
+      window.dispatchEvent(new Event('hr-employee-updated'));
     } catch (err: any) {
       showToast(err?.message || 'নাস্তা ক্রয়ের রেকর্ড মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);
@@ -186,12 +230,17 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
               নাস্তা ক্রয় ব্যবস্থাপনা (Snack Purchase)
             </h2>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-3.5 py-1.5 text-right">
-              <div className="text-[11px] text-[#57534E]">নির্বাচিত মাসের মোট নাস্তা</div>
+              <div className="text-[11px] text-[#57534E]">মোট নেট নাস্তার বিল (সেলারিতে কর্তন)</div>
               <div className="text-sm font-bold font-mono-num text-[#B91C1C]">
-                {formatTaka(totalSnackAmount)}
+                {formatTaka(snackTotals.net)}
               </div>
+              {snackTotals.discount > 0 && (
+                <div className="text-[10px] font-mono-num text-[#14532D]">
+                  মোট {formatTaka(snackTotals.gross)} − ছাড় {formatTaka(snackTotals.discount)}
+                </div>
+              )}
             </div>
             {canAddSnack && (
               <button
@@ -204,6 +253,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                   setItemDescription('নাস্তা ক্রয়');
                   setQuantity('1');
                   setAmount('50');
+                  setDiscountPercent(String(DEFAULT_SNACK_DISCOUNT_PERCENT));
                   setRemarks('');
                   setModalError('');
                   setModalOpen(true);
@@ -279,7 +329,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left text-sm min-w-[880px]">
               <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-xs font-semibold text-[#57534E]">
                 <tr>
                   <th className="py-3 px-4">কর্মচারী</th>
@@ -287,7 +337,9 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                   <th className="py-3 px-4">তারিখ</th>
                   <th className="py-3 px-4">আইটেম / বিবরণ</th>
                   <th className="py-3 px-4 text-right">পরিমাণ</th>
-                  <th className="py-3 px-4 text-right">টাকার পরিমাণ</th>
+                  <th className="py-3 px-4 text-right">মোট মূল্য</th>
+                  <th className="py-3 px-4 text-right">ডিসকাউন্ট</th>
+                  <th className="py-3 px-4 text-right">নেট বিল</th>
                   <th className="py-3 px-4">মন্তব্য</th>
                   <th className="py-3 px-4">যুক্ত করেছেন</th>
                   {(canEditSnack || canDeleteSnack) && (
@@ -296,70 +348,89 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
-                {filteredSnacks.map((sn) => (
-                  <tr key={sn.id} className="hover:bg-[#FAF9F6] transition-colors">
-                    <td className="py-3 px-4">
-                      {canViewProfile ? (
-                        <button
-                          onClick={() => onSelectEmployee(sn.employeeId)}
-                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                        >
-                          {sn.employeeName}
-                        </button>
-                      ) : (
-                        <div className="font-semibold text-[#1C1917]">{sn.employeeName}</div>
-                      )}
-                      <div className="text-[11px] font-mono-num text-[#78716C]">
-                        {sn.employeeCode}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#57534E]">{sn.departmentName}</td>
-                    <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{sn.date}</td>
-                    <td className="py-3 px-4 text-xs font-medium text-[#1C1917]">
-                      {sn.itemDescription}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-xs text-[#1C1917]">
-                      {sn.quantity}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#1C1917]">
-                      {formatTaka(sn.amount)}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#57534E]">{sn.remarks || '-'}</td>
-                    <td className="py-3 px-4 text-xs text-[#57534E]">{sn.addedByName}</td>
-                    {(canEditSnack || canDeleteSnack) && (
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {canEditSnack && (
-                            <button
-                              onClick={() => {
-                                setEditingId(sn.id);
-                                setEmployeeId(String(sn.employeeId));
-                                setDate(sn.date);
-                                setItemDescription(sn.itemDescription);
-                                setQuantity(String(sn.quantity));
-                                setAmount(String(sn.amount));
-                                setRemarks(sn.remarks || '');
-                                setModalError('');
-                                setModalOpen(true);
-                              }}
-                              className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
-                            >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-                          )}
-                          {canDeleteSnack && (
-                            <button
-                              onClick={() => setDeleteTarget(sn)}
-                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
+                {filteredSnacks.map((sn) => {
+                  const resolved = resolveSnackRecordAmounts(sn);
+                  return (
+                    <tr key={sn.id} className="hover:bg-[#FAF9F6] transition-colors">
+                      <td className="py-3 px-4">
+                        {canViewProfile ? (
+                          <button
+                            onClick={() => onSelectEmployee(sn.employeeId)}
+                            className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                          >
+                            {sn.employeeName}
+                          </button>
+                        ) : (
+                          <div className="font-semibold text-[#1C1917]">{sn.employeeName}</div>
+                        )}
+                        <div className="text-[11px] font-mono-num text-[#78716C]">
+                          {sn.employeeCode}
                         </div>
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{sn.departmentName}</td>
+                      <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{sn.date}</td>
+                      <td className="py-3 px-4 text-xs font-medium text-[#1C1917]">
+                        {sn.itemDescription}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs text-[#1C1917]">
+                        {sn.quantity}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs text-[#57534E]">
+                        {formatTaka(resolved.grossAmount)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs text-[#14532D]">
+                        {resolved.discountPercent > 0 ? (
+                          <div>
+                            <div className="font-semibold">{resolved.discountPercent}%</div>
+                            <div className="text-[10px]">−{formatTaka(resolved.discountAmount)}</div>
+                          </div>
+                        ) : (
+                          <span className="text-[#78716C]">0%</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num font-bold text-[#B91C1C]">
+                        {formatTaka(resolved.netAmount)}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{sn.remarks || '-'}</td>
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{sn.addedByName}</td>
+                      {(canEditSnack || canDeleteSnack) && (
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            {canEditSnack && (
+                              <button
+                                onClick={() => {
+                                  const editResolved = resolveSnackRecordAmounts(sn);
+                                  setEditingId(sn.id);
+                                  setEmployeeId(String(sn.employeeId));
+                                  setDate(sn.date);
+                                  setItemDescription(sn.itemDescription);
+                                  setQuantity(String(sn.quantity));
+                                  // Always load GROSS amount and stored discount % (0% for legacy records)
+                                  setAmount(String(editResolved.grossAmount));
+                                  setDiscountPercent(String(editResolved.discountPercent));
+                                  setRemarks(sn.remarks || '');
+                                  setModalError('');
+                                  setModalOpen(true);
+                                }}
+                                className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canDeleteSnack && (
+                              <button
+                                onClick={() => setDeleteTarget(sn)}
+                                className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -426,12 +497,13 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-semibold text-[#1C1917] mb-1">পরিমাণ (Quantity)</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">পরিমাণ (Qty)</label>
                   <input
                     type="number"
                     min="1"
+                    step="1"
                     required
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
@@ -439,16 +511,66 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-[#1C1917] mb-1">টাকা (Amount ৳) *</label>
+                  <label className="block font-semibold text-[#1C1917] mb-1">মোট মূল্য (৳) *</label>
                   <input
                     type="number"
-                    min="1"
+                    min="0.01"
+                    step="any"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
                   />
                 </div>
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">ডিসকাউন্ট (%) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="any"
+                    required
+                    value={discountPercent}
+                    onChange={(e) => setDiscountPercent(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num"
+                  />
+                </div>
+              </div>
+
+              {/* Live Discount Calculation Preview */}
+              <div className="rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] p-3 space-y-1.5">
+                {liveDiscountPreview.errorMessage ? (
+                  <div className="text-[11px] font-semibold text-[#B91C1C]">
+                    {liveDiscountPreview.errorMessage}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-[#57534E]">
+                      <span>মোট নাস্তার মূল্য</span>
+                      <span className="font-mono-num font-medium text-[#1C1917]">
+                        {formatTaka(liveDiscountPreview.grossAmount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#57534E]">
+                      <span>ডিসকাউন্ট (%)</span>
+                      <span className="font-mono-num font-semibold text-[#14532D]">
+                        {liveDiscountPreview.discountPercent}%
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#57534E]">
+                      <span>ডিসকাউন্টের টাকা</span>
+                      <span className="font-mono-num font-semibold text-[#14532D]">
+                        −{formatTaka(liveDiscountPreview.discountAmount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between pt-1.5 border-t border-[#BBF7D0] font-bold text-[#1C1917]">
+                      <span>সর্বশেষ নাস্তার বিল (সেলারিতে কর্তন)</span>
+                      <span className="font-mono-num text-sm text-[#B91C1C]">
+                        {formatTaka(liveDiscountPreview.netAmount)}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div>
@@ -472,7 +594,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || Boolean(liveDiscountPreview.errorMessage)}
                   className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
                   {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
@@ -557,7 +679,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
 
   const filteredAdvances = useMemo(() => {
     return advancesList.filter((a) => {
-      if (!String(a.date || '').startsWith(ymPrefix)) return false;
+      if (!normalizeLooseYMD(a.date).startsWith(ymPrefix)) return false;
       if (deptFilter !== 'ALL' && String(a.departmentId) !== deptFilter) return false;
       if (empFilter !== 'ALL' && String(a.employeeId) !== empFilter) return false;
       return true;
@@ -631,6 +753,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
       }
       setModalOpen(false);
       await loadData();
+      window.dispatchEvent(new Event('hr-employee-updated'));
     } catch (err: any) {
       const msg = err?.message || 'অগ্রিম টাকার রেকর্ড সংরক্ষণ করতে সমস্যা হয়েছে।';
       setModalError(msg);
@@ -656,6 +779,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
           : 'অগ্রিম টাকার আবেদন বাতিল করা হয়েছে।'
       );
       await loadData();
+      window.dispatchEvent(new Event('hr-employee-updated'));
     } catch (err: any) {
       showToast(err?.message || 'অনুমোদনের অবস্থা পরিবর্তন করতে সমস্যা হয়েছে।', 'error');
     } finally {
@@ -671,6 +795,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
       showToast('অগ্রিম টাকার রেকর্ড মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await loadData();
+      window.dispatchEvent(new Event('hr-employee-updated'));
     } catch (err: any) {
       showToast(err?.message || 'অগ্রিম টাকার রেকর্ড মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);

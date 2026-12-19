@@ -110,8 +110,12 @@ export interface SalarySlipItem {
   grossSalary: number;
   totalAdvance: number;
   totalSnack: number;
+  totalSnackGross?: number;
+  totalSnackDiscount?: number;
   payableSalary: number;
   isFinalizedSnapshot?: boolean;
+  pendingAdvanceAmount?: number;
+  pendingAdvanceCount?: number;
   finalizedAt?: string;
   employmentStatus?: string;
   isTerminated?: boolean;
@@ -122,8 +126,9 @@ export function formatSlipMonthYear(month: number, year: number): string {
   return `${mLabel} ${year}`;
 }
 
-export function formatSlipTaka(amount: number | string | undefined): string {
-  const n = Math.round(Number(amount) || 0);
+export function formatSlipTaka(amount: number | string | null | undefined): string {
+  const parsed = Number(amount);
+  const n = Number.isFinite(parsed) ? Math.round(parsed) : 0;
   return `৳${n.toLocaleString('en-IN')}`;
 }
 

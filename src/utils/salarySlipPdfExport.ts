@@ -136,11 +136,15 @@ function buildSlipHtml(
     : NEUTRAL_USER_SVG;
 
   const rows = [
-    { label: 'মোট বেতনের দিন', value: `${Number(slip.totalDays) || 0} দিন`, bold: false },
-    { label: 'মাসিক বোনাস', value: formatSlipTaka(slip.monthlyBonus), bold: false },
-    { label: 'মোট বেতন', value: formatSlipTaka(slip.grossSalary), bold: true },
-    { label: 'অগ্রিম টাকা', value: formatSlipTaka(slip.totalAdvance), bold: false },
-    { label: 'নাস্তার বিল', value: formatSlipTaka(slip.totalSnack), bold: false },
+    {
+      label: 'মোট বেতনের দিন',
+      value: `${Number.isFinite(Number(slip.totalDays)) ? Number(slip.totalDays) : 0} দিন`,
+      bold: false,
+    },
+    { label: 'মাসিক বোনাস', value: formatSlipTaka(slip.monthlyBonus ?? 0), bold: false },
+    { label: 'মোট বেতন', value: formatSlipTaka(slip.grossSalary ?? 0), bold: true },
+    { label: 'অগ্রিম টাকা', value: formatSlipTaka(slip.totalAdvance ?? 0), bold: false },
+    { label: 'নাস্তার বিল', value: formatSlipTaka(slip.totalSnack ?? 0), bold: false },
   ];
 
   // Note: Strictly NO overflow:hidden, NO text-overflow:ellipsis, and NO -webkit-line-clamp

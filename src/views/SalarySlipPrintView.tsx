@@ -21,6 +21,7 @@ import { hasPermission } from '../shared/permissions.ts';
 import { BENGALI_MONTHS } from '../utils/formatters.ts';
 import { getDhakaNowParts, getSelectableYears } from '../shared/dhakaCalendar.ts';
 import { salaryService, departmentService } from '../services/firebaseServices.ts';
+import { usePayrollLiveSync } from '../hooks/usePayrollLiveSync.ts';
 import { SalarySlipCard } from '../components/SalarySlipCard.tsx';
 import {
   SLIP_LAYOUT,
@@ -68,6 +69,7 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
 
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
   const [slipData, setSlipData] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [previewSlip, setPreviewSlip] = useState<SalarySlipItem | null>(null);
@@ -78,7 +80,6 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
 
   const [failedThumbIds, setFailedThumbIds] = useState<Set<number>>(new Set());
   const fetchSeqRef = useRef(0);
-  const autoSwitchedRef = useRef<string>('');
 
   const loadDepartments = async () => {
     try {
@@ -100,6 +101,7 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
     }
     const seq = ++fetchSeqRef.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await salaryService.getSlips(
         apiFetch,
@@ -107,21 +109,20 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
         targetMonth,
         targetDept,
         'ALL',
-        false
+        false,
+        'live'
       );
       if (seq === fetchSeqRef.current) {
         setSlipData(res);
         setFailedThumbIds(new Set());
-        const key = `${targetYear}-${targetMonth}`;
-        if (autoSwitchedRef.current !== key) {
-          autoSwitchedRef.current = key;
-          setOnlyFinalized(Number(res?.finalizedCount || 0) > 0);
-        }
         setSelectedIds(new Set());
       }
     } catch (err: any) {
       if (seq === fetchSeqRef.current) {
-        showToast(err?.message || 'Salary Slip লোড করতে সমস্যা হয়েছে।', 'error');
+        const msg = err?.message || 'Salary Slip লোড করতে সমস্যা হয়েছে।';
+        setLoadError(msg);
+        setSlipData(null);
+        showToast(msg, 'error');
       }
     } finally {
       if (seq === fetchSeqRef.current) {
@@ -135,6 +136,14 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (initialYear && initialYear !== year) setYear(initialYear);
+    if (initialMonth && initialMonth !== month) setMonth(initialMonth);
+    if (initialDepartmentId && initialDepartmentId !== departmentId) {
+      setDepartmentId(initialDepartmentId);
+    }
+  }, [initialYear, initialMonth, initialDepartmentId]);
+
+  useEffect(() => {
     loadSlips(year, month, departmentId);
   }, [year, month, departmentId, canView]);
 
@@ -143,6 +152,15 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
     window.addEventListener('hr-employee-updated', onUpdated);
     return () => window.removeEventListener('hr-employee-updated', onUpdated);
   }, [year, month, departmentId]);
+
+  usePayrollLiveSync({
+    enabled: canView,
+    userRole: user?.role,
+    assignedDepartmentIds: user?.assignedDepartmentIds,
+    onDataChanged: () => {
+      loadSlips(year, month, departmentId);
+    },
+  });
 
   useEffect(() => {
     return () => {
@@ -385,7 +403,7 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-[#57534E] mt-1">
-                {formatSlipMonthYear(month, year)} · মোট কর্মচারী: {allRows.length} জন · চূড়ান্তকৃত স্ন্যাপশট:{' '}
+                {formatSlipMonthYear(month, year)} · মোট কর্মচারী: {allRows.length} জন · অনুমোদিত:{' '}
                 <span className="font-mono-num font-semibold text-[#14532D]">
                   {finalizedCount}
                 </span>{' '}
@@ -440,12 +458,29 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
             </div>
           </div>
 
-          {!loading && finalizedCount === 0 && allRows.length > 0 && (
+          {!loading &&
+            Array.isArray(slipData?.dataLoadWarnings) &&
+            slipData.dataLoadWarnings.length > 0 && (
+              <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] rounded-lg text-xs text-[#991B1B] space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>ডেটা লোড ত্রুটি — অনুগ্রহ করে যাচাই করুন (ভুলবশত ৳0 হিসেবে বিবেচনা করবেন না):</span>
+                </div>
+                {slipData.dataLoadWarnings.map((w: string, idx: number) => (
+                  <div key={idx} className="pl-5">· {w}</div>
+                ))}
+              </div>
+            )}
+
+          {!loading && Number(slipData?.pendingAdvanceEmployeesCount || 0) > 0 && (
             <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg text-xs text-[#92400E] flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
               <span>
-                {formatSlipMonthYear(month, year)}-এর বেতন এখনো চূড়ান্ত (Finalize) করা হয়নি। নিচে বর্তমান
-                হিসাবের খসড়া প্রিভিউ দেখানো হচ্ছে। চূড়ান্ত বেতন শিট সংরক্ষণের পর স্লিপে &quot;চূড়ান্তকৃত&quot; স্ন্যাপশট স্বয়ংক্রিয়ভাবে ব্যবহৃত হবে।
+                এই মাসে <strong>{slipData.pendingAdvanceEmployeesCount} জন</strong> কর্মচারীর মোট{' '}
+                <strong className="font-mono-num">
+                  ৳{Number(slipData.totalPendingAdvanceAmount || 0).toLocaleString('en-IN')}
+                </strong>{' '}
+                অগ্রিম টাকা এখনো <strong>Pending (অনুমোদনের অপেক্ষায়)</strong> আছে, তাই তা স্লিপে কর্তন করা হয়নি। অগ্রিম অনুমোদন হলে এখানে ও Salary Sheet-এ স্বয়ংক্রিয়ভাবে দেখাবে।
               </span>
             </div>
           )}
@@ -584,7 +619,7 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
                     onChange={(e) => setOnlyFinalized(e.target.checked)}
                     className="rounded border-[#D6D3D1] text-[#14532D]"
                   />
-                  <span>শুধু চূড়ান্তকৃত ({finalizedCount})</span>
+                  <span>শুধু অনুমোদিত ({finalizedCount})</span>
                 </label>
               )}
             </div>
@@ -624,6 +659,22 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
         {loading ? (
           <div className="bg-white border border-[#E5E7EB] rounded-lg p-12 text-center text-sm text-[#57534E]">
             Salary Slip ডেটা লোড হচ্ছে...
+          </div>
+        ) : loadError ? (
+          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-8 text-center space-y-3">
+            <AlertCircle className="w-7 h-7 text-[#DC2626] mx-auto" />
+            <div className="text-sm font-bold text-[#991B1B]">
+              Salary Slip ডেটা লোড করা যায়নি
+            </div>
+            <p className="text-xs text-[#7F1D1D]">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => loadSlips(year, month, departmentId)}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>আবার চেষ্টা করুন</span>
+            </button>
           </div>
         ) : filteredRows.length === 0 ? (
           <div className="bg-white border border-[#E5E7EB] rounded-lg p-12 text-center text-sm text-[#57534E]">
@@ -743,11 +794,11 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
                           {slip.isFinalizedSnapshot ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-[#F0FDF4] text-[#14532D] border border-[#BBF7D0] rounded">
                               <Lock className="w-2.5 h-2.5" />
-                              চূড়ান্তকৃত
+                              অনুমোদিত
                             </span>
                           ) : (
-                            <span className="inline-flex px-2 py-0.5 text-[10px] font-semibold bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] rounded">
-                              খসড়া
+                            <span className="inline-flex px-2 py-0.5 text-[10px] font-semibold bg-[#FAF9F6] text-[#57534E] border border-[#D6D3D1] rounded">
+                              চলমান
                             </span>
                           )}
                         </td>
