@@ -2,8 +2,8 @@
 
 @layer base {
   :root {
-    --font-sans: "Hind Siliguri", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: "JetBrains Mono", monospace;
+    --font-sans: "Hind Siliguri", "Noto Sans Bengali", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "Inter", "Hind Siliguri", "Noto Sans Bengali", monospace;
 
     --hr-canvas: #FAF9F6;
     --hr-surface: #FFFFFF;
@@ -32,7 +32,12 @@
 }
 
 .font-mono-num {
-  font-family: var(--font-mono);
+  font-family: "Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-salary-num {
+  font-family: "Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -55,18 +60,51 @@
   background: #A8A29E;
 }
 
-/* Print Layout for Salary Sheet */
+/* Legal Landscape Print Layout for Salary Sheet (8.5in x 14in Landscape) */
 @media print {
   @page {
-    size: A4 landscape;
-    margin: 8mm 10mm;
+    size: legal landscape;
+    margin: 8mm 9mm 11mm 9mm;
+    @bottom-right {
+      content: "পৃষ্ঠা " counter(page) " / " counter(pages);
+      font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif;
+      font-size: 8pt;
+      color: #57534E;
+    }
+    @bottom-left {
+      content: "হোম রেসিপি ফুডস্ · মাসিক সেলারি শিট";
+      font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif;
+      font-size: 8pt;
+      color: #57534E;
+    }
   }
 
+  html,
   body {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
+    font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  #root,
+  .app-print-root,
+  .app-print-content,
+  .app-print-main {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
   }
 
   .no-print {
@@ -84,18 +122,48 @@
     padding: 0 !important;
     box-shadow: none !important;
     border: none !important;
+    background: #ffffff !important;
+  }
+
+  .print-sheet-header {
+    padding-bottom: 6px !important;
+    margin-bottom: 8px !important;
+    border-bottom: 1.5px solid #1C1917 !important;
+  }
+
+  .print-sheet-header h1 {
+    font-size: 16pt !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
+
+  .print-sheet-header p {
+    font-size: 9pt !important;
+    margin: 2px 0 0 0 !important;
+  }
+
+  .print-sheet-badge {
+    margin-top: 4px !important;
+    padding: 2px 10px !important;
+    font-size: 9.5pt !important;
+    font-weight: 600 !important;
   }
 
   .print-container .overflow-x-auto {
     overflow: visible !important;
-    border-color: #1C1917 !important;
+    border: none !important;
+    border-radius: 0 !important;
   }
 
   .print-table {
-    font-size: 9.5px !important;
-    line-height: 1.3 !important;
-    border-collapse: collapse !important;
+    table-layout: fixed !important;
     width: 100% !important;
+    min-width: 0 !important;
+    border-collapse: collapse !important;
+    font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif !important;
+    font-size: 8.5pt !important;
+    line-height: 1.28 !important;
   }
 
   .print-table thead {
@@ -104,24 +172,152 @@
 
   .print-table tfoot {
     display: table-row-group !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
-  .print-table th,
+  .print-table th {
+    box-sizing: border-box !important;
+    background-color: #F5F4EF !important;
+    border: 0.8pt solid #1C1917 !important;
+    padding: 4.5px 5px !important;
+    font-weight: 600 !important;
+    font-size: 8.2pt !important;
+    color: #1C1917 !important;
+    vertical-align: middle !important;
+    white-space: normal !important;
+    word-break: keep-all !important;
+  }
+
   .print-table td {
-    border: 1px solid #1C1917 !important;
+    box-sizing: border-box !important;
+    border: 0.7pt solid #44403C !important;
     padding: 4px 5px !important;
+    vertical-align: middle !important;
+    color: #1C1917 !important;
+    word-wrap: break-word !important;
+    overflow-wrap: break-word !important;
+  }
+
+  .print-table tbody tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .print-signature-section {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
-  }
-
-  tr {
-    page-break-inside: avoid;
+    margin-top: 18px !important;
+    padding-top: 6px !important;
   }
 }
 
 .print-only {
   display: none;
 }
+
+/* ============================================================================
+   3x3 inch (76.2mm × 76.2mm) Salary Slip Print System (A4 Portrait, 6/page)
+   Strictly scoped under body.printing-salary-slips so Legal Landscape
+   Salary Sheet printing remains 100% untouched.
+   ============================================================================ */
+.salary-slip-a4-page {
+  width: 210mm;
+  height: 297mm;
+  box-sizing: border-box;
+  background: #ffffff;
+  padding: 24.2mm 21.8mm;
+  display: grid;
+  grid-template-columns: repeat(2, 76.2mm);
+  grid-template-rows: repeat(3, 76.2mm);
+  column-gap: 14mm;
+  row-gap: 10mm;
+  justify-content: center;
+  align-content: center;
+  overflow: hidden;
+  page-break-after: always;
+  break-after: page;
+}
+
+.salary-slip-a4-page:last-child {
+  page-break-after: auto;
+  break-after: auto;
+}
+
+.salary-slip-print-root {
+  display: none;
+}
+
+@media print {
+  body.printing-salary-slips {
+    width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-salary-slips #root,
+  body.printing-salary-slips .no-print,
+  body.printing-salary-slips .print-container,
+  body.printing-salary-slips .salary-sheet-wrapper,
+  body.printing-salary-slips aside,
+  body.printing-salary-slips header,
+  body.printing-salary-slips .salary-slip-ui-shell {
+    display: none !important;
+  }
+
+  body.printing-salary-slips .salary-slip-print-root {
+    display: block !important;
+    position: static !important;
+    width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-salary-slips .salary-slip-a4-page {
+    width: 210mm !important;
+    height: 296.5mm !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 24.2mm 21.8mm !important;
+    border: none !important;
+    box-shadow: none !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, 76.2mm) !important;
+    grid-template-rows: repeat(3, 76.2mm) !important;
+    column-gap: 14mm !important;
+    row-gap: 10mm !important;
+    justify-content: center !important;
+    align-content: center !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  body.printing-salary-slips .salary-slip-a4-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  body.printing-salary-slips .salary-slip-card {
+    width: 76.2mm !important;
+    height: 76.2mm !important;
+    min-width: 76.2mm !important;
+    min-height: 76.2mm !important;
+    max-width: 76.2mm !important;
+    max-height: 76.2mm !important;
+    box-sizing: border-box !important;
+    letter-spacing: normal !important;
+    text-transform: none !important;
+    font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+}
+
+

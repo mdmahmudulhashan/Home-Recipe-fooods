@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Plus, Edit2, Trash2, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, CheckCircle2, XCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { hasPermission } from '../shared/permissions.ts';
 import { BENGALI_MONTHS, formatTaka } from '../utils/formatters.ts';
 import {
   getDhakaNowParts,
@@ -21,7 +22,11 @@ interface DeductionProps {
 }
 
 export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToast }) => {
-  const { apiFetch } = useAuth();
+  const { apiFetch, user } = useAuth();
+  const canAddSnack = hasPermission(user, 'snacks', 'add');
+  const canEditSnack = hasPermission(user, 'snacks', 'edit');
+  const canDeleteSnack = hasPermission(user, 'snacks', 'delete');
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
   const [snacksList, setSnacksList] = useState<any[]>([]);
   const [employeesList, setEmployeesList] = useState<any[]>([]);
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
@@ -41,6 +46,9 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
   const [quantity, setQuantity] = useState('1');
   const [amount, setAmount] = useState('50');
   const [remarks, setRemarks] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
 
   const loadData = async () => {
@@ -80,44 +88,92 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setModalError('');
+    if (!editingId && !employeeId) {
+      const msg = 'অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!date) {
+      const msg = 'অনুগ্রহ করে তারিখ নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const trimmedDesc = itemDescription.trim();
+    if (!trimmedDesc) {
+      const msg = 'অনুগ্রহ করে আইটেম বা বিবরণ লিখুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const parsedQty = Math.round(Number(quantity));
+    const parsedAmount = Number(amount);
+    if (!Number.isFinite(parsedQty) || parsedQty < 1) {
+      const msg = 'পরিমাণ অবশ্যই কমপক্ষে ১ হতে হবে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      const msg = 'টাকার পরিমাণ অবশ্যই ০ এর বেশি হতে হবে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    setSubmitting(true);
     try {
       if (editingId) {
         await snackPurchaseService.update(apiFetch, editingId, {
           date,
-          itemDescription,
-          quantity: Number(quantity),
-          amount: Number(amount),
-          remarks,
+          itemDescription: trimmedDesc,
+          quantity: parsedQty,
+          amount: parsedAmount,
+          remarks: remarks.trim(),
         });
         showToast('নাস্তা ক্রয়ের তথ্য আপডেট করা হয়েছে।');
       } else {
         await snackPurchaseService.create(apiFetch, {
           employeeId: Number(employeeId),
           date,
-          itemDescription,
-          quantity: Number(quantity),
-          amount: Number(amount),
-          remarks,
+          itemDescription: trimmedDesc,
+          quantity: parsedQty,
+          amount: parsedAmount,
+          remarks: remarks.trim(),
         });
         showToast('নাস্তা ক্রয়ের রেকর্ড সফলভাবে সংরক্ষণ করা হয়েছে।');
+      }
+      const [savedYr, savedMo] = date.split('-').map(Number);
+      if (savedYr && savedMo) {
+        if (savedYr !== selectedYear) setSelectedYear(savedYr);
+        if (savedMo !== selectedMonth) setSelectedMonth(savedMo);
       }
       setModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      const msg = err?.message || 'নাস্তা ক্রয়ের রেকর্ড সংরক্ষণ করতে সমস্যা হয়েছে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await snackPurchaseService.remove(apiFetch, deleteTarget.id);
       showToast('নাস্তা ক্রয়ের রেকর্ড মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'নাস্তা ক্রয়ের রেকর্ড মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -137,24 +193,27 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                 {formatTaka(totalSnackAmount)}
               </div>
             </div>
-            <button
-              onClick={() => {
-                const firstActive =
-                  employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
-                setEditingId(null);
-                setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
-                setDate(getDhakaTodayYMD());
-                setItemDescription('নাস্তা ক্রয়');
-                setQuantity('1');
-                setAmount('50');
-                setRemarks('');
-                setModalOpen(true);
-              }}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>নাস্তা ক্রয় যোগ করুন</span>
-            </button>
+            {canAddSnack && (
+              <button
+                onClick={() => {
+                  const firstActive =
+                    employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
+                  setEditingId(null);
+                  setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
+                  setDate(getDhakaTodayYMD());
+                  setItemDescription('নাস্তা ক্রয়');
+                  setQuantity('1');
+                  setAmount('50');
+                  setRemarks('');
+                  setModalError('');
+                  setModalOpen(true);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>নাস্তা ক্রয় যোগ করুন</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -231,19 +290,25 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                   <th className="py-3 px-4 text-right">টাকার পরিমাণ</th>
                   <th className="py-3 px-4">মন্তব্য</th>
                   <th className="py-3 px-4">যুক্ত করেছেন</th>
-                  <th className="py-3 px-4 text-right">অ্যাকশন</th>
+                  {(canEditSnack || canDeleteSnack) && (
+                    <th className="py-3 px-4 text-right">অ্যাকশন</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
                 {filteredSnacks.map((sn) => (
                   <tr key={sn.id} className="hover:bg-[#FAF9F6] transition-colors">
                     <td className="py-3 px-4">
-                      <button
-                        onClick={() => onSelectEmployee(sn.employeeId)}
-                        className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                      >
-                        {sn.employeeName}
-                      </button>
+                      {canViewProfile ? (
+                        <button
+                          onClick={() => onSelectEmployee(sn.employeeId)}
+                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                        >
+                          {sn.employeeName}
+                        </button>
+                      ) : (
+                        <div className="font-semibold text-[#1C1917]">{sn.employeeName}</div>
+                      )}
                       <div className="text-[11px] font-mono-num text-[#78716C]">
                         {sn.employeeCode}
                       </div>
@@ -261,31 +326,38 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
                     </td>
                     <td className="py-3 px-4 text-xs text-[#57534E]">{sn.remarks || '-'}</td>
                     <td className="py-3 px-4 text-xs text-[#57534E]">{sn.addedByName}</td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => {
-                            setEditingId(sn.id);
-                            setEmployeeId(String(sn.employeeId));
-                            setDate(sn.date);
-                            setItemDescription(sn.itemDescription);
-                            setQuantity(String(sn.quantity));
-                            setAmount(String(sn.amount));
-                            setRemarks(sn.remarks || '');
-                            setModalOpen(true);
-                          }}
-                          className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => setDeleteTarget(sn)}
-                          className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
+                    {(canEditSnack || canDeleteSnack) && (
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {canEditSnack && (
+                            <button
+                              onClick={() => {
+                                setEditingId(sn.id);
+                                setEmployeeId(String(sn.employeeId));
+                                setDate(sn.date);
+                                setItemDescription(sn.itemDescription);
+                                setQuantity(String(sn.quantity));
+                                setAmount(String(sn.amount));
+                                setRemarks(sn.remarks || '');
+                                setModalError('');
+                                setModalOpen(true);
+                              }}
+                              className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDeleteSnack && (
+                            <button
+                              onClick={() => setDeleteTarget(sn)}
+                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -306,6 +378,11 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
+              {modalError && (
+                <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-lg font-medium">
+                  {modalError}
+                </div>
+              )}
               {!editingId && (
                 <div>
                   <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
@@ -387,16 +464,18 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg disabled:opacity-50"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
+                  disabled={submitting}
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
-                  সংরক্ষণ করুন
+                  {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -407,7 +486,10 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         message="আপনি কি নিশ্চিতভাবে এই নাস্তা ক্রয়ের রেকর্ডটি মুছে ফেলতে চান?"
-        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
         onConfirm={handleDelete}
       />
     </div>
@@ -415,7 +497,13 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
 };
 
 export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showToast }) => {
-  const { apiFetch } = useAuth();
+  const { apiFetch, user } = useAuth();
+  const canAddAdvance = hasPermission(user, 'advances', 'add');
+  const canEditAdvance = hasPermission(user, 'advances', 'edit');
+  const canDeleteAdvance = hasPermission(user, 'advances', 'delete');
+  const canApproveAdvance = hasPermission(user, 'advances', 'approve');
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
+
   const [advancesList, setAdvancesList] = useState<any[]>([]);
   const [employeesList, setEmployeesList] = useState<any[]>([]);
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
@@ -434,6 +522,13 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
   const [amount, setAmount] = useState('1000');
   const [reason, setReason] = useState('জরুরি পারিবারিক প্রয়োজন');
   const [remarks, setRemarks] = useState('');
+  const [approvalStatus, setApprovalStatus] = useState<'Pending' | 'Approved' | 'Rejected'>(
+    canApproveAdvance ? 'Approved' : 'Pending'
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [updatingApprovalId, setUpdatingApprovalId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
 
   const loadData = async () => {
@@ -476,42 +571,111 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setModalError('');
+    if (!editingId && !employeeId) {
+      const msg = 'অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!date) {
+      const msg = 'অনুগ্রহ করে তারিখ নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const parsedAmount = Number(amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      const msg = 'অগ্রিম টাকার পরিমাণ অবশ্যই ০ এর বেশি হতে হবে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      const msg = 'অনুগ্রহ করে অগ্রিম নেওয়ার কারণ লিখুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    setSubmitting(true);
     try {
       if (editingId) {
-        await advanceService.update(apiFetch, editingId, {
+        const updatePayload: any = {
           date,
-          amount: Number(amount),
-          reason,
-          remarks,
-        });
+          amount: parsedAmount,
+          reason: trimmedReason,
+          remarks: remarks.trim(),
+        };
+        if (canApproveAdvance) {
+          updatePayload.approvalStatus = approvalStatus;
+        }
+        await advanceService.update(apiFetch, editingId, updatePayload);
         showToast('অগ্রিম টাকার তথ্য আপডেট করা হয়েছে।');
       } else {
         await advanceService.create(apiFetch, {
           employeeId: Number(employeeId),
           date,
-          amount: Number(amount),
-          reason,
-          remarks,
+          amount: parsedAmount,
+          reason: trimmedReason,
+          remarks: remarks.trim(),
+          approvalStatus: canApproveAdvance ? approvalStatus : 'Pending',
         });
         showToast('অগ্রিম টাকার রেকর্ড সফলভাবে সংরক্ষণ করা হয়েছে।');
+      }
+      const [savedYr, savedMo] = date.split('-').map(Number);
+      if (savedYr && savedMo) {
+        if (savedYr !== selectedYear) setSelectedYear(savedYr);
+        if (savedMo !== selectedMonth) setSelectedMonth(savedMo);
       }
       setModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      const msg = err?.message || 'অগ্রিম টাকার রেকর্ড সংরক্ষণ করতে সমস্যা হয়েছে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickApproval = async (
+    adv: any,
+    nextStatus: 'Approved' | 'Rejected'
+  ) => {
+    if (!canApproveAdvance || updatingApprovalId === adv.id) return;
+    setUpdatingApprovalId(adv.id);
+    try {
+      await advanceService.update(apiFetch, adv.id, {
+        approvalStatus: nextStatus,
+      });
+      showToast(
+        nextStatus === 'Approved'
+          ? 'অগ্রিম টাকার আবেদন অনুমোদিত হয়েছে।'
+          : 'অগ্রিম টাকার আবেদন বাতিল করা হয়েছে।'
+      );
+      await loadData();
+    } catch (err: any) {
+      showToast(err?.message || 'অনুমোদনের অবস্থা পরিবর্তন করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setUpdatingApprovalId(null);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await advanceService.remove(apiFetch, deleteTarget.id);
       showToast('অগ্রিম টাকার রেকর্ড মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'অগ্রিম টাকার রেকর্ড মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -531,23 +695,27 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
                 {formatTaka(totalAdvanceAmount)}
               </div>
             </div>
-            <button
-              onClick={() => {
-                const firstActive =
-                  employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
-                setEditingId(null);
-                setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
-                setDate(getDhakaTodayYMD());
-                setAmount('1000');
-                setReason('জরুরি প্রয়োজন');
-                setRemarks('');
-                setModalOpen(true);
-              }}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>অগ্রিম টাকা যোগ করুন</span>
-            </button>
+            {canAddAdvance && (
+              <button
+                onClick={() => {
+                  const firstActive =
+                    employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
+                  setEditingId(null);
+                  setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
+                  setDate(getDhakaTodayYMD());
+                  setAmount('1000');
+                  setReason('জরুরি প্রয়োজন');
+                  setRemarks('');
+                  setApprovalStatus(canApproveAdvance ? 'Approved' : 'Pending');
+                  setModalError('');
+                  setModalOpen(true);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>অগ্রিম টাকা যোগ করুন</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -622,58 +790,123 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
                   <th className="py-3 px-4">কারণ</th>
                   <th className="py-3 px-4">মন্তব্য</th>
                   <th className="py-3 px-4 text-right">অগ্রিম টাকা</th>
+                  <th className="py-3 px-4 text-center">অনুমোদন অবস্থা</th>
                   <th className="py-3 px-4">যুক্ত করেছেন</th>
-                  <th className="py-3 px-4 text-right">অ্যাকশন</th>
+                  {(canApproveAdvance || canEditAdvance || canDeleteAdvance) && (
+                    <th className="py-3 px-4 text-right">অ্যাকশন</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
-                {filteredAdvances.map((ad) => (
-                  <tr key={ad.id} className="hover:bg-[#FAF9F6] transition-colors">
-                    <td className="py-3 px-4">
-                      <button
-                        onClick={() => onSelectEmployee(ad.employeeId)}
-                        className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                      >
-                        {ad.employeeName}
-                      </button>
-                      <div className="text-[11px] font-mono-num text-[#78716C]">
-                        {ad.employeeCode}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#57534E]">{ad.departmentName}</td>
-                    <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{ad.date}</td>
-                    <td className="py-3 px-4 text-xs text-[#1C1917]">{ad.reason}</td>
-                    <td className="py-3 px-4 text-xs text-[#57534E]">{ad.remarks || '-'}</td>
-                    <td className="py-3 px-4 text-right font-mono-num font-bold text-[#1C1917]">
-                      {formatTaka(ad.amount)}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#57534E]">{ad.addedByName}</td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => {
-                            setEditingId(ad.id);
-                            setEmployeeId(String(ad.employeeId));
-                            setDate(ad.date);
-                            setAmount(String(ad.amount));
-                            setReason(ad.reason);
-                            setRemarks(ad.remarks || '');
-                            setModalOpen(true);
-                          }}
-                          className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                {filteredAdvances.map((ad) => {
+                  const status = ad.approvalStatus || 'Approved';
+                  return (
+                    <tr key={ad.id} className="hover:bg-[#FAF9F6] transition-colors">
+                      <td className="py-3 px-4">
+                        {canViewProfile ? (
+                          <button
+                            onClick={() => onSelectEmployee(ad.employeeId)}
+                            className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                          >
+                            {ad.employeeName}
+                          </button>
+                        ) : (
+                          <div className="font-semibold text-[#1C1917]">{ad.employeeName}</div>
+                        )}
+                        <div className="text-[11px] font-mono-num text-[#78716C]">
+                          {ad.employeeCode}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{ad.departmentName}</td>
+                      <td className="py-3 px-4 font-mono-num text-xs text-[#1C1917]">{ad.date}</td>
+                      <td className="py-3 px-4 text-xs text-[#1C1917]">{ad.reason}</td>
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{ad.remarks || '-'}</td>
+                      <td className="py-3 px-4 text-right font-mono-num font-bold text-[#1C1917]">
+                        {formatTaka(ad.amount)}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            status === 'Approved'
+                              ? 'bg-[#F0FDF4] text-[#15803D] border-[#BBF7D0]'
+                              : status === 'Rejected'
+                              ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                              : 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                          }`}
                         >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => setDeleteTarget(ad)}
-                          className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {status === 'Approved'
+                            ? 'অনুমোদিত'
+                            : status === 'Rejected'
+                            ? 'বাতিল'
+                            : 'অপেক্ষমাণ'}
+                        </span>
+                        {ad.approvedByName && status !== 'Pending' && (
+                          <div className="text-[10px] text-[#78716C] mt-0.5">
+                            {ad.approvedByName}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#57534E]">{ad.addedByName}</td>
+                      {(canApproveAdvance || canEditAdvance || canDeleteAdvance) && (
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            {canApproveAdvance && status !== 'Approved' && (
+                              <button
+                                type="button"
+                                disabled={updatingApprovalId === ad.id}
+                                onClick={() => handleQuickApproval(ad, 'Approved')}
+                                title="অনুমোদন করুন"
+                                className="p-1.5 text-[#15803D] hover:bg-[#F0FDF4] rounded-md transition-colors disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canApproveAdvance && status !== 'Rejected' && (
+                              <button
+                                type="button"
+                                disabled={updatingApprovalId === ad.id}
+                                onClick={() => handleQuickApproval(ad, 'Rejected')}
+                                title="বাতিল করুন"
+                                className="p-1.5 text-[#B45309] hover:bg-[#FFFBEB] rounded-md transition-colors disabled:opacity-50"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canEditAdvance && (
+                              <button
+                                onClick={() => {
+                                  setEditingId(ad.id);
+                                  setEmployeeId(String(ad.employeeId));
+                                  setDate(ad.date);
+                                  setAmount(String(ad.amount));
+                                  setReason(ad.reason);
+                                  setRemarks(ad.remarks || '');
+                                  setApprovalStatus(
+                                    (ad.approvalStatus as 'Pending' | 'Approved' | 'Rejected') ||
+                                      'Approved'
+                                  );
+                                  setModalError('');
+                                  setModalOpen(true);
+                                }}
+                                className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canDeleteAdvance && (
+                              <button
+                                onClick={() => setDeleteTarget(ad)}
+                                className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -692,6 +925,11 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
+              {modalError && (
+                <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-lg font-medium">
+                  {modalError}
+                </div>
+              )}
               {!editingId && (
                 <div>
                   <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
@@ -758,19 +996,40 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
                 />
               </div>
 
+              {canApproveAdvance && (
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    অনুমোদনের অবস্থা (Approval Status)
+                  </label>
+                  <select
+                    value={approvalStatus}
+                    onChange={(e) =>
+                      setApprovalStatus(e.target.value as 'Pending' | 'Approved' | 'Rejected')
+                    }
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
+                  >
+                    <option value="Approved">অনুমোদিত (Approved)</option>
+                    <option value="Pending">অপেক্ষমাণ (Pending)</option>
+                    <option value="Rejected">বাতিল (Rejected)</option>
+                  </select>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg disabled:opacity-50"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
+                  disabled={submitting}
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
-                  সংরক্ষণ করুন
+                  {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -781,7 +1040,10 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         message="আপনি কি নিশ্চিতভাবে এই অগ্রিম টাকার রেকর্ডটি মুছে ফেলতে চান?"
-        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
         onConfirm={handleDelete}
       />
     </div>

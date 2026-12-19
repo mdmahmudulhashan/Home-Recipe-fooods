@@ -8,6 +8,8 @@ import {
   getActiveCloudUser,
 } from '../services/standaloneFirestoreEngine.ts';
 
+import { UserPermissions } from '../shared/permissions.ts';
+
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER';
 
 export interface AuthUser {
@@ -17,6 +19,7 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   assignedDepartmentIds: number[];
+  permissions: UserPermissions;
   status: string;
 }
 
@@ -25,7 +28,7 @@ interface AuthContextType {
   token: string | null;
   loading: boolean;
   loginWithCredentials: (email: string, password: string) => Promise<void>;
-  loginWithGoogle: () => Promise<void>;
+  setupSuperAdminFirstTime: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   apiFetch: <T = any>(url: string, options?: RequestInit) => Promise<T>;
   refreshUser: () => Promise<void>;
@@ -54,10 +57,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       const idToken = await auth.currentUser.getIdToken();
-      setToken(idToken);
       const profile = await ensureFirestoreUserAndSeed();
+      setToken(idToken);
       setUser(profile);
     } catch {
+      await auth.signOut().catch(() => {});
+      setActiveLoginEmail(null);
       setUser(null);
       setToken(null);
     } finally {
@@ -79,6 +84,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } catch (err) {
           console.error('Firebase Auth & Firestore session resolution error:', err);
+          await auth.signOut().catch(() => {});
+          setActiveLoginEmail(null);
           if (mounted) {
             setUser(null);
             setToken(null);
@@ -110,8 +117,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(data.user);
   };
 
-  const loginWithGoogle = async () => {
-    const data = await authService.loginWithGooglePopup(apiFetch);
+  const setupSuperAdminFirstTime = async (email: string, password: string) => {
+    const data = await authService.setupSuperAdminFirstTime(email, password);
     setToken(data.token);
     setUser(data.user);
   };
@@ -130,7 +137,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         loading,
         loginWithCredentials,
-        loginWithGoogle,
+        setupSuperAdminFirstTime,
         logout,
         apiFetch,
         refreshUser,

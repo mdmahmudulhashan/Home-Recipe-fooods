@@ -328,8 +328,11 @@ export const FinalSettlementSlipModal: React.FC<FinalSettlementSlipModalProps> =
         title="চূড়ান্ত বেতন নিষ্পত্তি নিশ্চিতকরণ"
         message={`আপনি কি নিশ্চিতভাবে ${emp.fullName}-এর চূড়ান্ত বেতন নিষ্পত্তি সম্পন্ন হিসেবে চিহ্নিত করতে চান?`}
         confirmLabel="হ্যাঁ, নিষ্পত্তি নিশ্চিত করুন"
+        loading={settling}
         onConfirm={executeSettle}
-        onCancel={() => setConfirmSettleOpen(false)}
+        onCancel={() => {
+          if (!settling) setConfirmSettleOpen(false);
+        }}
       />
     </>
   );

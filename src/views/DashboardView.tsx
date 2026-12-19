@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import { getLeaveTypeLabel } from '../utils/formatters.ts';
 import { reportService } from '../services/firebaseServices.ts';
+import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 
 interface DashboardViewProps {
   onSelectEmployee: (id: number) => void;
@@ -22,6 +23,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
 }) => {
   const { apiFetch, user } = useAuth();
+  const canAddAbsence = hasAnyPermission(user, [
+    ['absences', 'add'],
+    ['attendance', 'add'],
+  ]);
+  const canViewAbsences = hasAnyPermission(user, [
+    ['absences', 'view'],
+    ['attendance', 'view'],
+  ]);
+  const canViewLeaves = hasAnyPermission(user, [
+    ['leaves', 'view'],
+    ['attendance', 'view'],
+  ]);
+  const canViewSalary = hasAnyPermission(user, [
+    ['salary_sheet', 'view'],
+    ['salary_management', 'view'],
+    ['salary_finalize', 'view'],
+  ]);
+  const canViewLogs = hasPermission(user, 'activity_logs', 'view');
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -70,14 +90,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => onNavigate('absences')}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>অনুপস্থিতি যুক্ত করুন</span>
-          </button>
-          {user?.role !== 'MANAGER' && (
+          {canAddAbsence && (
+            <button
+              onClick={() => onNavigate('absences')}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>অনুপস্থিতি যুক্ত করুন</span>
+            </button>
+          )}
+          {canViewSalary && (
             <button
               onClick={() => onNavigate('salary')}
               className="px-4 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg transition-colors whitespace-nowrap"
@@ -216,12 +238,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden flex flex-col">
           <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between">
             <h3 className="text-sm font-bold text-[#1C1917]">সাম্প্রতিক অনুপস্থিতির রেকর্ড</h3>
-            <button
-              onClick={() => onNavigate('absences')}
-              className="text-xs text-[#14532D] hover:underline font-medium"
-            >
-              সব দেখুন
-            </button>
+            {canViewAbsences && (
+              <button
+                onClick={() => onNavigate('absences')}
+                className="text-xs text-[#14532D] hover:underline font-medium"
+              >
+                সব দেখুন
+              </button>
+            )}
           </div>
           <div className="p-5 flex-1">
             {data.recentAbsences?.length === 0 ? (
@@ -236,12 +260,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="flex items-start justify-between gap-3 pb-3 border-b border-[#E5E7EB] last:border-none last:pb-0"
                   >
                     <div>
-                      <button
-                        onClick={() => onSelectEmployee(ab.employeeId)}
-                        className="text-sm font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                      >
-                        {ab.employeeName}
-                      </button>
+                      {canViewProfile ? (
+                        <button
+                          onClick={() => onSelectEmployee(ab.employeeId)}
+                          className="text-sm font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                        >
+                          {ab.employeeName}
+                        </button>
+                      ) : (
+                        <div className="text-sm font-semibold text-[#1C1917]">{ab.employeeName}</div>
+                      )}
                       <p className="text-xs text-[#57534E]">
                         {ab.departmentName} · {ab.reason}
                       </p>
@@ -260,12 +288,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden flex flex-col">
           <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between">
             <h3 className="text-sm font-bold text-[#1C1917]">সাম্প্রতিক ছুটির রেকর্ড</h3>
-            <button
-              onClick={() => onNavigate('leaves')}
-              className="text-xs text-[#14532D] hover:underline font-medium"
-            >
-              সব দেখুন
-            </button>
+            {canViewLeaves && (
+              <button
+                onClick={() => onNavigate('leaves')}
+                className="text-xs text-[#14532D] hover:underline font-medium"
+              >
+                সব দেখুন
+              </button>
+            )}
           </div>
           <div className="p-5 flex-1">
             {data.recentLeaves?.length === 0 ? (
@@ -280,12 +310,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="flex items-start justify-between gap-3 pb-3 border-b border-[#E5E7EB] last:border-none last:pb-0"
                   >
                     <div>
-                      <button
-                        onClick={() => onSelectEmployee(lv.employeeId)}
-                        className="text-sm font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                      >
-                        {lv.employeeName}
-                      </button>
+                      {canViewProfile ? (
+                        <button
+                          onClick={() => onSelectEmployee(lv.employeeId)}
+                          className="text-sm font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                        >
+                          {lv.employeeName}
+                        </button>
+                      ) : (
+                        <div className="text-sm font-semibold text-[#1C1917]">{lv.employeeName}</div>
+                      )}
                       <p className="text-xs text-[#57534E]">
                         {lv.departmentName} · {getLeaveTypeLabel(lv.leaveType)}
                       </p>
@@ -312,7 +346,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Activity className="w-4 h-4 text-[#14532D]" />
               <h3 className="text-sm font-bold text-[#1C1917]">সাম্প্রতিক কার্যক্রম</h3>
             </div>
-            {user?.role === 'SUPER_ADMIN' && (
+            {canViewLogs && (
               <button
                 onClick={() => onNavigate('activity-logs')}
                 className="text-xs text-[#14532D] hover:underline font-medium"

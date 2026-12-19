@@ -281,7 +281,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             <span className="font-bold text-[#F3841D]">:</span>
             <div>
               <span className="font-mono-num font-black text-[#0F172A] tracking-wider text-[11px] bg-slate-100 border border-slate-200/90 px-2 py-0.5 rounded shadow-2xs inline-block">
-                {employee.employeeCode || 'HRF-1001'}
+                {employee.employeeCode || '-'}
               </span>
             </div>
           </div>
@@ -292,7 +292,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             <span className="font-bold text-[#F3841D]">:</span>
             <div>
               <span className="inline-block px-2.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-orange-100 to-amber-100 text-[#C25E09] border border-[#F3841D]/50 shadow-2xs">
-                {employee.bloodGroup || 'A+'}
+                {employee.bloodGroup || '-'}
               </span>
             </div>
           </div>
@@ -302,7 +302,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             <span className="font-bold text-slate-600 text-[10.5px]">Phone</span>
             <span className="font-bold text-[#F3841D]">:</span>
             <span className="font-mono-num font-bold text-[#0F172A]">
-              {employee.mobile || '01850999178'}
+              {employee.mobile || '-'}
             </span>
           </div>
 
@@ -311,7 +311,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             <span className="font-bold text-slate-600 text-[10.5px]">Email</span>
             <span className="font-bold text-[#F3841D]">:</span>
             <span className="font-medium text-slate-700 truncate text-[9.5px]">
-              {employee.email || 'homerecipefoods.official@gmail.com'}
+              {employee.email || '-'}
             </span>
           </div>
 
@@ -320,7 +320,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             <span className="font-bold text-slate-600 text-[10.5px] pt-0.5">Address</span>
             <span className="font-bold text-[#F3841D] pt-0.5">:</span>
             <span className="text-[9px] leading-tight font-medium text-slate-700 line-clamp-2 break-words">
-              {employee.currentAddress || '15/149, Shah Garibullah H/S, Khulshi, Chittagong'}
+              {employee.currentAddress || '-'}
             </span>
           </div>
         </div>

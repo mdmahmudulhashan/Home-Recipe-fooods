@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
   doc,
@@ -24,7 +24,7 @@ import appletConfig from '../../firebase-applet-config.json';
 // Always use the provisioned Firebase project `storied-tine-xz0s9`
 // (`ai-studio-b4dc5539-9253-4b65-a3c3-da3fa3998007`) as the single source of truth,
 // preventing any mismatched VITE_FIREBASE_* environment variables on Netlify from overriding it.
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: appletConfig.apiKey,
   authDomain: appletConfig.authDomain,
   projectId: appletConfig.projectId,
@@ -37,7 +37,6 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
-export const googleAuthProvider = new GoogleAuthProvider();
 export const firestoreDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const storage = getStorage(app);
 

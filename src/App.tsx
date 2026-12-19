@@ -19,8 +19,9 @@ import {
   CheckCircle2,
   AlertCircle,
   CreditCard,
+  Receipt,
 } from 'lucide-react';
-import { AuthProvider, useAuth, UserRole } from './context/AuthContext.tsx';
+import { AuthProvider, useAuth, AuthUser } from './context/AuthContext.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { DashboardView } from './views/DashboardView.tsx';
 import { EmployeesView } from './views/EmployeesView.tsx';
@@ -28,6 +29,7 @@ import { DepartmentsView, DesignationsView } from './views/OrgStructureView.tsx'
 import { LeavesView, AbsencesView } from './views/AttendanceViews.tsx';
 import { SnacksView, AdvancesView } from './views/DeductionViews.tsx';
 import { SalarySheetView } from './views/SalarySheetView.tsx';
+import { SalarySlipPrintView } from './views/SalarySlipPrintView.tsx';
 import { ReportsView } from './views/ReportsView.tsx';
 import { IdCardViews } from './views/IdCardViews.tsx';
 import { PublicVerificationView } from './views/PublicVerificationView.tsx';
@@ -38,114 +40,144 @@ import {
 } from './views/AdminViews.tsx';
 import { EmployeeProfileModal } from './components/EmployeeProfileModal.tsx';
 import { getRoleLabel } from './utils/formatters.ts';
+import { hasPermission, hasAnyPermission } from './shared/permissions.ts';
 
 interface NavModule {
   id: string;
   path: string;
   label: string;
   icon: React.FC<{ className?: string }>;
-  allowedRoles: UserRole[];
+  canAccess: (u: AuthUser) => boolean;
 }
 
-// 13 Required Navigation Modules from Master Prompt Section 3
 const NAV_MODULES: NavModule[] = [
   {
     id: 'dashboard',
     path: '/dashboard',
     label: 'ড্যাশবোর্ড',
     icon: LayoutDashboard,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    canAccess: (u) => hasPermission(u, 'dashboard', 'view'),
   },
   {
     id: 'employees',
     path: '/employees',
     label: 'কর্মচারীগণ',
     icon: Users,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    canAccess: (u) => hasPermission(u, 'employees', 'view'),
   },
   {
     id: 'id-card',
     path: '/id-card',
     label: 'আইডি কার্ড',
     icon: CreditCard,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    canAccess: (u) =>
+      hasAnyPermission(u, [
+        ['id_card', 'view'],
+        ['id_card', 'card_view'],
+        ['id_card', 'create'],
+        ['id_card', 'edit'],
+        ['id_card', 'print'],
+        ['id_card', 'bulk_print'],
+        ['id_card', 'pdf_export'],
+        ['id_card', 'template_manage'],
+      ]),
   },
   {
     id: 'departments',
     path: '/departments',
     label: 'বিভাগ',
     icon: Building2,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    canAccess: (u) => hasPermission(u, 'departments', 'view'),
   },
   {
     id: 'designations',
     path: '/designations',
     label: 'পদবি',
     icon: Briefcase,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+    canAccess: (u) => hasPermission(u, 'designations', 'view'),
   },
   {
     id: 'leaves',
     path: '/leaves',
     label: 'ছুটি',
     icon: CalendarOff,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    canAccess: (u) =>
+      hasAnyPermission(u, [
+        ['leaves', 'view'],
+        ['attendance', 'view'],
+      ]),
   },
   {
     id: 'absences',
     path: '/absences',
     label: 'অনুপস্থিত',
     icon: UserX,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    canAccess: (u) =>
+      hasAnyPermission(u, [
+        ['absences', 'view'],
+        ['attendance', 'view'],
+      ]),
   },
   {
     id: 'snacks',
     path: '/snacks',
     label: 'নাস্তা ক্রয়',
     icon: Coffee,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+    canAccess: (u) => hasPermission(u, 'snacks', 'view'),
   },
   {
     id: 'advances',
     path: '/advances',
     label: 'অগ্রিম টাকা',
     icon: Wallet,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+    canAccess: (u) => hasPermission(u, 'advances', 'view'),
   },
   {
     id: 'salary',
     path: '/salary',
     label: 'সেলারি শিট',
     icon: FileSpreadsheet,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+    canAccess: (u) =>
+      hasAnyPermission(u, [
+        ['salary_sheet', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+      ]),
+  },
+  {
+    id: 'salary-slips',
+    path: '/salary-slips',
+    label: 'সেলারি স্লিপ প্রিন্ট',
+    icon: Receipt,
+    canAccess: (u) => hasPermission(u, 'salary_slip', 'view'),
   },
   {
     id: 'reports',
     path: '/reports',
     label: 'রিপোর্ট',
     icon: BarChart3,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN'],
+    canAccess: (u) => hasPermission(u, 'reports', 'view'),
   },
   {
     id: 'users',
     path: '/users',
     label: 'ইউজার পারমিশন',
     icon: ShieldCheck,
-    allowedRoles: ['SUPER_ADMIN'],
+    canAccess: (u) => hasPermission(u, 'users', 'view'),
   },
   {
     id: 'activity-logs',
     path: '/activity-logs',
     label: 'অ্যাক্টিভিটি লগ',
     icon: Activity,
-    allowedRoles: ['SUPER_ADMIN'],
+    canAccess: (u) => hasPermission(u, 'activity_logs', 'view'),
   },
   {
     id: 'settings',
     path: '/settings',
     label: 'সেটিংস',
     icon: Settings,
-    allowedRoles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    canAccess: () => true,
   },
 ];
 
@@ -205,16 +237,25 @@ const MainAppShell: React.FC = () => {
     return <LoginView />;
   }
 
-  const permittedModules = NAV_MODULES.filter((m) =>
-    m.allowedRoles.includes(user.role)
-  );
+  const permittedModules = NAV_MODULES.filter((m) => m.canAccess(user));
 
   const currentModConfig = NAV_MODULES.find((m) => m.id === activeModule);
   const isAuthorizedForCurrent =
-    currentModConfig && currentModConfig.allowedRoles.includes(user.role);
+    currentModConfig && currentModConfig.canAccess(user);
+
+  const openEmployeeProfile = (id: number) => {
+    if (hasPermission(user, 'employee_profile', 'view')) {
+      setSelectedEmployeeId(id);
+    } else {
+      showToast('আপনার কর্মচারীর প্রোফাইল দেখার অনুমতি নেই।', 'error');
+    }
+  };
+
+  const fallbackModuleId = permittedModules[0]?.id || 'settings';
+  const fallbackModuleLabel = permittedModules[0]?.label || 'সেটিংস';
 
   return (
-    <div className="min-h-screen flex bg-[#FAF9F6] text-[#1C1917]">
+    <div className="min-h-screen flex bg-[#FAF9F6] text-[#1C1917] app-print-root">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-[#14532D] text-white border-r border-[#0F3F22] shrink-0 no-print">
         <div className="px-5 py-5 border-b border-white/15">
@@ -320,7 +361,7 @@ const MainAppShell: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 app-print-content">
         {/* Top Bar Contract (Strictly 3 zones: Brand/Breadcrumb, Quick Nav, Action) */}
         <header className="bg-white border-b border-[#E5E7EB] px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 no-print">
           {/* Zone 1: Brand / Active Module Title */}
@@ -338,41 +379,65 @@ const MainAppShell: React.FC = () => {
             </div>
           </div>
 
-          {/* Zone 2: Clean Text Navigation Links */}
+          {/* Zone 2: Clean Text Navigation Links (strictly permission-gated) */}
           <nav className="hidden xl:flex items-center gap-6 text-xs font-medium text-[#57534E]">
-            <button
-              onClick={() => navigateTo('dashboard')}
-              className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
-                activeModule === 'dashboard' ? 'text-[#14532D] font-semibold' : ''
-              }`}
-            >
-              ড্যাশবোর্ড
-            </button>
-            <button
-              onClick={() => navigateTo('employees')}
-              className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
-                activeModule === 'employees' ? 'text-[#14532D] font-semibold' : ''
-              }`}
-            >
-              কর্মচারীগণ
-            </button>
-            <button
-              onClick={() => navigateTo('id-card')}
-              className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
-                activeModule === 'id-card' ? 'text-[#14532D] font-semibold' : ''
-              }`}
-            >
-              আইডি কার্ড
-            </button>
-            <button
-              onClick={() => navigateTo('absences')}
-              className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
-                activeModule === 'absences' ? 'text-[#14532D] font-semibold' : ''
-              }`}
-            >
-              অনুপস্থিত
-            </button>
-            {user.role !== 'MANAGER' && (
+            {hasPermission(user, 'dashboard', 'view') && (
+              <button
+                onClick={() => navigateTo('dashboard')}
+                className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
+                  activeModule === 'dashboard' ? 'text-[#14532D] font-semibold' : ''
+                }`}
+              >
+                ড্যাশবোর্ড
+              </button>
+            )}
+            {hasPermission(user, 'employees', 'view') && (
+              <button
+                onClick={() => navigateTo('employees')}
+                className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
+                  activeModule === 'employees' ? 'text-[#14532D] font-semibold' : ''
+                }`}
+              >
+                কর্মচারীগণ
+              </button>
+            )}
+            {hasAnyPermission(user, [
+              ['id_card', 'view'],
+              ['id_card', 'card_view'],
+              ['id_card', 'create'],
+              ['id_card', 'edit'],
+              ['id_card', 'print'],
+              ['id_card', 'bulk_print'],
+              ['id_card', 'pdf_export'],
+              ['id_card', 'template_manage'],
+            ]) && (
+              <button
+                onClick={() => navigateTo('id-card')}
+                className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
+                  activeModule === 'id-card' ? 'text-[#14532D] font-semibold' : ''
+                }`}
+              >
+                আইডি কার্ড
+              </button>
+            )}
+            {hasAnyPermission(user, [
+              ['absences', 'view'],
+              ['attendance', 'view'],
+            ]) && (
+              <button
+                onClick={() => navigateTo('absences')}
+                className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
+                  activeModule === 'absences' ? 'text-[#14532D] font-semibold' : ''
+                }`}
+              >
+                অনুপস্থিত
+              </button>
+            )}
+            {hasAnyPermission(user, [
+              ['salary_sheet', 'view'],
+              ['salary_management', 'view'],
+              ['salary_finalize', 'view'],
+            ]) && (
               <button
                 onClick={() => navigateTo('salary')}
                 className={`hover:text-[#14532D] transition-colors whitespace-nowrap ${
@@ -411,33 +476,33 @@ const MainAppShell: React.FC = () => {
         )}
 
         {/* Viewport Content */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto app-print-main">
           {!isAuthorizedForCurrent ? (
             <div className="bg-white border border-red-200 rounded-lg p-8 text-center space-y-3">
               <h3 className="text-base font-bold text-[#B91C1C]">
-                অননুমোদিত প্রবেশাধিকার (Unauthorized Access)
+                অনুমতি নেই (Access Denied)
               </h3>
               <p className="text-xs text-[#57534E]">
-                আপনার বর্তমান রোল ({getRoleLabel(user.role)}) দিয়ে এই মডিউলে প্রবেশ করার অনুমতি নেই।
+                এই মডিউলে প্রবেশ করার জন্য আপনার অ্যাকাউন্টে প্রয়োজনীয় পারমিশন নির্ধারিত নেই।
               </p>
               <button
-                onClick={() => navigateTo('dashboard')}
+                onClick={() => navigateTo(fallbackModuleId)}
                 className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg"
               >
-                ড্যাশবোর্ডে ফিরে যান
+                {fallbackModuleLabel} পেজে ফিরে যান
               </button>
             </div>
           ) : (
             <>
               {activeModule === 'dashboard' && (
                 <DashboardView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                   onNavigate={navigateTo}
                 />
               )}
               {activeModule === 'employees' && (
                 <EmployeesView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                   showToast={showToast}
                 />
               )}
@@ -449,43 +514,49 @@ const MainAppShell: React.FC = () => {
               )}
               {activeModule === 'leaves' && (
                 <LeavesView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                   showToast={showToast}
                 />
               )}
               {activeModule === 'absences' && (
                 <AbsencesView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                   showToast={showToast}
                 />
               )}
               {activeModule === 'snacks' && (
                 <SnacksView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                   showToast={showToast}
                 />
               )}
               {activeModule === 'advances' && (
                 <AdvancesView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                   showToast={showToast}
                 />
               )}
               {activeModule === 'salary' && (
                 <SalarySheetView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
+                  showToast={showToast}
+                />
+              )}
+              {activeModule === 'salary-slips' && (
+                <SalarySlipPrintView
+                  onSelectEmployee={openEmployeeProfile}
                   showToast={showToast}
                 />
               )}
               {activeModule === 'id-card' && (
                 <IdCardViews
                   showToast={showToast}
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                 />
               )}
               {activeModule === 'reports' && (
                 <ReportsView
-                  onSelectEmployee={(id) => setSelectedEmployeeId(id)}
+                  onSelectEmployee={openEmployeeProfile}
                   showToast={showToast}
                 />
               )}

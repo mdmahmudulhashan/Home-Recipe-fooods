@@ -1,9 +1,18 @@
 import { Request, Response, NextFunction } from 'express';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { verifySessionToken, hashPassword } from '../lib/crypto.ts';
+import { verifySessionToken } from '../lib/crypto.ts';
 import { db } from '../db/index.ts';
 import { users } from '../db/schema.ts';
-import { eq, count } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import {
+  PermissionActionMap,
+  PermissionModuleKey,
+  SUPER_ADMIN_EMAIL,
+  UserPermissions,
+  hasAnyPermission,
+  hasPermission,
+  resolveUserPermissions,
+} from '../shared/permissions.ts';
 
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER';
 
@@ -14,6 +23,7 @@ export interface AuthenticatedUser {
   email: string;
   role: UserRole;
   assignedDepartmentIds: number[];
+  permissions: UserPermissions;
   status: string;
 }
 
@@ -27,6 +37,15 @@ export function parseDepartmentIds(raw: string): number[] {
     return Array.isArray(parsed) ? parsed.map(Number).filter((n) => !isNaN(n)) : [];
   } catch {
     return [];
+  }
+}
+
+export function parseStoredPermissions(raw: string | null | undefined): unknown {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
   }
 }
 
@@ -76,29 +95,7 @@ export const requireAuth = async (
       }
 
       if (!dbUser) {
-        // Check if any Super Admin exists or if this is the owner email
-        const totalUsersRes = await db.select({ value: count() }).from(users);
-        const isFirstUser = Number(totalUsersRes[0]?.value || 0) === 0;
-        const isOwnerEmail = email === 'mdmahmudulhashan0@gmail.com';
-
-        const assignedRole: UserRole = isFirstUser || isOwnerEmail ? 'SUPER_ADMIN' : 'ADMIN';
-        const inserted = await db
-          .insert(users)
-          .values({
-            uid,
-            name: decoded.name || email.split('@')[0] || 'System User',
-            email: email || `${uid}@homerecipefoods.com`,
-            passwordHash: hashPassword('Admin@1234'),
-            role: assignedRole,
-            assignedDepartmentIds: '[]',
-            status: 'ACTIVE',
-          })
-          .onConflictDoUpdate({
-            target: users.uid,
-            set: { email: email || `${uid}@homerecipefoods.com` },
-          })
-          .returning();
-        dbUser = inserted[0];
+        return res.status(401).json({ error: 'অনুমোদিত অ্যাকাউন্ট পাওয়া যায়নি।' });
       }
     }
 
@@ -106,7 +103,15 @@ export const requireAuth = async (
       return res.status(401).json({ error: 'ব্যবহারকারী খুঁজে পাওয়া যায়নি।' });
     }
 
-    if (dbUser.status !== 'ACTIVE') {
+    const cleanEmail = String(dbUser.email || '').trim().toLowerCase();
+    const isSuperEmail = cleanEmail === SUPER_ADMIN_EMAIL;
+    const effectiveRole: UserRole = isSuperEmail
+      ? 'SUPER_ADMIN'
+      : dbUser.role === 'ADMIN'
+      ? 'ADMIN'
+      : 'MANAGER';
+
+    if (dbUser.status !== 'ACTIVE' && !isSuperEmail) {
       return res.status(403).json({ error: 'আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় করা হয়েছে।' });
     }
 
@@ -114,10 +119,15 @@ export const requireAuth = async (
       id: dbUser.id,
       uid: dbUser.uid,
       name: dbUser.name,
-      email: dbUser.email,
-      role: dbUser.role as UserRole,
+      email: cleanEmail,
+      role: effectiveRole,
       assignedDepartmentIds: parseDepartmentIds(dbUser.assignedDepartmentIds),
-      status: dbUser.status,
+      permissions: resolveUserPermissions({
+        email: cleanEmail,
+        role: effectiveRole,
+        rawPermissions: parseStoredPermissions(dbUser.permissions),
+      }),
+      status: isSuperEmail ? 'ACTIVE' : dbUser.status,
     };
 
     next();
@@ -141,7 +151,41 @@ export const requireRoles = (allowedRoles: UserRole[]) => {
   };
 };
 
+export const requirePermission = <K extends PermissionModuleKey>(
+  moduleKey: K,
+  actionKey: PermissionActionMap[K]
+) => {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.authUser) {
+      return res.status(401).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+    }
+    if (!hasPermission(req.authUser, moduleKey, actionKey)) {
+      return res.status(403).json({
+        error: 'আপনার এই মডিউল বা অ্যাকশন ব্যবহার করার অনুমতি নেই।',
+      });
+    }
+    next();
+  };
+};
+
+export const requireAnyPermission = <K extends PermissionModuleKey>(
+  checks: ReadonlyArray<[K, PermissionActionMap[K]]>
+) => {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.authUser) {
+      return res.status(401).json({ error: 'অননুমোদিত অ্যাক্সেস।' });
+    }
+    if (!hasAnyPermission(req.authUser, checks)) {
+      return res.status(403).json({
+        error: 'আপনার এই মডিউল বা তথ্য দেখার অনুমতি নেই।',
+      });
+    }
+    next();
+  };
+};
+
 export function canAccessDepartment(user: AuthenticatedUser, departmentId: number): boolean {
   if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return true;
+  if (user.assignedDepartmentIds.length === 0) return false;
   return user.assignedDepartmentIds.includes(Number(departmentId));
 }

@@ -649,6 +649,8 @@ export function calculateEmployeeMonthlySalary(
   const totalAdvance = employeeAdvances
     .filter(
       (a) =>
+        (a as any).approvalStatus !== 'Pending' &&
+        (a as any).approvalStatus !== 'Rejected' &&
         a.date.startsWith(monthPrefix) &&
         a.date >= firstDayOfMonth &&
         a.date <= lastDayOfMonth &&

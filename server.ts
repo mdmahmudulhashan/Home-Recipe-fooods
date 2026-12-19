@@ -19,13 +19,15 @@ import {
 import { eq, desc, and, inArray } from 'drizzle-orm';
 import {
   requireAuth,
-  requireRoles,
+  requirePermission,
+  requireAnyPermission,
   AuthRequest,
   canAccessDepartment,
   parseDepartmentIds,
+  parseStoredPermissions,
 } from './src/middleware/auth.ts';
 import { hashPassword, verifyPassword, createSessionToken } from './src/lib/crypto.ts';
-import { ensureInitialData, logActivity } from './src/services/auditAndSeed.ts';
+import { logActivity } from './src/services/auditAndSeed.ts';
 import { syncDocToFirestore, deleteDocFromFirestore } from './src/lib/firebase-admin.ts';
 import {
   calculateEmployeeMonthlySalary,
@@ -36,6 +38,18 @@ import {
   getDhakaNowParts,
   getMonthCalendarSummary,
 } from './src/shared/dhakaCalendar.ts';
+import {
+  SUPER_ADMIN_EMAIL,
+  countEnabledPermissions,
+  createFullPermissions,
+  diffPermissions,
+  formatPermissionDiffSummary,
+  hasAnyPermission,
+  hasPermission,
+  isSuperAdminUser,
+  normalizePermissions,
+  resolveUserPermissions,
+} from './src/shared/permissions.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,12 +59,6 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json({ limit: '5mb' }));
-
-  // Trigger initial seed on first request
-  app.use('/api', async (_req, _res, next) => {
-    await ensureInitialData();
-    next();
-  });
 
   // ============================================================================
   // 1. AUTHENTICATION ROUTES
@@ -80,14 +88,26 @@ async function startServer() {
         email: user.email,
       });
 
+      const cleanUserEmail = String(user.email || '').trim().toLowerCase();
+      const effectiveRole: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' =
+        cleanUserEmail === SUPER_ADMIN_EMAIL
+          ? 'SUPER_ADMIN'
+          : user.role === 'ADMIN'
+          ? 'ADMIN'
+          : 'MANAGER';
       const authUser = {
         id: user.id,
         uid: user.uid,
         name: user.name,
-        email: user.email,
-        role: user.role as 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER',
+        email: cleanUserEmail,
+        role: effectiveRole,
         assignedDepartmentIds: parseDepartmentIds(user.assignedDepartmentIds),
-        status: user.status,
+        permissions: resolveUserPermissions({
+          email: cleanUserEmail,
+          role: effectiveRole,
+          rawPermissions: parseStoredPermissions(user.permissions),
+        }),
+        status: cleanUserEmail === SUPER_ADMIN_EMAIL ? 'ACTIVE' : user.status,
       };
 
       await logActivity({
@@ -156,10 +176,14 @@ async function startServer() {
   // ============================================================================
   // 2. DASHBOARD SUMMARY ROUTE
   // ============================================================================
-  app.get('/api/dashboard', requireAuth, async (req: AuthRequest, res: Response) => {
-    try {
-      const authUser = req.authUser!;
-      const isManager = authUser.role === 'MANAGER';
+  app.get(
+    '/api/dashboard',
+    requireAuth,
+    requirePermission('dashboard', 'view'),
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const authUser = req.authUser!;
+        const isManager = authUser.role === 'MANAGER';
 
       const allDepts = await db.select().from(departments);
       const allDesigs = await db.select().from(designations);
@@ -252,26 +276,12 @@ async function startServer() {
       }));
 
       let recentLogs: (typeof activityLogs.$inferSelect)[] = [];
-      if (!isManager) {
+      if (hasPermission(authUser, 'activity_logs', 'view')) {
         recentLogs = await db
           .select()
           .from(activityLogs)
           .orderBy(desc(activityLogs.createdAt))
           .limit(8);
-      } else {
-        const allLogs = await db
-          .select()
-          .from(activityLogs)
-          .orderBy(desc(activityLogs.createdAt))
-          .limit(40);
-        recentLogs = allLogs
-          .filter(
-            (lg) =>
-              lg.departmentId !== null &&
-              authUser.assignedDepartmentIds.includes(lg.departmentId) &&
-              !['বেতন', 'অগ্রিম টাকা', 'নাস্তা ক্রয়', 'ইউজার পারমিশন'].includes(lg.module)
-          )
-          .slice(0, 6);
       }
 
       return res.json({
@@ -296,14 +306,35 @@ async function startServer() {
   // ============================================================================
   // 3. DEPARTMENTS ROUTES
   // ============================================================================
-  app.get('/api/departments', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.get(
+    '/api/departments',
+    requireAuth,
+    requireAnyPermission([
+      ['departments', 'view'],
+      ['employees', 'view'],
+      ['employees', 'add'],
+      ['employees', 'edit'],
+      ['attendance', 'view'],
+      ['leaves', 'view'],
+      ['absences', 'view'],
+      ['snacks', 'view'],
+      ['advances', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['salary_slip', 'view'],
+      ['reports', 'view'],
+      ['id_card', 'view'],
+      ['dashboard', 'view'],
+    ]),
+    async (req: AuthRequest, res: Response) => {
     try {
       const authUser = req.authUser!;
       let allDepts = await db.select().from(departments).orderBy(departments.id);
       const allEmps = await db.select().from(employees);
       const allUsers = await db.select().from(users);
 
-      if (authUser.role === 'MANAGER') {
+      if (authUser.role === 'MANAGER' && authUser.assignedDepartmentIds.length > 0) {
         allDepts = allDepts.filter((d) => authUser.assignedDepartmentIds.includes(d.id));
       }
 
@@ -331,7 +362,7 @@ async function startServer() {
   app.post(
     '/api/departments',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('departments', 'add'),
     async (req: AuthRequest, res: Response) => {
       try {
         const { name, description, status, managerIds } = req.body;
@@ -383,7 +414,7 @@ async function startServer() {
   app.put(
     '/api/departments/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('departments', 'edit'),
     async (req: AuthRequest, res: Response) => {
       try {
         const deptId = Number(req.params.id);
@@ -445,7 +476,7 @@ async function startServer() {
   app.delete(
     '/api/departments/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('departments', 'delete'),
     async (req: AuthRequest, res: Response) => {
       try {
         const deptId = Number(req.params.id);
@@ -485,7 +516,21 @@ async function startServer() {
   // ============================================================================
   // 4. DESIGNATIONS ROUTES
   // ============================================================================
-  app.get('/api/designations', requireAuth, async (_req: AuthRequest, res: Response) => {
+  app.get(
+    '/api/designations',
+    requireAuth,
+    requireAnyPermission([
+      ['designations', 'view'],
+      ['employees', 'view'],
+      ['employees', 'add'],
+      ['employees', 'edit'],
+      ['attendance', 'view'],
+      ['leaves', 'view'],
+      ['absences', 'view'],
+      ['id_card', 'view'],
+      ['reports', 'view'],
+    ]),
+    async (_req: AuthRequest, res: Response) => {
     try {
       const allDesigs = await db.select().from(designations).orderBy(designations.id);
       const allEmps = await db.select().from(employees);
@@ -503,7 +548,7 @@ async function startServer() {
   app.post(
     '/api/designations',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('designations', 'add'),
     async (req: AuthRequest, res: Response) => {
       try {
         const { name, description, status } = req.body;
@@ -539,7 +584,7 @@ async function startServer() {
   app.put(
     '/api/designations/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('designations', 'edit'),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -579,7 +624,7 @@ async function startServer() {
   app.delete(
     '/api/designations/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('designations', 'delete'),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -619,10 +664,40 @@ async function startServer() {
   // ============================================================================
   // 5. EMPLOYEES & DETAILED PROFILE ROUTES
   // ============================================================================
-  app.get('/api/employees', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.get(
+    '/api/employees',
+    requireAuth,
+    requireAnyPermission([
+      ['employees', 'view'],
+      ['employee_profile', 'view'],
+      ['id_card', 'view'],
+      ['id_card', 'card_view'],
+      ['attendance', 'view'],
+      ['leaves', 'view'],
+      ['absences', 'view'],
+      ['snacks', 'view'],
+      ['advances', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['salary_slip', 'view'],
+      ['reports', 'view'],
+    ]),
+    async (req: AuthRequest, res: Response) => {
     try {
       const authUser = req.authUser!;
       const isManager = authUser.role === 'MANAGER';
+      const canSeeFinancials =
+        hasAnyPermission(authUser, [
+          ['employees', 'add'],
+          ['employees', 'edit'],
+          ['salary_management', 'view'],
+          ['salary_finalize', 'view'],
+          ['salary_sheet', 'view'],
+          ['salary_slip', 'view'],
+          ['reports', 'view'],
+        ]) ||
+        (authUser.role !== 'MANAGER' && hasPermission(authUser, 'employees', 'view'));
 
       let allEmps = await db.select().from(employees).orderBy(employees.id);
       // Exclude soft-deleted employees unless explicitly requested
@@ -630,7 +705,7 @@ async function startServer() {
       const allDepts = await db.select().from(departments);
       const allDesigs = await db.select().from(designations);
 
-      if (isManager) {
+      if (isManager && authUser.assignedDepartmentIds.length > 0) {
         allEmps = allEmps.filter((e) =>
           authUser.assignedDepartmentIds.includes(e.departmentId)
         );
@@ -661,8 +736,7 @@ async function startServer() {
           createdAt: emp.createdAt,
         };
 
-        // Security Rule 5 & 8: Managers MUST NOT see financial data
-        if (isManager) {
+        if (!canSeeFinancials) {
           return base;
         }
         return {
@@ -680,11 +754,23 @@ async function startServer() {
     }
   });
 
-  app.get('/api/employees/:id/profile', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.get(
+    '/api/employees/:id/profile',
+    requireAuth,
+    requireAnyPermission([
+      ['employee_profile', 'view'],
+      ['employees', 'view'],
+    ]),
+    async (req: AuthRequest, res: Response) => {
     try {
       const empId = Number(req.params.id);
       const authUser = req.authUser!;
-      const isManager = authUser.role === 'MANAGER';
+      const canSeeSalaryHistory = hasAnyPermission(authUser, [
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['reports', 'view'],
+      ]);
 
       const found = await db.select().from(employees).where(eq(employees.id, empId));
       const emp = found[0];
@@ -728,7 +814,7 @@ async function startServer() {
         termDate
       );
 
-      if (isManager) {
+      if (!canSeeSalaryHistory) {
         return res.json({
           employee: {
             id: emp.id,
@@ -837,7 +923,7 @@ async function startServer() {
   app.post(
     '/api/employees',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('employees', 'add'),
     async (req: AuthRequest, res: Response) => {
       try {
         const {
@@ -950,7 +1036,12 @@ async function startServer() {
   app.put(
     '/api/employees/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['employees', 'edit'],
+      ['employee_profile', 'edit'],
+      ['id_card', 'edit'],
+      ['id_card', 'create'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const empId = Number(req.params.id);
@@ -958,6 +1049,14 @@ async function startServer() {
         if (existing.length === 0) {
           return res.status(404).json({ error: 'কর্মচারী খুঁজে পাওয়া যায়নি।' });
         }
+        const canFullEmpEdit = hasAnyPermission(req.authUser!, [
+          ['employees', 'edit'],
+          ['employee_profile', 'edit'],
+        ]);
+        const canEditSalaryFields = hasAnyPermission(req.authUser!, [
+          ['employees', 'edit'],
+          ['salary_management', 'edit'],
+        ]);
 
         const prev = existing[0];
         const {
@@ -987,23 +1086,29 @@ async function startServer() {
         const [updated] = await db
           .update(employees)
           .set({
-            employeeCode: employeeCode ? String(employeeCode).trim() : prev.employeeCode,
-            fullName: fullName ? String(fullName).trim() : prev.fullName,
+            employeeCode:
+              canFullEmpEdit && employeeCode ? String(employeeCode).trim() : prev.employeeCode,
+            fullName: canFullEmpEdit && fullName ? String(fullName).trim() : prev.fullName,
             photoUrl: photoUrl !== undefined ? photoUrl : prev.photoUrl,
             mobile: mobile ? String(mobile).trim() : prev.mobile,
-            email: email !== undefined ? email : prev.email,
+            email: canFullEmpEdit && email !== undefined ? email : prev.email,
             nid: nid !== undefined ? nid : prev.nid,
             dateOfBirth: dateOfBirth !== undefined ? dateOfBirth : prev.dateOfBirth,
-            joiningDate: joiningDate || prev.joiningDate,
-            departmentId: departmentId ? Number(departmentId) : prev.departmentId,
-            designationId: designationId ? Number(designationId) : prev.designationId,
-            employmentType: employmentType || prev.employmentType,
-            employmentStatus: employmentStatus || prev.employmentStatus,
+            joiningDate: canFullEmpEdit && joiningDate ? joiningDate : prev.joiningDate,
+            departmentId: canFullEmpEdit && departmentId ? Number(departmentId) : prev.departmentId,
+            designationId: canFullEmpEdit && designationId ? Number(designationId) : prev.designationId,
+            employmentType: canFullEmpEdit && employmentType ? employmentType : prev.employmentType,
+            employmentStatus:
+              canFullEmpEdit && employmentStatus ? employmentStatus : prev.employmentStatus,
             basicSalary:
-              basicSalary !== undefined ? String(Number(basicSalary)) : prev.basicSalary,
-            salaryType: salaryType || prev.salaryType,
+              canEditSalaryFields && basicSalary !== undefined
+                ? String(Number(basicSalary))
+                : prev.basicSalary,
+            salaryType: canEditSalaryFields && salaryType ? salaryType : prev.salaryType,
             monthlyBonus:
-              monthlyBonus !== undefined ? String(Number(monthlyBonus)) : prev.monthlyBonus,
+              canEditSalaryFields && monthlyBonus !== undefined
+                ? String(Number(monthlyBonus))
+                : prev.monthlyBonus,
             currentAddress:
               currentAddress !== undefined ? currentAddress : prev.currentAddress,
             permanentAddress:
@@ -1069,7 +1174,7 @@ async function startServer() {
   app.delete(
     '/api/employees/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('employees', 'delete'),
     async (req: AuthRequest, res: Response) => {
       try {
         const empId = Number(req.params.id);
@@ -1126,7 +1231,7 @@ async function startServer() {
   app.post(
     '/api/employees/:id/terminate',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('employees', 'edit'),
     async (req: AuthRequest, res: Response) => {
       try {
         const empId = Number(req.params.id);
@@ -1208,7 +1313,7 @@ async function startServer() {
   app.post(
     '/api/employees/:id/rehire',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('employees', 'edit'),
     async (req: AuthRequest, res: Response) => {
       try {
         const empId = Number(req.params.id);
@@ -1305,7 +1410,11 @@ async function startServer() {
   app.post(
     '/api/employees/:id/settle-final-salary',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['salary_finalize', 'finalize'],
+      ['salary_management', 'edit'],
+      ['employees', 'edit'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const empId = Number(req.params.id);
@@ -1356,14 +1465,27 @@ async function startServer() {
   // ============================================================================
   // 6. LEAVE MANAGEMENT ROUTES
   // ============================================================================
-  app.get('/api/leaves', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.get(
+    '/api/leaves',
+    requireAuth,
+    requireAnyPermission([
+      ['leaves', 'view'],
+      ['attendance', 'view'],
+      ['dashboard', 'view'],
+      ['employee_profile', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['reports', 'view'],
+    ]),
+    async (req: AuthRequest, res: Response) => {
     try {
       const authUser = req.authUser!;
       let allLeaves = await db.select().from(leaves).orderBy(desc(leaves.startDate));
       const allEmps = await db.select().from(employees);
       const allDepts = await db.select().from(departments);
 
-      if (authUser.role === 'MANAGER') {
+      if (authUser.role === 'MANAGER' && authUser.assignedDepartmentIds.length > 0) {
         allLeaves = allLeaves.filter((l) =>
           authUser.assignedDepartmentIds.includes(l.departmentId)
         );
@@ -1389,7 +1511,7 @@ async function startServer() {
   app.post(
     '/api/leaves',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('leaves', 'add'),
     async (req: AuthRequest, res: Response) => {
       try {
         const { employeeId, leaveType, isPaid, startDate, endDate, reason, status } = req.body;
@@ -1427,7 +1549,9 @@ async function startServer() {
             endDate,
             totalDays,
             reason: String(reason).trim(),
-            status: status || 'Approved',
+            status: hasPermission(req.authUser!, 'leaves', 'approve')
+              ? status || 'Approved'
+              : 'Pending',
             addedByUserId: req.authUser!.id,
             addedByName: req.authUser!.name,
           })
@@ -1457,7 +1581,10 @@ async function startServer() {
   app.put(
     '/api/leaves/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['leaves', 'edit'],
+      ['leaves', 'approve'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const leaveId = Number(req.params.id);
@@ -1468,6 +1595,17 @@ async function startServer() {
 
         const prev = existing[0];
         const { leaveType, isPaid, startDate, endDate, reason, status } = req.body;
+        const statusChanged =
+          status !== undefined && status !== prev.status && ['Approved', 'Rejected'].includes(status);
+        if (statusChanged && !hasPermission(req.authUser!, 'leaves', 'approve')) {
+          return res.status(403).json({ error: 'আপনার ছুটি অনুমোদন বা প্রত্যাখ্যান করার অনুমতি নেই।' });
+        }
+        const hasEditFields =
+          startDate !== undefined || endDate !== undefined || reason !== undefined || leaveType !== undefined || isPaid !== undefined;
+        if (hasEditFields && !hasPermission(req.authUser!, 'leaves', 'edit')) {
+          return res.status(403).json({ error: 'আপনার ছুটির রেকর্ড সম্পাদনা করার অনুমতি নেই।' });
+        }
+
         const nextStart = startDate || prev.startDate;
         const nextEnd = endDate || prev.endDate;
         const totalDays = calculateLeaveDaysCount(nextStart, nextEnd);
@@ -1519,7 +1657,7 @@ async function startServer() {
   app.delete(
     '/api/leaves/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('leaves', 'delete'),
     async (req: AuthRequest, res: Response) => {
       try {
         const leaveId = Number(req.params.id);
@@ -1550,14 +1688,27 @@ async function startServer() {
   // ============================================================================
   // 7. ABSENCE MANAGEMENT ROUTES (Managers can view & add for assigned depts)
   // ============================================================================
-  app.get('/api/absences', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.get(
+    '/api/absences',
+    requireAuth,
+    requireAnyPermission([
+      ['absences', 'view'],
+      ['attendance', 'view'],
+      ['dashboard', 'view'],
+      ['employee_profile', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['reports', 'view'],
+    ]),
+    async (req: AuthRequest, res: Response) => {
     try {
       const authUser = req.authUser!;
       let allAbsences = await db.select().from(absences).orderBy(desc(absences.date));
       const allEmps = await db.select().from(employees);
       const allDepts = await db.select().from(departments);
 
-      if (authUser.role === 'MANAGER') {
+      if (authUser.role === 'MANAGER' && authUser.assignedDepartmentIds.length > 0) {
         allAbsences = allAbsences.filter((a) =>
           authUser.assignedDepartmentIds.includes(a.departmentId)
         );
@@ -1580,7 +1731,14 @@ async function startServer() {
     }
   });
 
-  app.post('/api/absences', requireAuth, async (req: AuthRequest, res: Response) => {
+  app.post(
+    '/api/absences',
+    requireAuth,
+    requireAnyPermission([
+      ['absences', 'add'],
+      ['attendance', 'add'],
+    ]),
+    async (req: AuthRequest, res: Response) => {
     try {
       const authUser = req.authUser!;
       const { employeeId, date, reason } = req.body;
@@ -1662,7 +1820,10 @@ async function startServer() {
   app.put(
     '/api/absences/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['absences', 'edit'],
+      ['attendance', 'edit'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -1702,7 +1863,10 @@ async function startServer() {
   app.delete(
     '/api/absences/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['absences', 'delete'],
+      ['attendance', 'delete'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -1736,7 +1900,14 @@ async function startServer() {
   app.get(
     '/api/snacks',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['snacks', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['reports', 'view'],
+      ['employee_profile', 'view'],
+    ]),
     async (_req: AuthRequest, res: Response) => {
       try {
         const allSnacks = await db
@@ -1768,7 +1939,7 @@ async function startServer() {
   app.post(
     '/api/snacks',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('snacks', 'add'),
     async (req: AuthRequest, res: Response) => {
       try {
         const { employeeId, date, itemDescription, quantity, amount, remarks } = req.body;
@@ -1825,7 +1996,7 @@ async function startServer() {
   app.put(
     '/api/snacks/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('snacks', 'edit'),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -1877,7 +2048,7 @@ async function startServer() {
   app.delete(
     '/api/snacks/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('snacks', 'delete'),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -1914,7 +2085,14 @@ async function startServer() {
   app.get(
     '/api/advances',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['advances', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['reports', 'view'],
+      ['employee_profile', 'view'],
+    ]),
     async (_req: AuthRequest, res: Response) => {
       try {
         const allAdvances = await db.select().from(advances).orderBy(desc(advances.date));
@@ -1943,7 +2121,7 @@ async function startServer() {
   app.post(
     '/api/advances',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('advances', 'add'),
     async (req: AuthRequest, res: Response) => {
       try {
         const { employeeId, date, amount, reason, remarks } = req.body;
@@ -1999,7 +2177,10 @@ async function startServer() {
   app.put(
     '/api/advances/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['advances', 'edit'],
+      ['advances', 'approve'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -2045,7 +2226,7 @@ async function startServer() {
   app.delete(
     '/api/advances/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('advances', 'delete'),
     async (req: AuthRequest, res: Response) => {
       try {
         const id = Number(req.params.id);
@@ -2079,7 +2260,11 @@ async function startServer() {
   app.get(
     '/api/salary-sheet',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['salary_sheet', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const dhakaNow = getDhakaNowParts();
@@ -2188,11 +2373,187 @@ async function startServer() {
     }
   );
 
+  // Salary Slips (3x3 inch A4 Portrait Print System — strictly read-only & permission-checked)
+  app.get(
+    '/api/salary-slips',
+    requireAuth,
+    requirePermission('salary_slip', 'view'),
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const dhakaNow = getDhakaNowParts();
+        const year = Number(req.query.year) || dhakaNow.year;
+        const month = Number(req.query.month) || dhakaNow.month;
+        const departmentId =
+          req.query.departmentId && req.query.departmentId !== 'ALL'
+            ? Number(req.query.departmentId)
+            : null;
+        const targetEmployeeId =
+          req.query.employeeId && req.query.employeeId !== 'ALL'
+            ? Number(req.query.employeeId)
+            : null;
+        const onlyFinalized = req.query.onlyFinalized === 'true';
+
+        const allSettings = await db.select().from(settings);
+        const sysSetting = allSettings[0] || {
+          companyName: 'হোম রেসিপি ফুডস্',
+          companyAddress: 'চট্টগ্রাম, বাংলাদেশ',
+          standardMonthDays: 30,
+          fridayOvertimeEnabled: true,
+        };
+
+        const calendarSummary = getMonthCalendarSummary(year, month);
+        const firstDayOfMonth = calendarSummary.firstDate;
+        const lastDayOfMonth = calendarSummary.lastDate;
+
+        const allEmpsRaw = await db.select().from(employees).orderBy(employees.id);
+        const uniqueEmpMap = new Map<number, (typeof allEmpsRaw)[number]>();
+        for (const e of allEmpsRaw) {
+          if (e.employmentStatus === 'Deleted') continue;
+          if (e.joiningDate && e.joiningDate > lastDayOfMonth) continue;
+          if (
+            (e.employmentStatus === 'Terminated' || Boolean(e.terminationDate)) &&
+            e.terminationDate &&
+            e.terminationDate < firstDayOfMonth
+          ) {
+            continue;
+          }
+          if (departmentId && e.departmentId !== departmentId) continue;
+          if (targetEmployeeId && e.id !== targetEmployeeId) continue;
+          if (!uniqueEmpMap.has(e.id)) {
+            uniqueEmpMap.set(e.id, e);
+          }
+        }
+
+        const eligibleEmps = Array.from(uniqueEmpMap.values()).sort((a, b) => a.id - b.id);
+        const [allDepts, allDesigs, allLeaves, allAbsences, allAdvances, allSnacks, savedRecs] =
+          await Promise.all([
+            db.select().from(departments),
+            db.select().from(designations),
+            db.select().from(leaves),
+            db.select().from(absences),
+            db.select().from(advances),
+            db.select().from(snackPurchases),
+            db
+              .select()
+              .from(salaryRecords)
+              .where(and(eq(salaryRecords.year, year), eq(salaryRecords.month, month))),
+          ]);
+
+        const deptMap = Object.fromEntries(allDepts.map((d) => [d.id, d.name]));
+        const desigMap = Object.fromEntries(allDesigs.map((d) => [d.id, d.name]));
+        const savedMap = Object.fromEntries(savedRecs.map((r) => [r.employeeId, r]));
+
+        const computedRows = eligibleEmps.map((emp) => {
+          const liveCalc = calculateEmployeeMonthlySalary(
+            {
+              ...emp,
+              departmentName: deptMap[emp.departmentId] || '',
+              designationName: desigMap[emp.designationId] || '',
+            },
+            year,
+            month,
+            allLeaves.filter((l) => l.employeeId === emp.id),
+            allAbsences.filter((a) => a.employeeId === emp.id),
+            allAdvances.filter((ad) => ad.employeeId === emp.id),
+            allSnacks.filter((sn) => sn.employeeId === emp.id),
+            sysSetting.standardMonthDays,
+            sysSetting.fridayOvertimeEnabled
+          );
+          const snap = savedMap[emp.id];
+          if (snap) {
+            return {
+              ...liveCalc,
+              basicSalary: Number(snap.basicSalary ?? liveCalc.basicSalary),
+              dailySalary: Number(snap.dailySalary ?? liveCalc.dailySalary),
+              regularPaidDays: Number(snap.regularPaidDays ?? liveCalc.regularPaidDays),
+              fridayOvertimeDays: Number(snap.fridayOvertimeDays ?? liveCalc.fridayOvertimeDays),
+              totalDays: Number(snap.totalDays ?? liveCalc.totalDays),
+              overtimePay: Number(snap.overtimePay ?? liveCalc.overtimePay),
+              monthlyBonus: Number(snap.monthlyBonus ?? liveCalc.monthlyBonus),
+              grossSalary: Number(snap.grossSalary ?? liveCalc.grossSalary),
+              totalAdvance: Number(snap.totalAdvance ?? liveCalc.totalAdvance),
+              totalSnack: Number(snap.totalSnack ?? liveCalc.totalSnack),
+              payableSalary: Number(snap.payableSalary ?? liveCalc.payableSalary),
+              photoUrl: String(emp.photoUrl || ''),
+              isFinalizedSnapshot: true,
+            };
+          }
+          return {
+            ...liveCalc,
+            photoUrl: String(emp.photoUrl || ''),
+            isFinalizedSnapshot: false,
+          };
+        });
+
+        const finalizedCount = computedRows.filter((r) => r.isFinalizedSnapshot).length;
+        const rows = onlyFinalized
+          ? computedRows.filter((r) => r.isFinalizedSnapshot)
+          : computedRows;
+
+        return res.json({
+          month: calendarSummary.month,
+          year: calendarSummary.year,
+          calendarSummary,
+          departmentId,
+          departmentName: departmentId ? deptMap[departmentId] || 'সকল বিভাগ' : 'সকল বিভাগ',
+          companyName: sysSetting.companyName,
+          companyAddress: sysSetting.companyAddress,
+          companyLogo: '',
+          hasFinalizedSnapshot: finalizedCount > 0,
+          finalizedCount,
+          totalEmployees: computedRows.length,
+          onlyFinalized,
+          rows,
+        });
+      } catch (error) {
+        console.error('Get salary slips error:', error);
+        return res.status(500).json({ error: 'সেলারি স্লিপ প্রস্তুত করতে সমস্যা হয়েছে।' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/salary-slips/authorize',
+    requireAuth,
+    requirePermission('salary_slip', 'view'),
+    async (req: AuthRequest, res: Response) => {
+      const authUser = req.authUser!;
+      const action = String(req.body?.action || 'print');
+      const count = Math.max(1, Number(req.body?.count) || 1);
+      const mode = count > 1 || req.body?.mode === 'bulk' ? 'bulk' : 'individual';
+
+      if (action === 'pdf_export') {
+        if (!hasPermission(authUser, 'salary_slip', 'pdf_export')) {
+          return res.status(403).json({
+            error: 'আপনার Salary Slip PDF ডাউনলোড করার অনুমতি নেই।',
+          });
+        }
+      } else {
+        if (!hasPermission(authUser, 'salary_slip', 'print')) {
+          return res.status(403).json({
+            error: 'আপনার Salary Slip প্রিন্ট করার অনুমতি নেই।',
+          });
+        }
+        if (mode === 'bulk' && !hasPermission(authUser, 'salary_slip', 'bulk_print')) {
+          return res.status(403).json({
+            error: 'আপনার একসঙ্গে একাধিক (Bulk) Salary Slip প্রিন্ট করার অনুমতি নেই।',
+          });
+        }
+        if (mode === 'individual' && !hasPermission(authUser, 'salary_slip', 'individual_print')) {
+          return res.status(403).json({
+            error: 'আপনার একক (Individual) Salary Slip প্রিন্ট করার অনুমতি নেই।',
+          });
+        }
+      }
+      return res.json({ authorized: true, action, mode, count });
+    }
+  );
+
   // Save/Finalize monthly salary records into database
   app.post(
     '/api/salary-sheet/save',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('salary_finalize', 'finalize'),
     async (req: AuthRequest, res: Response) => {
       try {
         const { year, month, departmentId } = req.body;
@@ -2308,11 +2669,47 @@ async function startServer() {
     }
   );
 
+  // Reopen finalized salary sheet for editing
+  app.post(
+    '/api/salary-sheet/reopen',
+    requireAuth,
+    requirePermission('salary_finalize', 'reopen'),
+    async (req: AuthRequest, res: Response) => {
+      try {
+        const { year, month, departmentId } = req.body;
+        if (!year || !month) {
+          return res.status(400).json({ error: 'মাস এবং বছর নির্বাচন করা আবশ্যক।' });
+        }
+        const conditions = [
+          eq(salaryRecords.year, Number(year)),
+          eq(salaryRecords.month, Number(month)),
+        ];
+        if (departmentId) {
+          conditions.push(eq(salaryRecords.departmentId, Number(departmentId)));
+        }
+        await db.delete(salaryRecords).where(and(...conditions));
+        await logActivity({
+          user: req.authUser,
+          action: 'চূড়ান্ত বেতন শিট পুনরায় খুলেছেন (Reopen)',
+          module: 'বেতন শিট',
+          recordInfo: `মাস: ${month}/${year}`,
+          departmentId: departmentId ? Number(departmentId) : null,
+        });
+        return res.json({
+          message: `${year} সালের ${month} মাসের চূড়ান্ত বেতন শিট পুনরায় খোলা হয়েছে।`,
+        });
+      } catch (error) {
+        console.error('Reopen salary sheet error:', error);
+        return res.status(500).json({ error: 'বেতন শিট পুনরায় খুলতে সমস্যা হয়েছে।' });
+      }
+    }
+  );
+
   // Reports Endpoint (Department-wise, Monthly, Employee-wise)
   app.get(
     '/api/reports',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requirePermission('reports', 'view'),
     async (req: AuthRequest, res: Response) => {
       try {
         const dhakaNow = getDhakaNowParts();
@@ -2428,29 +2825,53 @@ async function startServer() {
   );
 
   // ============================================================================
-  // 11. USER PERMISSIONS ROUTES (Strictly Super Admin Only)
+  // 11. USER PERMISSIONS ROUTES
   // ============================================================================
   app.get(
     '/api/users',
     requireAuth,
-    requireRoles(['SUPER_ADMIN', 'ADMIN']),
+    requireAnyPermission([
+      ['users', 'view'],
+      ['departments', 'view'],
+      ['departments', 'add'],
+      ['departments', 'edit'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
-        // Note: Admin can view manager list for department assignment, but ONLY Super Admin can access full User Permission management
         const allUsers = await db.select().from(users).orderBy(users.id);
         const allDepts = await db.select().from(departments);
         const deptMap = Object.fromEntries(allDepts.map((d) => [d.id, d.name]));
+        const canViewFull = hasPermission(req.authUser!, 'users', 'view');
 
         const sanitized = allUsers.map((u) => {
           const deptIds = parseDepartmentIds(u.assignedDepartmentIds);
+          const cleanEmail = String(u.email || '').trim().toLowerCase();
+          const normalizedRole: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' =
+            cleanEmail === SUPER_ADMIN_EMAIL
+              ? 'SUPER_ADMIN'
+              : u.role === 'ADMIN'
+              ? 'ADMIN'
+              : 'MANAGER';
+          const perms = resolveUserPermissions({
+            email: cleanEmail,
+            role: normalizedRole,
+            rawPermissions: parseStoredPermissions(u.permissions),
+          });
           return {
             id: u.id,
             uid: u.uid,
             name: u.name,
-            email: u.email,
-            role: u.role,
+            email: cleanEmail,
+            role: normalizedRole,
             assignedDepartmentIds: deptIds,
             assignedDepartmentNames: deptIds.map((id) => deptMap[id]).filter(Boolean),
+            ...(canViewFull
+              ? {
+                  permissions: perms,
+                  permissionCount: countEnabledPermissions(perms),
+                  hasExplicitPermissions: Boolean(u.permissions),
+                }
+              : {}),
             status: u.status,
             createdAt: u.createdAt,
           };
@@ -2467,10 +2888,10 @@ async function startServer() {
   app.post(
     '/api/users',
     requireAuth,
-    requireRoles(['SUPER_ADMIN']),
+    requirePermission('users', 'add'),
     async (req: AuthRequest, res: Response) => {
       try {
-        const { name, email, password, role, assignedDepartmentIds, status } = req.body;
+        const { name, email, password, role, assignedDepartmentIds, status, permissions } = req.body;
         if (!name || !email || !password || !role) {
           return res.status(400).json({
             error: 'নাম, ইমেইল, পাসওয়ার্ড এবং রোল প্রদান করা আবশ্যক।',
@@ -2478,9 +2899,17 @@ async function startServer() {
         }
 
         const cleanEmail = String(email).trim().toLowerCase();
-        const deptIds = Array.isArray(assignedDepartmentIds)
-          ? assignedDepartmentIds.map(Number)
-          : [];
+        if (cleanEmail === SUPER_ADMIN_EMAIL) {
+          return res.status(403).json({
+            error: 'নির্ধারিত সুপার অ্যাডমিন ইমেইল দিয়ে অতিরিক্ত ইউজার তৈরি করা যাবে না।',
+          });
+        }
+        const safeRole = role === 'ADMIN' ? 'ADMIN' : 'MANAGER';
+        const deptIds =
+          safeRole === 'MANAGER' && Array.isArray(assignedDepartmentIds)
+            ? assignedDepartmentIds.map(Number)
+            : [];
+        const normalizedPerms = normalizePermissions(permissions);
 
         const [created] = await db
           .insert(users)
@@ -2489,9 +2918,10 @@ async function startServer() {
             name: String(name).trim(),
             email: cleanEmail,
             passwordHash: hashPassword(String(password)),
-            role: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'].includes(role) ? role : 'MANAGER',
+            role: safeRole,
             assignedDepartmentIds: JSON.stringify(deptIds),
-            status: status || 'ACTIVE',
+            permissions: JSON.stringify(normalizedPerms),
+            status: status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
           })
           .returning();
 
@@ -2504,6 +2934,7 @@ async function startServer() {
             email: created.email,
             role: created.role,
             assignedDepartmentIds: deptIds,
+            permissionCount: countEnabledPermissions(normalizedPerms),
           }),
         });
 
@@ -2513,6 +2944,8 @@ async function startServer() {
           email: created.email,
           role: created.role,
           assignedDepartmentIds: deptIds,
+          permissions: normalizedPerms,
+          permissionCount: countEnabledPermissions(normalizedPerms),
           status: created.status,
         });
       } catch (error) {
@@ -2527,11 +2960,14 @@ async function startServer() {
   app.put(
     '/api/users/:id',
     requireAuth,
-    requireRoles(['SUPER_ADMIN']),
+    requireAnyPermission([
+      ['users', 'edit'],
+      ['users', 'disable'],
+    ]),
     async (req: AuthRequest, res: Response) => {
       try {
         const targetId = Number(req.params.id);
-        const { name, email, role, assignedDepartmentIds, status, newPassword } = req.body;
+        const { name, role, assignedDepartmentIds, status, newPassword, permissions } = req.body;
 
         const existing = await db.select().from(users).where(eq(users.id, targetId));
         if (existing.length === 0) {
@@ -2539,16 +2975,69 @@ async function startServer() {
         }
 
         const prev = existing[0];
-        const deptIds = Array.isArray(assignedDepartmentIds)
-          ? assignedDepartmentIds.map(Number)
-          : parseDepartmentIds(prev.assignedDepartmentIds);
+        const prevEmail = String(prev.email || '').trim().toLowerCase();
+        const isTargetSuperAdmin = prevEmail === SUPER_ADMIN_EMAIL;
+        const isSelfTarget =
+          prev.id === req.authUser!.id || prevEmail === req.authUser!.email.toLowerCase();
+
+        if (isTargetSuperAdmin && !isSuperAdminUser(req.authUser!)) {
+          return res.status(403).json({ error: 'সুপার অ্যাডমিন অ্যাকাউন্ট পরিবর্তন করা যাবে না।' });
+        }
+        if (isSelfTarget && !isSuperAdminUser(req.authUser!)) {
+          return res.status(403).json({ error: 'আপনি নিজের পারমিশন বা স্ট্যাটাস পরিবর্তন করতে পারবেন না।' });
+        }
+
+        const nextStatus = isTargetSuperAdmin
+          ? 'ACTIVE'
+          : status !== undefined
+          ? status === 'INACTIVE'
+            ? 'INACTIVE'
+            : 'ACTIVE'
+          : prev.status;
+        const statusChanged = nextStatus !== prev.status;
+        const hasEditFields =
+          permissions !== undefined ||
+          name !== undefined ||
+          role !== undefined ||
+          assignedDepartmentIds !== undefined ||
+          Boolean(newPassword);
+
+        if (statusChanged && !hasPermission(req.authUser!, 'users', 'disable')) {
+          return res.status(403).json({ error: 'আপনার ইউজার সক্রিয় বা নিষ্ক্রিয় করার অনুমতি নেই।' });
+        }
+        if (hasEditFields && !hasPermission(req.authUser!, 'users', 'edit')) {
+          return res.status(403).json({ error: 'আপনার ইউজারের তথ্য ও পারমিশন সম্পাদনা করার অনুমতি নেই।' });
+        }
+
+        const nextRole = isTargetSuperAdmin
+          ? 'SUPER_ADMIN'
+          : role === 'ADMIN' || role === 'MANAGER'
+          ? role
+          : prev.role;
+        const deptIds =
+          nextRole === 'MANAGER'
+            ? Array.isArray(assignedDepartmentIds)
+              ? assignedDepartmentIds.map(Number)
+              : parseDepartmentIds(prev.assignedDepartmentIds)
+            : [];
+
+        const prevPerms = resolveUserPermissions({
+          email: prevEmail,
+          role: prev.role as any,
+          rawPermissions: parseStoredPermissions(prev.permissions),
+        });
+        const nextPerms = isTargetSuperAdmin
+          ? createFullPermissions()
+          : permissions !== undefined
+          ? normalizePermissions(permissions)
+          : prevPerms;
 
         const updatePayload: Partial<typeof users.$inferInsert> = {
           name: name ? String(name).trim() : prev.name,
-          email: email ? String(email).trim().toLowerCase() : prev.email,
-          role: role || prev.role,
+          role: nextRole,
           assignedDepartmentIds: JSON.stringify(deptIds),
-          status: status || prev.status,
+          permissions: JSON.stringify(nextPerms),
+          status: nextStatus,
         };
 
         if (newPassword && String(newPassword).trim().length >= 6) {
@@ -2561,6 +3050,7 @@ async function startServer() {
           .where(eq(users.id, targetId))
           .returning();
 
+        const diffSummary = formatPermissionDiffSummary(prevPerms, nextPerms);
         await logActivity({
           user: req.authUser,
           action: 'ইউজার পারমিশন/তথ্য আপডেট করেছেন',
@@ -2575,6 +3065,7 @@ async function startServer() {
             role: updated.role,
             assignedDepartmentIds: deptIds,
             status: updated.status,
+            diff: diffSummary,
           }),
         });
 
@@ -2584,6 +3075,8 @@ async function startServer() {
           email: updated.email,
           role: updated.role,
           assignedDepartmentIds: deptIds,
+          permissions: nextPerms,
+          permissionCount: countEnabledPermissions(nextPerms),
           status: updated.status,
         });
       } catch (error) {
@@ -2594,12 +3087,12 @@ async function startServer() {
   );
 
   // ============================================================================
-  // 12. ACTIVITY LOGS ROUTE (Strictly Super Admin Only)
+  // 12. ACTIVITY LOGS & PERMISSION AUDIT LOGS ROUTES
   // ============================================================================
   app.get(
     '/api/activity-logs',
     requireAuth,
-    requireRoles(['SUPER_ADMIN']),
+    requirePermission('activity_logs', 'view'),
     async (_req: AuthRequest, res: Response) => {
       try {
         const logs = await db
@@ -2619,6 +3112,29 @@ async function startServer() {
       } catch (error) {
         console.error('Get activity logs error:', error);
         return res.status(500).json({ error: 'অ্যাক্টিভিটি লগ লোড করতে সমস্যা হয়েছে।' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/permission-audit-logs',
+    requireAuth,
+    requireAnyPermission([
+      ['activity_logs', 'view'],
+      ['users', 'view'],
+    ]),
+    async (_req: AuthRequest, res: Response) => {
+      try {
+        const logs = await db
+          .select()
+          .from(activityLogs)
+          .where(eq(activityLogs.module, 'ইউজার পারমিশন'))
+          .orderBy(desc(activityLogs.createdAt))
+          .limit(200);
+        return res.json(logs);
+      } catch (error) {
+        console.error('Get permission audit logs error:', error);
+        return res.status(500).json({ error: 'পারমিশন লগ লোড করতে সমস্যা হয়েছে।' });
       }
     }
   );
@@ -2648,7 +3164,7 @@ async function startServer() {
   app.put(
     '/api/settings',
     requireAuth,
-    requireRoles(['SUPER_ADMIN']),
+    requirePermission('settings', 'edit'),
     async (req: AuthRequest, res: Response) => {
       try {
         const {

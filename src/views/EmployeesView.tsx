@@ -14,6 +14,11 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import {
+  hasPermission,
+  hasAnyPermission,
+  isSuperAdminUser,
+} from '../shared/permissions.ts';
 import { formatTaka, getEmploymentStatusLabel } from '../utils/formatters.ts';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { TerminationModal } from '../components/TerminationModal.tsx';
@@ -76,8 +81,31 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   showToast,
 }) => {
   const { apiFetch, user } = useAuth();
-  const isManager = user?.role === 'MANAGER';
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const isSuperAdmin = isSuperAdminUser(user);
+  const canAddEmployee = hasPermission(user, 'employees', 'add');
+  const canEditEmployee = hasPermission(user, 'employees', 'edit');
+  const canDeleteEmployee = hasPermission(user, 'employees', 'delete');
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
+  const canViewSalary = hasAnyPermission(user, [
+    ['salary_management', 'view'],
+    ['salary_sheet', 'view'],
+    ['salary_finalize', 'view'],
+  ]);
+  const canViewIdCard = hasAnyPermission(user, [
+    ['id_card', 'view'],
+    ['id_card', 'card_view'],
+    ['id_card', 'create'],
+    ['id_card', 'edit'],
+    ['id_card', 'print'],
+    ['id_card', 'bulk_print'],
+    ['id_card', 'pdf_export'],
+    ['id_card', 'template_manage'],
+  ]);
+  const canSettle = hasAnyPermission(user, [
+    ['salary_finalize', 'finalize'],
+    ['salary_management', 'edit'],
+    ['employees', 'edit'],
+  ]);
 
   const [employeesList, setEmployeesList] = useState<any[]>([]);
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
@@ -105,6 +133,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formData, setFormData] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   // Termination, Rehire & Settlement Modals
   const [terminateTarget, setTerminateTarget] = useState<any>(null);
@@ -212,17 +241,17 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const paginatedEmployees = filteredEmployees.slice((page - 1) * pageSize, page * pageSize);
 
   const handleOpenAdd = () => {
-    const nextCode = `HRF-${1001 + employeesList.length}`;
     setEditingId(null);
     setFormData({
       ...initialForm,
-      employeeCode: nextCode,
-      officialEmployeeNumber: nextCode,
+      employeeCode: '',
+      officialEmployeeNumber: '',
       hasOfficialEmployeeNumber: true,
       fridayBonusEligible: 'true',
       departmentId: departmentsList[0]?.id ? String(departmentsList[0].id) : '',
       designationId: designationsList[0]?.id ? String(designationsList[0].id) : '',
     });
+    setModalError('');
     setModalOpen(true);
   };
 
@@ -274,23 +303,54 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       faceEnrollmentStatus: emp.faceEnrollmentStatus || 'NOT_ENROLLED',
       fingerprintEnrollmentStatus: emp.fingerprintEnrollmentStatus || 'NOT_ENROLLED',
     });
+    setModalError('');
     setModalOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setModalError('');
+    const trimmedFullName = String(formData.fullName || '').trim();
+    if (!trimmedFullName) {
+      const msg = 'অনুগ্রহ করে কর্মচারীর পূর্ণ নাম লিখুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!formData.departmentId || !formData.designationId) {
+      const msg = 'অনুগ্রহ করে বিভাগ এবং পদবি নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const parsedSalary = Number(formData.basicSalary);
+    if (!Number.isFinite(parsedSalary) || parsedSalary < 0) {
+      const msg = 'মূল বেতন ০ বা তার বেশি সঠিক সংখ্যা হতে হবে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const parsedBonus = formData.monthlyBonus === '' ? 150 : Number(formData.monthlyBonus);
+    if (!Number.isFinite(parsedBonus) || parsedBonus < 0) {
+      const msg = 'মাসিক বোনাস ০ বা তার বেশি সঠিক সংখ্যা হতে হবে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     if (!editingId && !formData.fridayBonusEligible) {
-      showToast('শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য (হ্যাঁ / না) নির্বাচন করুন।', 'error');
+      const msg = 'শুক্রবারের অতিরিক্ত বেতন প্রযোজ্য (হ্যাঁ / না) নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
       return;
     }
     setSubmitting(true);
     try {
       const payloadToSend = {
         ...formData,
-        monthlyBonus:
-          formData.monthlyBonus === ''
-            ? 150
-            : Math.max(0, Math.round(Number(formData.monthlyBonus) || 0)),
+        fullName: trimmedFullName,
+        basicSalary: Math.round(parsedSalary),
+        monthlyBonus: Math.max(0, Math.round(parsedBonus)),
         fridayBonusEligible:
           formData.fridayBonusEligible === 'true'
             ? true
@@ -309,7 +369,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       setModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message || 'সংরক্ষণ ব্যর্থ হয়েছে।', 'error');
+      const msg = err?.message || 'সংরক্ষণ ব্যর্থ হয়েছে।';
+      setModalError(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -340,7 +402,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">কর্মচারী ব্যবস্থাপনা</h2>
           </div>
-          {!isManager && (
+          {(isSuperAdmin || canAddEmployee) && (
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
               {isSuperAdmin && (
                 <>
@@ -360,13 +422,15 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   </button>
                 </>
               )}
-              <button
-                onClick={handleOpenAdd}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                <span>কর্মচারী যোগ করুন</span>
-              </button>
+              {canAddEmployee && (
+                <button
+                  onClick={handleOpenAdd}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>কর্মচারী যোগ করুন</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -541,7 +605,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 ? 'কোনো চাকরিচ্যুত বা অব্যাহতিপ্রাপ্ত কর্মচারী পাওয়া যায়নি।'
                 : 'কোনো কর্মচারী পাওয়া যায়নি।'}
             </p>
-            {!isManager && mainTab !== 'FORMER' && (
+            {canAddEmployee && mainTab !== 'FORMER' && (
               <button
                 onClick={handleOpenAdd}
                 className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg transition-colors inline-flex items-center gap-1.5"
@@ -590,12 +654,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                             {emp.fullName?.charAt(0) || 'ক'}
                           </div>
                         )}
-                        <button
-                          onClick={() => onSelectEmployee(emp.id)}
-                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                        >
-                          {emp.fullName}
-                        </button>
+                        {canViewProfile ? (
+                          <button
+                            onClick={() => onSelectEmployee(emp.id)}
+                            className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                          >
+                            {emp.fullName}
+                          </button>
+                        ) : (
+                          <span className="font-semibold text-[#1C1917]">{emp.fullName}</span>
+                        )}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-[#1C1917] whitespace-nowrap text-xs">
@@ -634,21 +702,25 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => onSelectEmployee(emp.id)}
-                          title="বিস্তারিত প্রোফাইল দেখুন"
-                          className="p-1.5 text-[#57534E] hover:text-[#14532D] hover:bg-[#FAF9F6] rounded-md"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => setSettlementTarget(emp)}
-                          title="চূড়ান্ত বেতন পে-স্লিপ ও নিষ্পত্তি রসিদ"
-                          className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md flex items-center gap-1"
-                        >
-                          <FileText className="w-4 h-4" />
-                        </button>
-                        {!isManager && (
+                        {canViewProfile && (
+                          <button
+                            onClick={() => onSelectEmployee(emp.id)}
+                            title="বিস্তারিত প্রোফাইল দেখুন"
+                            className="p-1.5 text-[#57534E] hover:text-[#14532D] hover:bg-[#FAF9F6] rounded-md"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canSettle && (
+                          <button
+                            onClick={() => setSettlementTarget(emp)}
+                            title="চূড়ান্ত বেতন পে-স্লিপ ও নিষ্পত্তি রসিদ"
+                            className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md flex items-center gap-1"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canEditEmployee && (
                           <button
                             onClick={() => setRehireTarget(emp)}
                             title="সংস্থায় পুনর্বহাল করুন (Rehire)"
@@ -703,7 +775,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   <th className="py-3 px-4 whitespace-nowrap">NID / Email</th>
                   <th className="py-3 px-4 whitespace-nowrap">যোগদানের তারিখ</th>
                   <th className="py-3 px-4 whitespace-nowrap">স্ট্যাটাস</th>
-                  {!isManager && (
+                  {canViewSalary && (
                     <th className="py-3 px-4 text-right whitespace-nowrap">মূল বেতন ও বোনাস</th>
                   )}
                   <th className="py-3 px-4 text-right whitespace-nowrap">অ্যাকশন</th>
@@ -753,12 +825,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                             </div>
                           )}
                           <div>
-                            <button
-                              onClick={() => onSelectEmployee(emp.id)}
-                              className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left block"
-                            >
-                              {emp.fullName}
-                            </button>
+                            {canViewProfile ? (
+                              <button
+                                onClick={() => onSelectEmployee(emp.id)}
+                                className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left block"
+                              >
+                                {emp.fullName}
+                              </button>
+                            ) : (
+                              <div className="font-semibold text-[#1C1917]">{emp.fullName}</div>
+                            )}
                             <div className="text-[11px] text-[#57534E]">
                               {emp.profileCompletionStatus === 'COMPLETE' ? (
                                 <span className="text-[#15803D]">সম্পূর্ণ প্রোফাইল</span>
@@ -809,7 +885,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                           </span>
                         )}
                       </td>
-                      {!isManager && (
+                      {canViewSalary && (
                         <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#1C1917] whitespace-nowrap">
                           <div>{formatTaka(emp.basicSalary)}</div>
                           <div className="text-[10px] font-normal text-[#14532D]">
@@ -837,24 +913,28 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       )}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => onSelectEmployee(emp.id)}
-                            title="প্রোফাইল দেখুন"
-                            className="p-1.5 text-[#57534E] hover:text-[#14532D] hover:bg-[#F5F4EF] rounded-md"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              window.history.pushState({}, '', '/id-card');
-                              window.dispatchEvent(new PopStateEvent('popstate'));
-                            }}
-                            title="আইডি কার্ড দেখুন"
-                            className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md"
-                          >
-                            <CreditCard className="w-4 h-4" />
-                          </button>
-                          {!isManager && (
+                          {canViewProfile && (
+                            <button
+                              onClick={() => onSelectEmployee(emp.id)}
+                              title="প্রোফাইল দেখুন"
+                              className="p-1.5 text-[#57534E] hover:text-[#14532D] hover:bg-[#F5F4EF] rounded-md"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canViewIdCard && (
+                            <button
+                              onClick={() => {
+                                window.history.pushState({}, '', '/id-card');
+                                window.dispatchEvent(new PopStateEvent('popstate'));
+                              }}
+                              title="আইডি কার্ড দেখুন"
+                              className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md"
+                            >
+                              <CreditCard className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canEditEmployee && (
                             <>
                               {!isEmpTerminated ? (
                                 <button
@@ -866,13 +946,15 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                                 </button>
                               ) : (
                                 <>
-                                  <button
-                                    onClick={() => setSettlementTarget(emp)}
-                                    title="চূড়ান্ত বেতন রসিদ"
-                                    className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md"
-                                  >
-                                    <FileText className="w-4 h-4" />
-                                  </button>
+                                  {canSettle && (
+                                    <button
+                                      onClick={() => setSettlementTarget(emp)}
+                                      title="চূড়ান্ত বেতন রসিদ"
+                                      className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md"
+                                    >
+                                      <FileText className="w-4 h-4" />
+                                    </button>
+                                  )}
                                   <button
                                     onClick={() => setRehireTarget(emp)}
                                     title="পুনর্বহাল করুন"
@@ -889,14 +971,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                               >
                                 <Edit2 className="w-4 h-4" />
                               </button>
-                              <button
-                                onClick={() => setDeleteTarget(emp)}
-                                title="মুছে ফেলুন"
-                                className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
                             </>
+                          )}
+                          {canDeleteEmployee && (
+                            <button
+                              onClick={() => setDeleteTarget(emp)}
+                              title="মুছে ফেলুন"
+                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -953,6 +1037,11 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 text-xs">
+              {modalError && (
+                <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-lg font-medium">
+                  {modalError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <div className="flex items-center justify-between mb-1">
@@ -977,7 +1066,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     type="text"
                     disabled={!formData.hasOfficialEmployeeNumber}
                     value={formData.hasOfficialEmployeeNumber ? formData.officialEmployeeNumber : ''}
-                    placeholder={formData.hasOfficialEmployeeNumber ? 'যেমন: 3 বা HRF-1001' : 'নম্বর নেই'}
+                    placeholder={formData.hasOfficialEmployeeNumber ? 'যেমন: 3 বা 101' : 'নম্বর নেই'}
                     onChange={(e) =>
                       setFormData({
                         ...formData,

@@ -8,12 +8,16 @@
  */
 
 import {
-  signInWithPopup,
   signOut as firebaseSignOut,
   updatePassword,
+  sendPasswordResetEmail,
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
 } from 'firebase/auth';
 import {
   doc,
+  getDoc,
   setDoc,
   writeBatch,
   serverTimestamp,
@@ -27,15 +31,17 @@ import {
 } from 'firebase/storage';
 import {
   auth,
-  googleAuthProvider,
   firestoreDb,
   storage,
 } from '../lib/firebase.ts';
 import {
+  SUPER_ADMIN_EMAIL,
   handleStandaloneApiRequest,
   ensureFirestoreUserAndSeed,
   getActiveCloudUser,
+  setActiveLoginEmail,
 } from './standaloneFirestoreEngine.ts';
+import { hasPermission } from '../shared/permissions.ts';
 
 export type ApiFetcher = <T = any>(url: string, options?: RequestInit) => Promise<T>;
 
@@ -65,11 +71,62 @@ export const authService = {
     });
   },
 
-  async loginWithGooglePopup(_apiFetch: ApiFetcher) {
-    const result = await signInWithPopup(auth, googleAuthProvider);
-    const idToken = await result.user.getIdToken();
-    const profile = await ensureFirestoreUserAndSeed();
-    return { token: idToken, user: profile };
+  async sendPasswordReset(email: string): Promise<{ message: string }> {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('অনুগ্রহ করে সঠিক ইমেইল ঠিকানা লিখুন।');
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      return {
+        message: `${cleanEmail} ঠিকানায় পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স ও স্প্যাম ফোল্ডার চেক করুন।`,
+      };
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (code.includes('invalid-email')) {
+        throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
+      }
+      if (code.includes('user-not-found')) {
+        throw new Error('এই ইমেইলের কোনো অ্যাকাউন্ট Firebase Authentication-এ পাওয়া যায়নি।');
+      }
+      if (code.includes('too-many-requests')) {
+        throw new Error('অতিরিক্ত অনুরোধ পাঠানো হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।');
+      }
+      throw new Error(err?.message || 'পাসওয়ার্ড রিসেট লিংক পাঠানো যায়নি। পুনরায় চেষ্টা করুন।');
+    }
+  },
+
+  async setupSuperAdminFirstTime(email: string, password: string) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPassword = String(password || '').trim();
+    if (cleanEmail !== SUPER_ADMIN_EMAIL) {
+      throw new Error('শুধুমাত্র নির্ধারিত সুপার অ্যাডমিন ইমেইলের জন্য প্রথমবার সেটআপ অনুমোদিত।');
+    }
+    if (cleanPassword.length < 6) {
+      throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+    }
+    setActiveLoginEmail(cleanEmail);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+      const token = await cred.user.getIdToken();
+      const profile = await ensureFirestoreUserAndSeed(cleanEmail);
+      return { token, user: profile };
+    } catch (err: any) {
+      setActiveLoginEmail(null);
+      const code = String(err?.code || '');
+      if (code.includes('email-already-in-use')) {
+        throw new Error(
+          'এই সুপার অ্যাডমিন অ্যাকাউন্টটি ইতিমধ্যেই Firebase Authentication-এ তৈরি আছে। সরাসরি লগইন করুন অথবা "পাসওয়ার্ড ভুলে গেছেন?" ব্যবহার করে পাসওয়ার্ড রিসেট করুন।'
+        );
+      }
+      if (code.includes('weak-password')) {
+        throw new Error('পাসওয়ার্ডটি খুবই দুর্বল। কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।');
+      }
+      if (code.includes('invalid-email')) {
+        throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
+      }
+      throw new Error(err?.message || 'সুপার অ্যাডমিন অ্যাকাউন্ট সেটআপ করা যায়নি।');
+    }
   },
 
   async changePassword(
@@ -80,16 +137,48 @@ export const authService = {
     if (!auth.currentUser && !getActiveCloudUser()) {
       throw new Error('আপনি লগইন অবস্থায় নেই।');
     }
+    const cleanCurrent = String(currentPassword || '').trim();
+    const cleanNew = String(newPassword || '').trim();
+    if (!cleanCurrent) {
+      throw new Error('বর্তমান পাসওয়ার্ড প্রদান করা আবশ্যক।');
+    }
+    if (cleanNew.length < 6) {
+      throw new Error('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+    }
     if (auth.currentUser) {
+      const email = auth.currentUser.email;
+      if (email) {
+        try {
+          const credential = EmailAuthProvider.credential(email, cleanCurrent);
+          await reauthenticateWithCredential(auth.currentUser, credential);
+        } catch (err: any) {
+          const code = String(err?.code || '');
+          if (
+            code.includes('invalid-credential') ||
+            code.includes('wrong-password') ||
+            code.includes('invalid-login-credentials')
+          ) {
+            throw new Error('বর্তমান পাসওয়ার্ড সঠিক নয়।');
+          }
+          throw new Error('বর্তমান পাসওয়ার্ড যাচাই করা যায়নি। পুনরায় চেষ্টা করুন।');
+        }
+      }
       try {
-        await updatePassword(auth.currentUser, newPassword);
-      } catch {
-        // Proceed to update Firestore user credential record
+        await updatePassword(auth.currentUser, cleanNew);
+      } catch (err: any) {
+        const code = String(err?.code || '');
+        if (code.includes('requires-recent-login')) {
+          throw new Error('নিরাপত্তার কারণে অনুগ্রহ করে পুনরায় লগইন করে পাসওয়ার্ড পরিবর্তন করুন।');
+        }
+        if (code.includes('weak-password')) {
+          throw new Error('পাসওয়ার্ডটি খুবই দুর্বল। কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।');
+        }
+        throw new Error(err?.message || 'পাসওয়ার্ড পরিবর্তন করা যায়নি।');
       }
     }
     return apiFetch('/api/auth/change-password', {
       method: 'POST',
-      body: JSON.stringify({ currentPassword, newPassword }),
+      body: JSON.stringify({ currentPassword: cleanCurrent, newPassword: cleanNew }),
     });
   },
 
@@ -362,6 +451,85 @@ export const employeeService = {
   },
 };
 
+export const employeeDocumentService = {
+  async list(apiFetch: ApiFetcher, employeeId: number) {
+    return await apiFetch<any[]>(`/api/employees/${employeeId}/documents`);
+  },
+
+  async upload(
+    apiFetch: ApiFetcher,
+    employeeId: number,
+    employeeCode: string,
+    payload: {
+      title: string;
+      docType: string;
+      notes?: string;
+      file?: File | null;
+    }
+  ) {
+    let fileUrl = '';
+    let storagePath = '';
+    let fileName = '';
+    let mimeType = '';
+    let fileSize = 0;
+
+    if (payload.file) {
+      const file = payload.file;
+      fileName = file.name;
+      mimeType = file.type || 'application/octet-stream';
+      fileSize = file.size || 0;
+      try {
+        const uploaded = await fileUploadService.uploadEmployeeDocument(employeeCode, file);
+        fileUrl = uploaded.url;
+        storagePath = `employee-documents/${employeeCode}/${fileName}`;
+      } catch {
+        // Fallback for small images/PDFs (< 600KB) if Storage is unavailable
+        if (file.size <= 600 * 1024) {
+          fileUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('ফাইল পড়তে সমস্যা হয়েছে।'));
+            reader.readAsDataURL(file);
+          });
+        } else {
+          throw new Error('ফাইল আপলোড ব্যর্থ হয়েছে। অনুগ্রহ করে ৬০০ KB-এর ছোট ফাইল বা ছবি ব্যবহার করুন।');
+        }
+      }
+    }
+
+    return await apiFetch<any>(`/api/employees/${employeeId}/documents`, {
+      method: 'POST',
+      body: JSON.stringify({
+        title: payload.title,
+        docType: payload.docType,
+        notes: payload.notes || '',
+        fileName,
+        fileUrl,
+        storagePath,
+        mimeType,
+        fileSize,
+      }),
+    });
+  },
+
+  async update(
+    apiFetch: ApiFetcher,
+    docId: string,
+    payload: { title: string; docType: string; notes?: string }
+  ) {
+    return await apiFetch<any>(`/api/employee-documents/${encodeURIComponent(docId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async remove(apiFetch: ApiFetcher, docId: string) {
+    return await apiFetch<any>(`/api/employee-documents/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
 // ============================================================================
 // 4. DEPARTMENTS SERVICE (Cloud Firestore /departments)
 // ============================================================================
@@ -583,29 +751,49 @@ export const salaryService = {
     departmentId: string = 'ALL',
     sheetData?: any
   ) {
-    const uid = auth.currentUser?.uid || getActiveCloudUser()?.uid || 'user_1';
+    const activeUser = getActiveCloudUser();
+    if (!hasPermission(activeUser, 'salary_finalize', 'finalize')) {
+      throw new Error('আপনার মাসিক বেতন শিট চূড়ান্ত (Finalize) করার অনুমতি নেই।');
+    }
+    const uid = auth.currentUser?.uid || activeUser?.uid;
     if (!uid) {
       throw new Error('বেতন সংরক্ষণ করতে লগইন করা আবশ্যক।');
     }
+
+    const safeNum = (val: any, fallback = 0): number => {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    };
 
     const deptNum = departmentId !== 'ALL' ? Number(departmentId) : 0;
     const sheetId = `sheet_${year}_${month}_${deptNum}`;
     const sheetRef = doc(firestoreDb, 'salary_sheets', sheetId);
 
     if (sheetData) {
+      const rowsList = Array.isArray(sheetData.rows) ? sheetData.rows : [];
+      if (rowsList.length === 0) {
+        throw new Error('সংরক্ষণ করার জন্য নির্বাচিত মাসে কোনো কর্মচারীর বেতন তথ্য নেই।');
+      }
+
+      const existingSheetSnap = await getDoc(sheetRef).catch(() => null);
+      const existingSheetCreatedAt = existingSheetSnap?.exists()
+        ? existingSheetSnap.data().createdAt
+        : null;
+
       await setDoc(sheetRef, {
         month: Number(month),
         year: Number(year),
         departmentId: deptNum,
-        totalEmployees: Number(sheetData.rows?.length || 0),
-        totalPayableSalary: Number(sheetData.totals?.payableSalary || 0),
-        createdBy: uid,
+        totalEmployees: rowsList.length,
+        totalPayableSalary: safeNum(sheetData.totals?.payableSalary, 0),
+        createdBy: existingSheetSnap?.exists()
+          ? String(existingSheetSnap.data().createdBy || uid)
+          : uid,
         updatedBy: uid,
-        createdAt: serverTimestamp(),
+        createdAt: existingSheetCreatedAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
-      const rowsList = Array.isArray(sheetData.rows) ? sheetData.rows : [];
       const chunkSize = 400;
       for (let i = 0; i < rowsList.length; i += chunkSize) {
         const batch = writeBatch(firestoreDb);
@@ -616,17 +804,17 @@ export const salaryService = {
             `sal_${year}_${month}_${row.employeeId}`
           );
           batch.set(recRef, {
-            employeeId: Number(row.employeeId),
-            departmentId: Number(row.departmentId),
+            employeeId: safeNum(row.employeeId),
+            departmentId: safeNum(row.departmentId, 1),
             month: Number(month),
             year: Number(year),
-            basicSalary: Number(row.basicSalary),
-            dailySalary: Number(row.dailySalary),
-            regularPaidDays: Number(row.regularPaidDays),
-            fridayOvertimeDays: Number(row.fridayOvertimeDays),
-            fridayWorkedDays: Number(row.fridayWorkedDays ?? row.fridayOvertimeDays ?? 0),
-            fridayExtraPayableDays: Number(
-              row.fridayExtraPayableDays ?? row.fridayOvertimeDays ?? 0
+            basicSalary: safeNum(row.basicSalary),
+            dailySalary: safeNum(row.dailySalary),
+            regularPaidDays: safeNum(row.regularPaidDays),
+            fridayOvertimeDays: safeNum(row.fridayOvertimeDays),
+            fridayWorkedDays: safeNum(row.fridayWorkedDays ?? row.fridayOvertimeDays),
+            fridayExtraPayableDays: safeNum(
+              row.fridayExtraPayableDays ?? row.fridayOvertimeDays
             ),
             fridayBonusEligible:
               row.fridayBonusEligible === true
@@ -634,15 +822,15 @@ export const salaryService = {
                 : row.fridayBonusEligible === false
                 ? false
                 : null,
-            totalCalendarDays: Number(row.totalCalendarDays ?? 0),
-            totalFridaysInMonth: Number(row.totalFridaysInMonth ?? 0),
-            totalDays: Number(row.totalDays),
-            overtimePay: Number(row.overtimePay),
-            monthlyBonus: Number(row.monthlyBonus),
-            grossSalary: Number(row.grossSalary),
-            totalAdvance: Number(row.totalAdvance),
-            totalSnack: Number(row.totalSnack),
-            payableSalary: Number(row.payableSalary),
+            totalCalendarDays: safeNum(row.totalCalendarDays),
+            totalFridaysInMonth: safeNum(row.totalFridaysInMonth),
+            totalDays: safeNum(row.totalDays),
+            overtimePay: safeNum(row.overtimePay),
+            monthlyBonus: safeNum(row.monthlyBonus),
+            grossSalary: safeNum(row.grossSalary),
+            totalAdvance: safeNum(row.totalAdvance),
+            totalSnack: safeNum(row.totalSnack),
+            payableSalary: safeNum(row.payableSalary),
             createdBy: uid,
             updatedBy: uid,
             createdAt: serverTimestamp(),
@@ -660,6 +848,78 @@ export const salaryService = {
         month,
         departmentId: departmentId !== 'ALL' ? Number(departmentId) : null,
       }),
+    });
+  },
+
+  async reopenSheet(
+    apiFetch: ApiFetcher,
+    year: number,
+    month: number,
+    departmentId: string = 'ALL'
+  ) {
+    const activeUser = getActiveCloudUser();
+    if (!hasPermission(activeUser, 'salary_finalize', 'reopen')) {
+      throw new Error('আপনার চূড়ান্তকৃত বেতন শিট পুনরায় খোলার (Reopen) অনুমতি নেই।');
+    }
+    return await apiFetch<any>('/api/salary-sheet/reopen', {
+      method: 'POST',
+      body: JSON.stringify({
+        year,
+        month,
+        departmentId: departmentId !== 'ALL' ? Number(departmentId) : null,
+      }),
+    });
+  },
+
+  async getSlips(
+    apiFetch: ApiFetcher,
+    year: number,
+    month: number,
+    departmentId: string = 'ALL',
+    employeeId: string = 'ALL',
+    onlyFinalized = false
+  ) {
+    const activeUser = getActiveCloudUser();
+    if (!hasPermission(activeUser, 'salary_slip', 'view')) {
+      throw new Error('আপনার Salary Slip দেখার অনুমতি নেই।');
+    }
+    const params = new URLSearchParams({
+      year: String(year),
+      month: String(month),
+    });
+    if (departmentId && departmentId !== 'ALL') params.set('departmentId', String(departmentId));
+    if (employeeId && employeeId !== 'ALL') params.set('employeeId', String(employeeId));
+    if (onlyFinalized) params.set('onlyFinalized', 'true');
+    return apiFetch<any>(`/api/salary-slips?${params.toString()}`);
+  },
+
+  async authorizeSlipAction(
+    apiFetch: ApiFetcher,
+    action: 'print' | 'pdf_export',
+    mode: 'individual' | 'bulk',
+    count: number
+  ) {
+    const activeUser = getActiveCloudUser();
+    if (!hasPermission(activeUser, 'salary_slip', 'view')) {
+      throw new Error('আপনার Salary Slip দেখার অনুমতি নেই।');
+    }
+    if (action === 'pdf_export' && !hasPermission(activeUser, 'salary_slip', 'pdf_export')) {
+      throw new Error('আপনার Salary Slip PDF ডাউনলোড করার অনুমতি নেই।');
+    }
+    if (action === 'print') {
+      if (!hasPermission(activeUser, 'salary_slip', 'print')) {
+        throw new Error('আপনার Salary Slip প্রিন্ট করার অনুমতি নেই।');
+      }
+      if (mode === 'bulk' && !hasPermission(activeUser, 'salary_slip', 'bulk_print')) {
+        throw new Error('আপনার বাল্ক Salary Slip প্রিন্ট করার অনুমতি নেই।');
+      }
+      if (mode === 'individual' && !hasPermission(activeUser, 'salary_slip', 'individual_print')) {
+        throw new Error('আপনার একক Salary Slip প্রিন্ট করার অনুমতি নেই।');
+      }
+    }
+    return apiFetch<any>('/api/salary-slips/authorize', {
+      method: 'POST',
+      body: JSON.stringify({ action, mode, count }),
     });
   },
 };
@@ -695,6 +955,9 @@ export const reportService = {
 export const activityLogService = {
   async list(apiFetch: ApiFetcher) {
     return apiFetch<any[]>('/api/activity-logs');
+  },
+  async listPermissionAudits(apiFetch: ApiFetcher) {
+    return apiFetch<any[]>('/api/permission-audit-logs');
   },
 };
 

@@ -37,6 +37,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 import {
   employeeService,
   departmentService,
@@ -80,11 +81,22 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
   initialTab = 'dashboard',
 }) => {
   const { apiFetch, user } = useAuth();
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
-  const isManager = user?.role === 'MANAGER';
+  const canViewCard = hasAnyPermission(user, [
+    ['id_card', 'card_view'],
+    ['id_card', 'view'],
+    ['id_card', 'print'],
+    ['id_card', 'bulk_print'],
+    ['id_card', 'pdf_export'],
+  ]);
+  const canPrintCard = hasPermission(user, 'id_card', 'print');
+  const canBulkPrint = hasPermission(user, 'id_card', 'bulk_print');
+  const canExportPdf = hasPermission(user, 'id_card', 'pdf_export');
+  const canManageTemplate = hasPermission(user, 'id_card', 'template_manage');
+  const canOpenSingleStudio = canPrintCard || canExportPdf;
+  const canOpenBulkStudio = canBulkPrint || canExportPdf;
 
   const [activeTab, setActiveTab] = useState<'dashboard' | 'all' | 'settings'>(
-    isManager && initialTab === 'settings' ? 'dashboard' : initialTab
+    !canManageTemplate && initialTab === 'settings' ? 'dashboard' : initialTab
   );
 
   // Data States
@@ -253,19 +265,48 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
   // Handle Save Settings
   const handleSaveSettings = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!isSuperAdmin) {
-      showToast('শুধুমাত্র সুপার অ্যাডমিন আইডি কার্ড সেটিংস পরিবর্তন করতে পারবেন।', 'error');
+    if (!canManageTemplate) {
+      showToast('আপনার আইডি কার্ড সেটিংস পরিবর্তন করার অনুমতি নেই।', 'error');
+      return;
+    }
+    if (savingSettings) return;
+
+    const trimmedName = String(settingsForm.companyName || '').trim();
+    const trimmedEmail = String(settingsForm.companyEmail || '').trim();
+    const trimmedPhone = String(settingsForm.companyPhone || '').trim();
+    const parsedValidity = Math.round(Number(settingsForm.validityYears));
+
+    if (!trimmedName) {
+      showToast('প্রতিষ্ঠানের নাম (Company Name) ফাঁকা রাখা যাবে না।', 'error');
+      return;
+    }
+    if (!trimmedEmail) {
+      showToast('অফিসিয়াল ইমেইল (Company Email) ফাঁকা রাখা যাবে না।', 'error');
+      return;
+    }
+    if (!trimmedPhone) {
+      showToast('কোম্পানি ফোন নম্বর ফাঁকা রাখা যাবে না।', 'error');
+      return;
+    }
+    if (!Number.isFinite(parsedValidity) || parsedValidity < 1 || parsedValidity > 20) {
+      showToast('কার্ডের মেয়াদকাল ১ থেকে ২০ বছরের মধ্যে হতে হবে।', 'error');
       return;
     }
 
     setSavingSettings(true);
     try {
-      const saved = await idCardService.updateSettings(apiFetch, settingsForm);
+      const saved = await idCardService.updateSettings(apiFetch, {
+        ...settingsForm,
+        companyName: trimmedName,
+        companyEmail: trimmedEmail,
+        companyPhone: trimmedPhone,
+        validityYears: parsedValidity,
+      });
       setIdSettings(saved);
       setSettingsForm(saved);
       showToast('আইডি কার্ডের সেটিংস সফলভাবে ক্লাউড ফায়ারবেসে সংরক্ষিত হয়েছে।', 'success');
     } catch (err: any) {
-      showToast(err.message || 'সেটিংস সংরক্ষণ ব্যর্থ হয়েছে।', 'error');
+      showToast(err?.message || 'সেটিংস সংরক্ষণ ব্যর্থ হয়েছে।', 'error');
     } finally {
       setSavingSettings(false);
     }
@@ -273,8 +314,8 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
   // Dedicated Save Logo Handler for Super Admin (Quick Save)
   const handleSaveLogo = async (newLogoUrl?: string) => {
-    if (!isSuperAdmin) {
-      showToast('শুধুমাত্র সুপার অ্যাডমিন কোম্পানির লোগো পরিবর্তন ও সংরক্ষণ করতে পারবেন।', 'error');
+    if (!canManageTemplate) {
+      showToast('আপনার কোম্পানির লোগো পরিবর্তন ও সংরক্ষণ করার অনুমতি নেই।', 'error');
       return;
     }
 
@@ -433,7 +474,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               <span>সকল কর্মচারীর আইডি কার্ড</span>
             </button>
 
-            {!isManager && (
+            {canManageTemplate && (
               <button
                 onClick={() => setActiveTab('settings')}
                 className={`flex items-center gap-2 px-3.5 py-2 rounded-md transition-colors cursor-pointer ${
@@ -583,7 +624,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   কর্তৃপক্ষের ডিজিটাল স্বাক্ষর, কোম্পানির যোগাযোগের তথ্য, ৫টি অফিসিয়াল শর্তাবলী এবং লোগো সুপার অ্যাডমিন প্যানেল থেকে কনফিগার করুন।
                 </p>
               </div>
-              {!isManager ? (
+              {canManageTemplate ? (
                 <button
                   onClick={() => setActiveTab('settings')}
                   className="mt-6 w-full py-2.5 px-4 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
@@ -592,7 +633,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   <ChevronRight className="w-4 h-4" />
                 </button>
               ) : (
-                <div className="mt-6 text-xs text-[#78716C] italic">শুধুমাত্র সুপার অ্যাডমিনের জন্য</div>
+                <div className="mt-6 text-xs text-[#78716C] italic">টেমপ্লেট ব্যবস্থাপনার অনুমতি প্রয়োজন</div>
               )}
             </div>
           </div>
@@ -666,13 +707,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    onClick={() => setPreviewEmployee(employeesList[dashboardEmployeeIndex] || employeesList[0])}
-                    className="px-3.5 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>ফুল স্ক্রিন প্রিভিউ</span>
-                  </button>
+                  {canViewCard && (
+                    <button
+                      onClick={() => setPreviewEmployee(employeesList[dashboardEmployeeIndex] || employeesList[0])}
+                      className="px-3.5 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>ফুল স্ক্রিন প্রিভিউ</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -789,25 +832,29 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <span>{selectedIds.length} জন কর্মচারী নির্বাচিত হয়েছে</span>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    const selectedEmps = employeesList.filter((e) => selectedIds.includes(e.id));
-                    openPrintStudio(selectedEmps, 'both');
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>নির্বাচিত {selectedIds.length} জনের বাল্ক প্রিন্ট ও PDF</span>
-                </button>
-                <button
-                  onClick={() => {
-                    const first = employeesList.find((e) => e.id === selectedIds[0]);
-                    if (first) setPreviewEmployee(first);
-                  }}
-                  className="px-3 py-1.5 bg-white border border-[#D6D3D1] text-[#1C1917] rounded-md hover:bg-[#F5F4EF] text-[11px] font-semibold cursor-pointer"
-                >
-                  কার্ড প্রিভিউ
-                </button>
+                {canOpenBulkStudio && (
+                  <button
+                    onClick={() => {
+                      const selectedEmps = employeesList.filter((e) => selectedIds.includes(e.id));
+                      openPrintStudio(selectedEmps, 'both');
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>নির্বাচিত {selectedIds.length} জনের বাল্ক প্রিন্ট ও PDF</span>
+                  </button>
+                )}
+                {canViewCard && (
+                  <button
+                    onClick={() => {
+                      const first = employeesList.find((e) => e.id === selectedIds[0]);
+                      if (first) setPreviewEmployee(first);
+                    }}
+                    className="px-3 py-1.5 bg-white border border-[#D6D3D1] text-[#1C1917] rounded-md hover:bg-[#F5F4EF] text-[11px] font-semibold cursor-pointer"
+                  >
+                    কার্ড প্রিভিউ
+                  </button>
+                )}
                 <button
                   onClick={() => setSelectedIds([])}
                   className="px-2.5 py-1 text-[#57534E] hover:text-[#1C1917] text-[11px] cursor-pointer"
@@ -922,32 +969,38 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
                               {/* View Card */}
-                              <button
-                                onClick={() => setPreviewEmployee(emp)}
-                                title="আইডি কার্ড দেখুন"
-                                className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
-                              >
-                                <Eye className="w-4 h-4" />
-                              </button>
+                              {canViewCard && (
+                                <button
+                                  onClick={() => setPreviewEmployee(emp)}
+                                  title="আইডি কার্ড দেখুন"
+                                  className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
+                                >
+                                  <Eye className="w-4 h-4" />
+                                </button>
+                              )}
 
                               {/* Download PDF & Print via Studio */}
-                              <button
-                                onClick={() => openPrintStudio([emp], 'both')}
-                                title="প্রিন্ট ও পিডিএফ স্টুডিও"
-                                className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
-                              >
-                                <Printer className="w-4 h-4" />
-                              </button>
+                              {canOpenSingleStudio && (
+                                <button
+                                  onClick={() => openPrintStudio([emp], 'both')}
+                                  title="প্রিন্ট ও পিডিএফ স্টুডিও"
+                                  className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
+                                >
+                                  <Printer className="w-4 h-4" />
+                                </button>
+                              )}
 
                               {/* 100% Offline QR Code Inspector */}
-                              <button
-                                type="button"
-                                onClick={() => openOfflineQrModal(emp)}
-                                title="অফলাইন কিউআর ডেটা ও কোড দেখুন"
-                                className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
-                              >
-                                <QrCode className="w-4 h-4" />
-                              </button>
+                              {canViewCard && (
+                                <button
+                                  type="button"
+                                  onClick={() => openOfflineQrModal(emp)}
+                                  title="অফলাইন কিউআর ডেটা ও কোড দেখুন"
+                                  className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
+                                >
+                                  <QrCode className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1013,30 +1066,36 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
                         {/* Action buttons */}
                         <div className="mt-4 pt-3 border-t border-[#E5E7EB] w-full flex items-center justify-between gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewEmployee(emp)}
-                            className="flex-1 py-1.5 px-2 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>প্রিভিউ</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openPrintStudio([emp], 'both')}
-                            className="flex-1 py-1.5 px-2 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            <span>প্রিন্ট ও PDF</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openOfflineQrModal(emp)}
-                            className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white text-[#57534E] border border-[#D6D3D1] rounded-lg transition-colors cursor-pointer"
-                            title="অফলাইন কিউআর ডেটা ও কোড দেখুন"
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                          </button>
+                          {canViewCard && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewEmployee(emp)}
+                              className="flex-1 py-1.5 px-2 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>প্রিভিউ</span>
+                            </button>
+                          )}
+                          {canOpenSingleStudio && (
+                            <button
+                              type="button"
+                              onClick={() => openPrintStudio([emp], 'both')}
+                              className="flex-1 py-1.5 px-2 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>প্রিন্ট ও PDF</span>
+                            </button>
+                          )}
+                          {canViewCard && (
+                            <button
+                              type="button"
+                              onClick={() => openOfflineQrModal(emp)}
+                              className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white text-[#57534E] border border-[#D6D3D1] rounded-lg transition-colors cursor-pointer"
+                              title="অফলাইন কিউআর ডেটা ও কোড দেখুন"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1078,7 +1137,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* ===================================================================== */}
       {/* TAB 3: ID CARD SETTINGS (SUPER ADMIN ONLY) */}
       {/* ===================================================================== */}
-      {activeTab === 'settings' && (
+      {canManageTemplate && activeTab === 'settings' && (
         <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 space-y-6">
           <div className="border-b border-[#E5E7EB] pb-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1092,7 +1151,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 </p>
               </div>
 
-              {isSuperAdmin ? (
+              {canManageTemplate ? (
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] rounded-md text-[11px] font-bold">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>সুপার অ্যাডমিন অ্যাক্সেস অনুমোদিত</span>
@@ -1193,7 +1252,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   storageFolder="company-assets"
                   customFileName="company_logo"
                   currentImageUrl={settingsForm.companyLogo}
-                  disabled={!isSuperAdmin}
+                  disabled={!canManageTemplate}
                   aspectRatioHint="স্বচ্ছ ব্যাকগ্রাউন্ড PNG / WebP সুপারিশকৃত"
                   onUploadSuccess={(res) => {
                     setSettingsForm((prev) => ({
@@ -1212,7 +1271,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <div className="flex justify-end">
                   <button
                     type="button"
-                    disabled={!isSuperAdmin || savingLogo}
+                    disabled={!canManageTemplate || savingLogo}
                     onClick={() => handleSaveLogo()}
                     className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                   >
@@ -1246,7 +1305,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <input
                   type="text"
                   required
-                  disabled={!isSuperAdmin}
+                  disabled={!canManageTemplate}
                   value={settingsForm.companyName}
                   onChange={(e) =>
                     setSettingsForm({ ...settingsForm, companyName: e.target.value })
@@ -1270,7 +1329,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </label>
                   <input
                     type="email"
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     value={settingsForm.companyEmail}
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, companyEmail: e.target.value })
@@ -1285,7 +1344,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </label>
                   <input
                     type="text"
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     value={settingsForm.companyPhone}
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, companyPhone: e.target.value })
@@ -1300,7 +1359,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </label>
                   <input
                     type="text"
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     value={settingsForm.facebookPage}
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, facebookPage: e.target.value })
@@ -1315,7 +1374,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </label>
                   <input
                     type="text"
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     value={settingsForm.officeAddress}
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, officeAddress: e.target.value })
@@ -1340,7 +1399,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </label>
                   <input
                     type="text"
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     value={settingsForm.authorizedPersonName}
                     onChange={(e) =>
                       setSettingsForm({
@@ -1358,7 +1417,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </label>
                   <input
                     type="text"
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     value={settingsForm.authorizedPersonDesignation}
                     onChange={(e) =>
                       setSettingsForm({
@@ -1375,7 +1434,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     কার্ডের মেয়াদকাল (বছর)
                   </label>
                   <select
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     value={settingsForm.validityYears}
                     onChange={(e) =>
                       setSettingsForm({
@@ -1402,7 +1461,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
-                        disabled={!isSuperAdmin}
+                        disabled={!canManageTemplate}
                         checked={settingsForm.signatureVisibility}
                         onChange={(e) =>
                           setSettingsForm({
@@ -1423,7 +1482,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     storageFolder="signatures"
                     customFileName="authorized_signature"
                     currentImageUrl={settingsForm.authorizedSignatureUrl}
-                    disabled={!isSuperAdmin}
+                    disabled={!canManageTemplate}
                     compact
                     aspectRatioHint="স্বচ্ছ ব্যাকগ্রাউন্ড (Transparent PNG/WebP)"
                     onUploadSuccess={(res) => {
@@ -1486,7 +1545,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   <ShieldCheck className="w-4 h-4" />
                   <span>আইডি কার্ডের ৫টি শর্তাবলী</span>
                 </h3>
-                {isSuperAdmin && (
+                {canManageTemplate && (
                   <button
                     type="button"
                     onClick={() =>
@@ -1510,7 +1569,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     </span>
                     <input
                       type="text"
-                      disabled={!isSuperAdmin}
+                      disabled={!canManageTemplate}
                       value={term}
                       onChange={(e) => {
                         const updated = [...(settingsForm.termsAndConditions || [])];
@@ -1528,7 +1587,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5E7EB]">
               <button
                 type="submit"
-                disabled={savingSettings || !isSuperAdmin}
+                disabled={savingSettings || !canManageTemplate}
                 className="px-6 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold text-xs rounded-lg disabled:opacity-50 flex items-center gap-2 transition-colors cursor-pointer"
               >
                 {savingSettings ? (
@@ -1636,13 +1695,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   <span>অফলাইন কিউআর ডেটা দেখুন</span>
                 </button>
 
-                <button
-                  onClick={() => openPrintStudio([previewEmployee], previewSide)}
-                  className="px-5 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>প্রিন্ট ও পিডিএফ স্টুডিও</span>
-                </button>
+                {canOpenSingleStudio && (
+                  <button
+                    onClick={() => openPrintStudio([previewEmployee], previewSide)}
+                    className="px-5 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>প্রিন্ট ও পিডিএফ স্টুডিও</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2083,34 +2144,40 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
               <div className="flex flex-wrap items-center gap-2.5">
                 {/* 1. Direct In-Browser Print Button */}
-                <button
-                  disabled={generatingPdf}
-                  onClick={handleExecuteDirectPrint}
-                  className="px-4 py-2.5 bg-white hover:bg-[#F5F4EF] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <Printer className="w-4 h-4 text-[#14532D]" />
-                  <span>সরাসরি প্রিন্ট করুন</span>
-                </button>
+                {(printEmployees.length > 1 ? canBulkPrint : canPrintCard) && (
+                  <button
+                    disabled={generatingPdf}
+                    onClick={handleExecuteDirectPrint}
+                    className="px-4 py-2.5 bg-white hover:bg-[#F5F4EF] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4 text-[#14532D]" />
+                    <span>সরাসরি প্রিন্ট করুন</span>
+                  </button>
+                )}
 
                 {/* 2. CR80 PDF Download Button */}
-                <button
-                  disabled={generatingPdf}
-                  onClick={() => handleExecutePdfDownload('cr80')}
-                  className="px-4 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>CR80 PDF (৫৪ × ৮৫.৬ মিমি)</span>
-                </button>
+                {canExportPdf && (
+                  <button
+                    disabled={generatingPdf}
+                    onClick={() => handleExecutePdfDownload('cr80')}
+                    className="px-4 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>CR80 PDF (৫৪ × ৮৫.৬ মিমি)</span>
+                  </button>
+                )}
 
                 {/* 3. A4 Sheet PDF Download Button */}
-                <button
-                  disabled={generatingPdf}
-                  onClick={() => handleExecutePdfDownload('a4')}
-                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#292524] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>A4 Sheet PDF (৬টি কার্ড/পেজ)</span>
-                </button>
+                {canExportPdf && (
+                  <button
+                    disabled={generatingPdf}
+                    onClick={() => handleExecutePdfDownload('a4')}
+                    className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#292524] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>A4 Sheet PDF (৬টি কার্ড/পেজ)</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

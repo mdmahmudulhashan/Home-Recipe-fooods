@@ -7,6 +7,7 @@ import {
   designationService,
   userManagementService,
 } from '../services/firebaseServices.ts';
+import { hasPermission } from '../shared/permissions.ts';
 
 interface OrgProps {
   showToast: (msg: string, type?: 'success' | 'error') => void;
@@ -14,7 +15,11 @@ interface OrgProps {
 
 export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
   const { apiFetch, user } = useAuth();
-  const isManager = user?.role === 'MANAGER';
+  const canAdd = hasPermission(user, 'departments', 'add');
+  const canEdit = hasPermission(user, 'departments', 'edit');
+  const canDelete = hasPermission(user, 'departments', 'delete');
+  const canLoadManagers =
+    canAdd || canEdit || hasPermission(user, 'users', 'view');
 
   const [departments, setDepartments] = useState<any[]>([]);
   const [managers, setManagers] = useState<any[]>([]);
@@ -27,6 +32,8 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
   const [status, setStatus] = useState('ACTIVE');
   const [selectedManagerIds, setSelectedManagerIds] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
 
@@ -35,8 +42,8 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
     try {
       const depts = await departmentService.list(apiFetch);
       setDepartments(depts);
-      if (!isManager) {
-        const allUsers = await userManagementService.list(apiFetch);
+      if (canLoadManagers) {
+        const allUsers = await userManagementService.list(apiFetch).catch(() => []);
         setManagers(allUsers.filter((u: any) => u.role === 'MANAGER'));
       }
     } catch (err: any) {
@@ -56,6 +63,7 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
     setDescription('');
     setStatus('ACTIVE');
     setSelectedManagerIds([]);
+    setModalError('');
     setModalOpen(true);
   };
 
@@ -65,25 +73,35 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
     setDescription(dept.description || '');
     setStatus(dept.status);
     setSelectedManagerIds((dept.assignedManagers || []).map((m: any) => m.id));
+    setModalError('');
     setModalOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setModalError('');
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      const msg = 'অনুগ্রহ করে বিভাগের নাম লিখুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     setSubmitting(true);
     try {
       if (editingId) {
         await departmentService.update(apiFetch, editingId, {
-          name,
-          description,
+          name: trimmedName,
+          description: description.trim(),
           status,
           managerIds: selectedManagerIds,
         });
         showToast('বিভাগের তথ্য আপডেট করা হয়েছে।');
       } else {
         await departmentService.create(apiFetch, {
-          name,
-          description,
+          name: trimmedName,
+          description: description.trim(),
           status,
           managerIds: selectedManagerIds,
         });
@@ -92,22 +110,27 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
       setModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      const msg = err?.message || 'বিভাগ সংরক্ষণ করতে সমস্যা হয়েছে।';
+      setModalError(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await departmentService.remove(apiFetch, deleteTarget.id);
       showToast('বিভাগ মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'বিভাগ মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -117,7 +140,7 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
         <div>
           <h2 className="text-lg font-bold text-[#1C1917]">বিভাগ ব্যবস্থাপনা (Departments)</h2>
         </div>
-        {!isManager && (
+        {canAdd && (
           <button
             onClick={handleOpenAdd}
             className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
@@ -143,7 +166,7 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                   <th className="py-3 px-6">নিযুক্ত ম্যানেজার</th>
                   <th className="py-3 px-6 text-right">কর্মচারী সংখ্যা</th>
                   <th className="py-3 px-6">স্ট্যাটাস</th>
-                  {!isManager && <th className="py-3 px-6 text-right">অ্যাকশন</th>}
+                  {(canEdit || canDelete) && <th className="py-3 px-6 text-right">অ্যাকশন</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
@@ -170,21 +193,25 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                         {dept.status === 'ACTIVE' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
                       </span>
                     </td>
-                    {!isManager && (
+                    {(canEdit || canDelete) && (
                       <td className="py-3.5 px-6 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => handleOpenEdit(dept)}
-                            className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteTarget(dept)}
-                            className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => handleOpenEdit(dept)}
+                              className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => setDeleteTarget(dept)}
+                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     )}
@@ -209,6 +236,11 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
+              {modalError && (
+                <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-lg font-medium">
+                  {modalError}
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-[#1C1917] mb-1">
                   বিভাগের নাম *
@@ -280,8 +312,9 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg disabled:opacity-50"
                 >
                   বাতিল
                 </button>
@@ -290,7 +323,7 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                   disabled={submitting}
                   className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
-                  সংরক্ষণ করুন
+                  {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -301,7 +334,10 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         message={`আপনি কি নিশ্চিতভাবে "${deleteTarget?.name}" বিভাগটি মুছে ফেলতে চান?`}
-        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
         onConfirm={handleDelete}
       />
     </div>
@@ -310,7 +346,9 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
 
 export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
   const { apiFetch, user } = useAuth();
-  const isManager = user?.role === 'MANAGER';
+  const canAdd = hasPermission(user, 'designations', 'add');
+  const canEdit = hasPermission(user, 'designations', 'edit');
+  const canDelete = hasPermission(user, 'designations', 'delete');
 
   const [designations, setDesignations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -320,6 +358,9 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState('ACTIVE');
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
 
   const loadData = async () => {
@@ -340,18 +381,28 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setModalError('');
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      const msg = 'অনুগ্রহ করে পদবির নাম লিখুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    setSubmitting(true);
     try {
       if (editingId) {
         await designationService.update(apiFetch, editingId, {
-          name,
-          description,
+          name: trimmedName,
+          description: description.trim(),
           status,
         });
         showToast('পদবি আপডেট করা হয়েছে।');
       } else {
         await designationService.create(apiFetch, {
-          name,
-          description,
+          name: trimmedName,
+          description: description.trim(),
           status,
         });
         showToast('নতুন পদবি যুক্ত করা হয়েছে।');
@@ -359,20 +410,27 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
       setModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      const msg = err?.message || 'পদবি সংরক্ষণ করতে সমস্যা হয়েছে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await designationService.remove(apiFetch, deleteTarget.id);
       showToast('পদবি মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'পদবি মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -382,13 +440,14 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
         <div>
           <h2 className="text-lg font-bold text-[#1C1917]">পদবি ব্যবস্থাপনা (Designations)</h2>
         </div>
-        {!isManager && (
+        {canAdd && (
           <button
             onClick={() => {
               setEditingId(null);
               setName('');
               setDescription('');
               setStatus('ACTIVE');
+              setModalError('');
               setModalOpen(true);
             }}
             className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 transition-colors self-start sm:self-auto"
@@ -411,7 +470,7 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
                   <th className="py-3 px-6">বিবরণ</th>
                   <th className="py-3 px-6 text-right">কর্মচারী সংখ্যা</th>
                   <th className="py-3 px-6">স্ট্যাটাস</th>
-                  {!isManager && <th className="py-3 px-6 text-right">অ্যাকশন</th>}
+                  {(canEdit || canDelete) && <th className="py-3 px-6 text-right">অ্যাকশন</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
@@ -433,27 +492,32 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
                         {ds.status === 'ACTIVE' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
                       </span>
                     </td>
-                    {!isManager && (
+                    {(canEdit || canDelete) && (
                       <td className="py-3.5 px-6 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => {
-                              setEditingId(ds.id);
-                              setName(ds.name);
-                              setDescription(ds.description || '');
-                              setStatus(ds.status);
-                              setModalOpen(true);
-                            }}
-                            className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteTarget(ds)}
-                            className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => {
+                                setEditingId(ds.id);
+                                setName(ds.name);
+                                setDescription(ds.description || '');
+                                setStatus(ds.status);
+                                setModalError('');
+                                setModalOpen(true);
+                              }}
+                              className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => setDeleteTarget(ds)}
+                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     )}
@@ -477,6 +541,11 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
+              {modalError && (
+                <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-lg font-medium">
+                  {modalError}
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-[#1C1917] mb-1">পদবির নাম *</label>
                 <input
@@ -511,16 +580,18 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg disabled:opacity-50"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
+                  disabled={submitting}
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
-                  সংরক্ষণ করুন
+                  {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -531,7 +602,10 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         message={`আপনি কি নিশ্চিতভাবে "${deleteTarget?.name}" পদবিটি মুছে ফেলতে চান?`}
-        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
         onConfirm={handleDelete}
       />
     </div>

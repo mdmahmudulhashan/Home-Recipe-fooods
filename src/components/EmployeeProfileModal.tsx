@@ -20,12 +20,18 @@ import {
   History,
   Fingerprint,
   Save,
+  Upload,
+  Download,
+  Trash2,
+  FolderOpen,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 import {
   departmentService,
   designationService,
   employeeService,
+  employeeDocumentService,
 } from '../services/firebaseServices.ts';
 import {
   BENGALI_MONTHS,
@@ -63,8 +69,18 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   const [error, setError] = useState('');
   const [data, setData] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'leaves' | 'absences' | 'advances' | 'snacks' | 'salary' | 'historical'
+    'overview' | 'leaves' | 'absences' | 'advances' | 'snacks' | 'salary' | 'historical' | 'documents'
   >('overview');
+
+  const [docsList, setDocsList] = useState<any[]>([]);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [docTitle, setDocTitle] = useState('');
+  const [docType, setDocType] = useState('NID');
+  const [docNotes, setDocNotes] = useState('');
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
+  const [savingDoc, setSavingDoc] = useState(false);
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
 
   const [terminateOpen, setTerminateOpen] = useState(false);
   const [settlementOpen, setSettlementOpen] = useState(false);
@@ -114,7 +130,41 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
     }, 5000);
   };
 
-  const isManager = user?.role === 'MANAGER';
+  const canEditProfile = hasAnyPermission(user, [
+    ['employee_profile', 'edit'],
+    ['employees', 'edit'],
+  ]);
+  const canEditEmployee = hasPermission(user, 'employees', 'edit');
+  const canViewSalary = hasAnyPermission(user, [
+    ['salary_management', 'view'],
+    ['salary_sheet', 'view'],
+    ['salary_finalize', 'view'],
+  ]);
+  const canEditSalary = hasAnyPermission(user, [
+    ['salary_management', 'edit'],
+    ['employees', 'edit'],
+  ]);
+  const canViewLeaves = hasAnyPermission(user, [
+    ['leaves', 'view'],
+    ['attendance', 'view'],
+  ]);
+  const canViewAbsences = hasAnyPermission(user, [
+    ['absences', 'view'],
+    ['attendance', 'view'],
+  ]);
+  const canViewAdvances = hasPermission(user, 'advances', 'view');
+  const canViewSnacks = hasPermission(user, 'snacks', 'view');
+  const canSettle = hasAnyPermission(user, [
+    ['salary_finalize', 'finalize'],
+    ['salary_management', 'edit'],
+    ['employees', 'edit'],
+  ]);
+  const canViewDocs = hasPermission(user, 'employee_documents', 'view');
+  const canUploadDocs = hasPermission(user, 'employee_documents', 'upload');
+  const canEditDocs = hasPermission(user, 'employee_documents', 'edit');
+  const canDeleteDocs = hasPermission(user, 'employee_documents', 'delete');
+  const canDownloadDocs = hasPermission(user, 'employee_documents', 'download');
+
   const dhakaNow = getDhakaNowParts();
   const [selectedCalcYear, setSelectedCalcYear] = useState<number>(dhakaNow.year);
   const [selectedCalcMonth, setSelectedCalcMonth] = useState<number>(dhakaNow.month);
@@ -160,15 +210,96 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
       });
   };
 
+  const loadDocuments = async (targetEmpId = employeeId) => {
+    if (!targetEmpId || (!canViewDocs && !canUploadDocs)) return;
+    setLoadingDocs(true);
+    try {
+      const list = await employeeDocumentService.list(apiFetch, targetEmpId);
+      setDocsList(Array.isArray(list) ? list : []);
+    } catch {
+      setDocsList([]);
+    } finally {
+      setLoadingDocs(false);
+    }
+  };
+
   useEffect(() => {
     setActiveTab('overview');
     setIsQuickEditing(false);
     setEditForm(null);
+    setDocsList([]);
+    setEditingDocId(null);
+    setDocTitle('');
+    setDocNotes('');
+    setDocFile(null);
     loadProfileData();
+    if (employeeId && (canViewDocs || canUploadDocs)) {
+      loadDocuments(employeeId);
+    }
   }, [employeeId, apiFetch]);
 
+  const handleSaveDocument = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!data?.employee || savingDoc) return;
+    const trimmedTitle = docTitle.trim();
+    if (!trimmedTitle) {
+      showToast('অনুগ্রহ করে নথিপত্রের শিরোনাম লিখুন।', 'error');
+      return;
+    }
+    setSavingDoc(true);
+    try {
+      if (editingDocId) {
+        if (!canEditDocs) return;
+        await employeeDocumentService.update(apiFetch, editingDocId, {
+          title: trimmedTitle,
+          docType,
+          notes: docNotes.trim(),
+        });
+        showToast('নথিপত্রের তথ্য সফলভাবে হালনাগাদ হয়েছে।', 'success');
+      } else {
+        if (!canUploadDocs) return;
+        await employeeDocumentService.upload(
+          apiFetch,
+          data.employee.id,
+          data.employee.employeeCode || String(data.employee.id),
+          {
+            title: trimmedTitle,
+            docType,
+            notes: docNotes.trim(),
+            file: docFile,
+          }
+        );
+        showToast('নথিপত্র সফলভাবে আপলোড ও সংরক্ষণ হয়েছে।', 'success');
+      }
+      setEditingDocId(null);
+      setDocTitle('');
+      setDocType('NID');
+      setDocNotes('');
+      setDocFile(null);
+      await loadDocuments(data.employee.id);
+    } catch (err: any) {
+      showToast(err?.message || 'নথিপত্র সংরক্ষণ করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setSavingDoc(false);
+    }
+  };
+
+  const handleDeleteDocument = async (docId: string) => {
+    if (!canDeleteDocs || deletingDocId) return;
+    setDeletingDocId(docId);
+    try {
+      await employeeDocumentService.remove(apiFetch, docId);
+      setDocsList((prev) => prev.filter((d) => String(d.id || d.docId) !== String(docId)));
+      showToast('নথিপত্র মুছে ফেলা হয়েছে।', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'নথিপত্র মুছে ফেলতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setDeletingDocId(null);
+    }
+  };
+
   const startQuickEdit = async () => {
-    if (!data?.employee || isManager) return;
+    if (!data?.employee || !canEditProfile) return;
     const e = data.employee;
     setEditForm({
       fullName: e.fullName || '',
@@ -221,7 +352,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
 
   const handleSaveQuickEdit = async (ev: React.FormEvent) => {
     ev.preventDefault();
-    if (!data?.employee || !editForm || isManager) return;
+    if (!data?.employee || !editForm || !canEditProfile) return;
     if (!editForm.fullName.trim()) {
       showToast('কর্মচারীর নাম খালি রাখা যাবে না।', 'error');
       return;
@@ -281,7 +412,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   };
 
   const handleSaveIndependentBonus = async () => {
-    if (!data?.employee || isManager || savingBonus) return;
+    if (!data?.employee || !canEditSalary || savingBonus) return;
     const parsed = Number(bonusDraft);
     if (bonusDraft.trim() === '' || Number.isNaN(parsed) || parsed < 0) {
       showToast('সঠিক মাসিক বোনাস পরিমাণ (০ বা তার বেশি) লিখুন।', 'error');
@@ -321,7 +452,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   };
 
   const handleSaveFridayPolicy = async (targetChoice?: 'YES' | 'NO') => {
-    if (!data?.employee || isManager || savingFridayPolicy) return;
+    if (!data?.employee || !canEditSalary || savingFridayPolicy) return;
     const nextChoice = targetChoice || fridayPolicyDraft;
     if (nextChoice === 'UNVERIFIED') {
       showToast('অনুগ্রহ করে হ্যাঁ অথবা না নির্বাচন করুন।', 'error');
@@ -467,14 +598,16 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => setSettlementOpen(true)}
-                      className="px-3 py-1.5 text-xs font-semibold text-[#1C1917] bg-white hover:bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 transition-colors"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-[#14532D]" />
-                      <span>চূড়ান্ত বেতন পে-স্লিপ / রসিদ</span>
-                    </button>
-                    {!isManager && (
+                    {canSettle && (
+                      <button
+                        onClick={() => setSettlementOpen(true)}
+                        className="px-3 py-1.5 text-xs font-semibold text-[#1C1917] bg-white hover:bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-[#14532D]" />
+                        <span>চূড়ান্ত বেতন পে-স্লিপ / রসিদ</span>
+                      </button>
+                    )}
+                    {canEditEmployee && (
                       <button
                         onClick={() => setRehireOpen(true)}
                         className="px-3 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 transition-colors"
@@ -559,7 +692,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                     </div>
 
                     <div className="flex flex-col sm:flex-row items-end gap-2.5">
-                      {!isManager && (
+                      {canViewSalary && (
                         <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-4 py-3 text-right">
                           <div className="text-xs text-[#57534E]">মূল বেতন ({emp.salaryType})</div>
                           <div className="text-lg font-bold font-mono-num text-[#1C1917]">
@@ -592,17 +725,19 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           )}
                         </div>
                       )}
-                      {!isManager && (
+                      {(canEditProfile || canEditEmployee) && (
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => (isQuickEditing ? setIsQuickEditing(false) : startQuickEdit())}
-                            className="px-3 py-2 text-xs font-semibold text-[#14532D] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-lg flex items-center gap-1.5 transition-colors"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                            <span>{isQuickEditing ? 'সম্পাদনা বাতিল' : 'তথ্য সম্পূর্ণ করুন'}</span>
-                          </button>
-                          {emp.employmentStatus !== 'Terminated' && !emp.terminationDate && (
+                          {canEditProfile && (
+                            <button
+                              type="button"
+                              onClick={() => (isQuickEditing ? setIsQuickEditing(false) : startQuickEdit())}
+                              className="px-3 py-2 text-xs font-semibold text-[#14532D] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-lg flex items-center gap-1.5 transition-colors"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                              <span>{isQuickEditing ? 'সম্পাদনা বাতিল' : 'তথ্য সম্পূর্ণ করুন'}</span>
+                            </button>
+                          )}
+                          {canEditEmployee && emp.employmentStatus !== 'Terminated' && !emp.terminationDate && (
                             <button
                               onClick={() => setTerminateOpen(true)}
                               className="px-3 py-2 text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] rounded-lg flex items-center gap-1.5 transition-colors"
@@ -631,74 +766,97 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                 >
                   সাধারণ তথ্য
                 </button>
-                <button
-                  onClick={() => setActiveTab('leaves')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    activeTab === 'leaves'
-                      ? 'bg-[#14532D] text-white font-semibold'
-                      : 'text-[#57534E] hover:text-[#1C1917]'
-                  }`}
-                >
-                  ছুটির ইতিহাস ({data.leaves?.length || 0})
-                </button>
-                <button
-                  onClick={() => setActiveTab('absences')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    activeTab === 'absences'
-                      ? 'bg-[#14532D] text-white font-semibold'
-                      : 'text-[#57534E] hover:text-[#1C1917]'
-                  }`}
-                >
-                  অনুপস্থিতির ইতিহাস ({data.absences?.length || 0})
-                </button>
+                {canViewLeaves && (
+                  <button
+                    onClick={() => setActiveTab('leaves')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      activeTab === 'leaves'
+                        ? 'bg-[#14532D] text-white font-semibold'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    ছুটির ইতিহাস ({data.leaves?.length || 0})
+                  </button>
+                )}
+                {canViewAbsences && (
+                  <button
+                    onClick={() => setActiveTab('absences')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      activeTab === 'absences'
+                        ? 'bg-[#14532D] text-white font-semibold'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    অনুপস্থিতির ইতিহাস ({data.absences?.length || 0})
+                  </button>
+                )}
 
-                {!isManager && (
-                  <>
+                {canViewAdvances && (
+                  <button
+                    onClick={() => setActiveTab('advances')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      activeTab === 'advances'
+                        ? 'bg-[#14532D] text-white font-semibold'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    অগ্রিম টাকা ({data.advances?.length || 0})
+                  </button>
+                )}
+                {canViewSnacks && (
+                  <button
+                    onClick={() => setActiveTab('snacks')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      activeTab === 'snacks'
+                        ? 'bg-[#14532D] text-white font-semibold'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    নাস্তা ক্রয় ({data.snacks?.length || 0})
+                  </button>
+                )}
+                {canViewSalary && (
+                  <button
+                    onClick={() => setActiveTab('salary')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      activeTab === 'salary'
+                        ? 'bg-[#14532D] text-white font-semibold'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    বেতন ও ওভারটাইম হিসাব
+                  </button>
+                )}
+                {canViewSalary &&
+                  Array.isArray(data.historicalPayrollRecords) &&
+                  data.historicalPayrollRecords.length > 0 && (
                     <button
-                      onClick={() => setActiveTab('advances')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        activeTab === 'advances'
+                      onClick={() => setActiveTab('historical')}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                        activeTab === 'historical'
                           ? 'bg-[#14532D] text-white font-semibold'
                           : 'text-[#57534E] hover:text-[#1C1917]'
                       }`}
                     >
-                      অগ্রিম টাকা ({data.advances?.length || 0})
+                      <History className="w-3.5 h-3.5" />
+                      <span>পূর্ববর্তী পে-রোল রেকর্ড ({data.historicalPayrollRecords.length})</span>
                     </button>
-                    <button
-                      onClick={() => setActiveTab('snacks')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        activeTab === 'snacks'
-                          ? 'bg-[#14532D] text-white font-semibold'
-                          : 'text-[#57534E] hover:text-[#1C1917]'
-                      }`}
-                    >
-                      নাস্তা ক্রয় ({data.snacks?.length || 0})
-                    </button>
-                    <button
-                      onClick={() => setActiveTab('salary')}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        activeTab === 'salary'
-                          ? 'bg-[#14532D] text-white font-semibold'
-                          : 'text-[#57534E] hover:text-[#1C1917]'
-                      }`}
-                    >
-                      বেতন ও ওভারটাইম হিসাব
-                    </button>
-                    {Array.isArray(data.historicalPayrollRecords) &&
-                      data.historicalPayrollRecords.length > 0 && (
-                        <button
-                          onClick={() => setActiveTab('historical')}
-                          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                            activeTab === 'historical'
-                              ? 'bg-[#14532D] text-white font-semibold'
-                              : 'text-[#57534E] hover:text-[#1C1917]'
-                          }`}
-                        >
-                          <History className="w-3.5 h-3.5" />
-                          <span>পূর্ববর্তী পে-রোল রেকর্ড ({data.historicalPayrollRecords.length})</span>
-                        </button>
-                      )}
-                  </>
+                  )}
+                {(canViewDocs || canUploadDocs) && (
+                  <button
+                    onClick={() => {
+                      setActiveTab('documents');
+                      loadDocuments(emp.id);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                      activeTab === 'documents'
+                        ? 'bg-[#14532D] text-white font-semibold'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>নথিপত্র ({docsList.length})</span>
+                  </button>
                 )}
               </div>
 
@@ -741,7 +899,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             ({completeness.filledFieldsCount}/{completeness.totalTrackedFields} · {completeness.percent}%)
                           </span>
                         </div>
-                        {!isManager && !isQuickEditing && completeness.missingFields.length > 0 && (
+                        {canEditProfile && !isQuickEditing && completeness.missingFields.length > 0 && (
                           <button
                             type="button"
                             onClick={startQuickEdit}
@@ -771,7 +929,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                     </div>
 
                     {/* Inline Progressive Profile Edit Form (Admin / Super Admin) */}
-                    {!isManager && isQuickEditing && editForm && (
+                    {canEditProfile && isQuickEditing && editForm && (
                       <form
                         onSubmit={handleSaveQuickEdit}
                         className="border border-[#BBF7D0] bg-[#F0FDF4]/60 rounded-lg p-4 space-y-4"
@@ -1156,7 +1314,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                     )}
 
                     {/* Independent Monthly Bonus & Friday Extra Salary Policy Cards (Admin / Super Admin) */}
-                    {!isManager && (
+                    {canEditSalary && (
                       <div className="space-y-3">
                         <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                           <div className="space-y-1">
@@ -1481,7 +1639,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
               })()}
 
               {/* Tab Content: Leaves */}
-              {activeTab === 'leaves' && (
+              {canViewLeaves && activeTab === 'leaves' && (
                 <div>
                   {data.leaves?.length === 0 ? (
                     <p className="text-sm text-slate-500 py-8 text-center">
@@ -1523,7 +1681,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
               )}
 
               {/* Tab Content: Absences */}
-              {activeTab === 'absences' && (
+              {canViewAbsences && activeTab === 'absences' && (
                 <div>
                   {data.absences?.length === 0 ? (
                     <p className="text-sm text-slate-500 py-8 text-center">
@@ -1557,7 +1715,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
               )}
 
               {/* Tab Content: Advances (Admin / Super Admin Only) */}
-              {!isManager && activeTab === 'advances' && (
+              {canViewAdvances && activeTab === 'advances' && (
                 <div>
                   {data.advances?.length === 0 ? (
                     <p className="text-sm text-slate-500 py-8 text-center">
@@ -1593,7 +1751,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
               )}
 
               {/* Tab Content: Snacks (Admin / Super Admin Only) */}
-              {!isManager && activeTab === 'snacks' && (
+              {canViewSnacks && activeTab === 'snacks' && (
                 <div>
                   {data.snacks?.length === 0 ? (
                     <p className="text-sm text-slate-500 py-8 text-center">
@@ -1631,7 +1789,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
               )}
 
               {/* Tab Content: Live Salary & Overtime Calculation */}
-              {!isManager && activeTab === 'salary' && calc && (
+              {canViewSalary && activeTab === 'salary' && calc && (
                 <div className="space-y-6">
                   <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
@@ -1869,57 +2027,59 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                   </div>
 
                   {/* Independent Monthly Bonus Adjustment Inside Salary Tab */}
-                  <div className="bg-white border border-[#E5E7EB] rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-bold text-[#1C1917]">
-                        মাসিক বোনাস পরিবর্তন (চুল কাটার বোনাস)
+                  {canEditSalary && (
+                    <div className="bg-white border border-[#E5E7EB] rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold text-[#1C1917]">
+                          মাসিক বোনাস পরিবর্তন (চুল কাটার বোনাস)
+                        </div>
+                        <div className="text-[11px] text-[#57534E]">
+                          {calc.isFinalizedSnapshot
+                            ? 'সংরক্ষিত স্ন্যাপশট অপরিবর্তিত থাকবে।'
+                            : 'বোনাস পরিবর্তন করলে এই মাসের হিসাবে তাৎক্ষণিকভাবে সমন্বয় হবে।'}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-[#57534E]">
-                        {calc.isFinalizedSnapshot
-                          ? 'সংরক্ষিত স্ন্যাপশট অপরিবর্তিত থাকবে।'
-                          : 'বোনাস পরিবর্তন করলে এই মাসের হিসাবে তাৎক্ষণিকভাবে সমন্বয় হবে।'}
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setBonusDraft('150')}
+                          className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border ${
+                            bonusDraft === '150'
+                              ? 'bg-[#F0FDF4] border-[#14532D] text-[#14532D]'
+                              : 'bg-[#FAF9F6] border-[#D6D3D1] text-[#57534E]'
+                          }`}
+                        >
+                          ১৫০ ৳
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBonusDraft('0')}
+                          className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border ${
+                            bonusDraft === '0'
+                              ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                              : 'bg-[#FAF9F6] border-[#D6D3D1] text-[#57534E]'
+                          }`}
+                        >
+                          ০ ৳
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          value={bonusDraft}
+                          onChange={(e) => setBonusDraft(e.target.value)}
+                          className="w-24 px-2.5 py-1.5 text-xs bg-white border border-[#D6D3D1] rounded-lg font-mono-num text-right"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveIndependentBonus}
+                          disabled={savingBonus}
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] disabled:opacity-60 rounded-lg"
+                        >
+                          {savingBonus ? 'সংরক্ষণ...' : 'সংরক্ষণ'}
+                        </button>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setBonusDraft('150')}
-                        className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border ${
-                          bonusDraft === '150'
-                            ? 'bg-[#F0FDF4] border-[#14532D] text-[#14532D]'
-                            : 'bg-[#FAF9F6] border-[#D6D3D1] text-[#57534E]'
-                        }`}
-                      >
-                        ১৫০ ৳
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBonusDraft('0')}
-                        className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md border ${
-                          bonusDraft === '0'
-                            ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
-                            : 'bg-[#FAF9F6] border-[#D6D3D1] text-[#57534E]'
-                        }`}
-                      >
-                        ০ ৳
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        value={bonusDraft}
-                        onChange={(e) => setBonusDraft(e.target.value)}
-                        className="w-24 px-2.5 py-1.5 text-xs bg-white border border-[#D6D3D1] rounded-lg font-mono-num text-right"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSaveIndependentBonus}
-                        disabled={savingBonus}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] disabled:opacity-60 rounded-lg"
-                      >
-                        {savingBonus ? 'সংরক্ষণ...' : 'সংরক্ষণ'}
-                      </button>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Saved Salary History */}
                   <div>
@@ -1978,7 +2138,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                 </div>
               )}
               {/* Tab Content: Historical Payroll Archive (Read-Only) */}
-              {!isManager && activeTab === 'historical' && (
+              {canViewSalary && activeTab === 'historical' && (
                 <div className="space-y-4">
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-700 flex items-start gap-2">
                     <Database className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
@@ -2040,6 +2200,198 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                         </tbody>
                       </table>
                     </div>
+                  )}
+                </div>
+              )}
+
+              {/* Tab Content: Employee Documents */}
+              {(canViewDocs || canUploadDocs) && activeTab === 'documents' && (
+                <div className="space-y-4">
+                  {(canUploadDocs || (editingDocId && canEditDocs)) && (
+                    <form
+                      onSubmit={handleSaveDocument}
+                      className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 space-y-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-bold text-[#1C1917] flex items-center gap-1.5">
+                          <Upload className="w-4 h-4 text-[#14532D]" />
+                          <span>
+                            {editingDocId
+                              ? 'নথিপত্রের তথ্য সম্পাদনা করুন'
+                              : 'নতুন নথিপত্র আপলোড করুন'}
+                          </span>
+                        </h4>
+                        {editingDocId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingDocId(null);
+                              setDocTitle('');
+                              setDocType('NID');
+                              setDocNotes('');
+                              setDocFile(null);
+                            }}
+                            className="text-[#57534E] hover:text-[#1C1917]"
+                          >
+                            বাতিল
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block font-semibold text-[#1C1917] mb-1">
+                            শিরোনাম *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={docTitle}
+                            onChange={(e) => setDocTitle(e.target.value)}
+                            placeholder="যেমন: জাতীয় পরিচয়পত্র কপি"
+                            className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-[#1C1917] mb-1">
+                            নথির ধরন
+                          </label>
+                          <select
+                            value={docType}
+                            onChange={(e) => setDocType(e.target.value)}
+                            className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
+                          >
+                            <option value="NID">NID কার্ড</option>
+                            <option value="Photo">ছবি</option>
+                            <option value="Appointment">নিয়োগপত্র</option>
+                            <option value="Agreement">চুক্তিপত্র</option>
+                            <option value="Certificate">সার্টিফিকেট</option>
+                            <option value="Other">অন্যান্য</option>
+                          </select>
+                        </div>
+                        {!editingDocId && (
+                          <div>
+                            <label className="block font-semibold text-[#1C1917] mb-1">
+                              ফাইল নির্বাচন (ঐচ্ছিক)
+                            </label>
+                            <input
+                              type="file"
+                              accept="image/*,.pdf,.doc,.docx"
+                              onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                              className="w-full px-2 py-1.5 border border-[#D6D3D1] rounded-lg bg-white text-[11px]"
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[#1C1917] mb-1">
+                          নোট (ঐচ্ছিক)
+                        </label>
+                        <input
+                          type="text"
+                          value={docNotes}
+                          onChange={(e) => setDocNotes(e.target.value)}
+                          placeholder="অতিরিক্ত বিবরণ..."
+                          className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
+                        />
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={savingDoc}
+                          className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
+                        >
+                          {savingDoc
+                            ? 'সংরক্ষণ হচ্ছে...'
+                            : editingDocId
+                            ? 'আপডেট করুন'
+                            : 'নথি সংরক্ষণ করুন'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {canViewDocs && (
+                    loadingDocs ? (
+                      <p className="text-sm text-[#57534E] py-6 text-center">নথিপত্র লোড হচ্ছে...</p>
+                    ) : docsList.length === 0 ? (
+                      <p className="text-sm text-[#57534E] py-8 text-center">
+                        এই কর্মচারীর কোনো নথিপত্র সংরক্ষিত নেই।
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-[#57534E]">
+                            <tr>
+                              <th className="py-2.5 px-4">শিরোনাম</th>
+                              <th className="py-2.5 px-4">ধরন</th>
+                              <th className="py-2.5 px-4">ফাইল</th>
+                              <th className="py-2.5 px-4">নোট</th>
+                              <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E5E7EB]">
+                            {docsList.map((d: any) => {
+                              const id = String(d.id || d.docId);
+                              return (
+                                <tr key={id} className="hover:bg-[#FAF9F6]">
+                                  <td className="py-2.5 px-4 font-semibold text-[#1C1917]">
+                                    {d.title}
+                                  </td>
+                                  <td className="py-2.5 px-4 text-[#57534E]">{d.docType || 'Other'}</td>
+                                  <td className="py-2.5 px-4 text-[#57534E]">
+                                    {d.fileName || (d.fileUrl ? 'সংযুক্ত ফাইল' : '—')}
+                                  </td>
+                                  <td className="py-2.5 px-4 text-[#57534E]">{d.notes || '—'}</td>
+                                  <td className="py-2.5 px-4 text-right">
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      {canDownloadDocs && d.fileUrl && (
+                                        <a
+                                          href={d.fileUrl}
+                                          download={d.fileName || d.title}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title="ডাউনলোড করুন"
+                                          className="p-1.5 text-[#14532D] hover:bg-[#F0FDF4] rounded-md"
+                                        >
+                                          <Download className="w-4 h-4" />
+                                        </a>
+                                      )}
+                                      {canEditDocs && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingDocId(id);
+                                            setDocTitle(d.title || '');
+                                            setDocType(d.docType || 'Other');
+                                            setDocNotes(d.notes || '');
+                                            setDocFile(null);
+                                          }}
+                                          title="সম্পাদনা করুন"
+                                          className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md"
+                                        >
+                                          <Edit2 className="w-4 h-4" />
+                                        </button>
+                                      )}
+                                      {canDeleteDocs && (
+                                        <button
+                                          type="button"
+                                          disabled={deletingDocId === id}
+                                          onClick={() => handleDeleteDocument(id)}
+                                          title="মুছে ফেলুন"
+                                          className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md disabled:opacity-50"
+                                        >
+                                          <Trash2 className="w-4 h-4" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
                   )}
                 </div>
               )}

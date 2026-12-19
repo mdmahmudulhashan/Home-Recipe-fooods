@@ -9,6 +9,7 @@ import {
 } from '../shared/dhakaCalendar.ts';
 import { MonthlyCalendarSummaryCard } from '../components/MonthlyCalendarSummaryCard.tsx';
 import { reportService } from '../services/firebaseServices.ts';
+import { hasPermission } from '../shared/permissions.ts';
 
 interface ReportsViewProps {
   onSelectEmployee: (id: number) => void;
@@ -19,7 +20,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onSelectEmployee,
   showToast,
 }) => {
-  const { apiFetch } = useAuth();
+  const { apiFetch, user } = useAuth();
+  const canPrintOrPdf =
+    hasPermission(user, 'reports', 'print') || hasPermission(user, 'reports', 'pdf_export');
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
   const dhakaNow = getDhakaNowParts();
   const [month, setMonth] = useState(dhakaNow.month);
   const [year, setYear] = useState(dhakaNow.year);
@@ -76,13 +80,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               আর্থিক ও উপস্থিতি রিপোর্ট (HR & Financial Reports)
             </h2>
           </div>
-          <button
-            onClick={() => window.print()}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
-          >
-            <Printer className="w-4 h-4" />
-            <span>রিপোর্ট প্রিন্ট / PDF</span>
-          </button>
+          {canPrintOrPdf && (
+            <button
+              onClick={() => window.print()}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
+            >
+              <Printer className="w-4 h-4" />
+              <span>রিপোর্ট প্রিন্ট / PDF</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
@@ -302,12 +308,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 {empCalcs.map((c: any) => (
                   <tr key={c.employeeId} className="hover:bg-[#FAF9F6]">
                     <td className="py-3 px-3 font-sans">
-                      <button
-                        onClick={() => onSelectEmployee(c.employeeId)}
-                        className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                      >
-                        {c.fullName}
-                      </button>
+                      {canViewProfile ? (
+                        <button
+                          onClick={() => onSelectEmployee(c.employeeId)}
+                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                        >
+                          {c.fullName}
+                        </button>
+                      ) : (
+                        <div className="font-semibold text-[#1C1917]">{c.fullName}</div>
+                      )}
                       <div className="text-[11px] font-mono-num text-[#57534E]">
                         {c.officialEmployeeNumber || c.employeeCode}
                       </div>

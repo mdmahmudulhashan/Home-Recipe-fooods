@@ -6,7 +6,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // 2. Hardened Global Primitives & Server-Side Role Resolution
+    // 2. Hardened Global Primitives & Individual Permission Resolution
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -23,25 +23,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isBootstrappedSuperAdmin() {
-      return isSignedIn() &&
-        'email' in request.auth.token &&
-        request.auth.token.email == 'mdmahmudulhashan0@gmail.com';
-    }
-
-    function isBootstrappedSeedAccount() {
-      return isSignedIn() &&
-        'email' in request.auth.token &&
-        request.auth.token.email in [
-          'superadmin@homerecipe.com',
-          'admin@homerecipe.com',
-          'manager@homerecipe.com',
-          'mdmahmudulhashan0@gmail.com'
-        ];
+    function isDesignatedSuperAdminEmail(email) {
+      return email is string && email == 'mdmahmudulhashan0@gmail.com';
     }
 
     function userDocPath() {
       return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        isDesignatedSuperAdminEmail(request.auth.token.email) &&
+        (!exists(userDocPath()) || get(userDocPath()).data.status in ['ACTIVE', 'active']);
     }
 
     function hasActiveUserDoc() {
@@ -51,9 +45,7 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isBootstrappedSuperAdmin() ||
-        (hasActiveUserDoc() &&
-          get(userDocPath()).data.role in ['SUPER_ADMIN', 'super_admin']);
+      return isBootstrappedSuperAdmin();
     }
 
     function isAdmin() {
@@ -66,30 +58,99 @@ service cloud.firestore {
         get(userDocPath()).data.role in ['MANAGER', 'manager'];
     }
 
-    function isAdminOrSuper() {
-      return isBootstrappedSuperAdmin() ||
-        (hasActiveUserDoc() &&
-          get(userDocPath()).data.role in ['SUPER_ADMIN', 'ADMIN', 'super_admin', 'admin']);
+    function hasExplicitPermissions() {
+      return hasActiveUserDoc() &&
+        'permissions' in get(userDocPath()).data &&
+        get(userDocPath()).data.permissions is map;
     }
 
-    function isManagerForDept(deptId) {
-      return isAdminOrSuper() ||
-        (isManagerDoc() &&
-          deptId in get(userDocPath()).data.assignedDepartmentIds);
+    function hasExplicitPerm(mod, act) {
+      return hasExplicitPermissions() &&
+        mod in get(userDocPath()).data.permissions &&
+        get(userDocPath()).data.permissions[mod] is map &&
+        act in get(userDocPath()).data.permissions[mod] &&
+        get(userDocPath()).data.permissions[mod][act] == true;
+    }
+
+    function hasLegacyPerm(mod, act) {
+      return hasActiveUserDoc() && !hasExplicitPermissions() && (
+        (isAdmin() &&
+          mod in [
+            'dashboard', 'employees', 'employee_profile', 'departments', 'designations',
+            'attendance', 'absences', 'leaves', 'snacks', 'advances',
+            'salary_management', 'salary_finalize', 'salary_sheet', 'salary_slip',
+            'employee_documents', 'reports', 'id_card', 'settings'
+          ] &&
+          !(mod == 'salary_finalize' && act == 'reopen')) ||
+        (isManagerDoc() && (
+          (mod == 'dashboard' && act == 'view') ||
+          (mod == 'employees' && act == 'view') ||
+          (mod == 'employee_profile' && act == 'view') ||
+          (mod == 'departments' && act == 'view') ||
+          (mod == 'designations' && act == 'view') ||
+          (mod == 'attendance' && act in ['view', 'add', 'edit']) ||
+          (mod == 'absences' && act in ['view', 'add', 'edit']) ||
+          (mod == 'leaves' && act in ['view', 'add', 'edit'])
+        ))
+      );
+    }
+
+    function hasPerm(mod, act) {
+      return isSuperAdmin() || hasExplicitPerm(mod, act) || hasLegacyPerm(mod, act);
+    }
+
+    function isDeptAllowed(deptId) {
+      return isSuperAdmin() ||
+        isAdmin() ||
+        !isManagerDoc() ||
+        get(userDocPath()).data.assignedDepartmentIds.size() == 0 ||
+        deptId in get(userDocPath()).data.assignedDepartmentIds;
+    }
+
+    function canReadPayrollData() {
+      return hasPerm('salary_management', 'view') ||
+        hasPerm('salary_sheet', 'view') ||
+        hasPerm('salary_slip', 'view') ||
+        hasPerm('salary_finalize', 'view') ||
+        hasPerm('reports', 'view') ||
+        hasPerm('employee_profile', 'view');
+    }
+
+    function canReadAttendanceData() {
+      return hasPerm('attendance', 'view') ||
+        hasPerm('dashboard', 'view') ||
+        canReadPayrollData();
+    }
+
+    function isIdCardOnlyEmployeeUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'profilePhotoUrl', 'photoStoragePath', 'photoFileType', 'photoOriginalSize', 'photoCompressedSize',
+        'bloodGroup', 'emergencyContact', 'mobile', 'currentAddress', 'permanentAddress',
+        'nid', 'dateOfBirth', 'officialEmployeeNumber', 'hasOfficialEmployeeNumber',
+        'branchName', 'profileCompletionStatus', 'missingFields', 'updatedBy', 'updatedAt'
+      ]);
+    }
+
+    function canMutateUserFields() {
+      let changed = incoming().diff(existing()).affectedKeys();
+      return isSuperAdmin() || (
+        (!changed.hasAny(['name', 'role', 'assignedDepartmentIds', 'permissions']) || hasPerm('users', 'edit')) &&
+        (!changed.hasAny(['status']) || hasPerm('users', 'disable'))
+      );
     }
 
     // 3. Entity Validation Blueprints (Anti-Update-Gap & Schema Enforcement)
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'name', 'email', 'role', 'assignedDepartmentIds', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'name', 'email', 'role', 'assignedDepartmentIds', 'status', 'passwordHint', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'role', 'assignedDepartmentIds', 'permissions', 'status', 'createdAt', 'updatedAt']) &&
         data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
-        data.role is string && data.role in ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'super_admin', 'admin', 'manager'] &&
+        data.role is string && data.role in ['SUPER_ADMIN', 'ADMIN', 'MANAGER'] &&
         data.assignedDepartmentIds is list && data.assignedDepartmentIds.size() <= 50 &&
         (data.assignedDepartmentIds.size() == 0 || data.assignedDepartmentIds[0] is number) &&
-        data.status is string && data.status in ['ACTIVE', 'INACTIVE', 'active', 'inactive'] &&
-        (!('passwordHint' in data) || (data.passwordHint is string && data.passwordHint.size() <= 128));
+        (!('permissions' in data) || data.permissions == null || data.permissions is map) &&
+        data.status is string && data.status in ['ACTIVE', 'INACTIVE'];
     }
 
     function isValidRole(data) {
@@ -278,7 +339,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'employeeId', 'departmentId', 'date', 'amount', 'reason',
-          'remarks', 'addedBy', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+          'remarks', 'approvalStatus', 'approvedByName', 'addedBy',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         data.employeeId is number &&
         data.departmentId is number &&
@@ -286,6 +348,8 @@ service cloud.firestore {
         data.amount is number && data.amount >= 0 &&
         data.reason is string && data.reason.size() <= 500 &&
         data.remarks is string && data.remarks.size() <= 500 &&
+        (!('approvalStatus' in data) || data.approvalStatus == null || data.approvalStatus in ['Pending', 'Approved', 'Rejected']) &&
+        (!('approvedByName' in data) || data.approvedByName == null || (data.approvedByName is string && data.approvedByName.size() <= 200)) &&
         data.addedBy is string && data.addedBy.size() <= 200 &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
         data.updatedBy is string && data.updatedBy.size() <= 128;
@@ -494,30 +558,114 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidEmployeeDocument(data) {
+      return data.keys().hasAll([
+          'employeeId', 'employeeDocId', 'departmentId', 'title', 'docType',
+          'fileName', 'fileUrl', 'storagePath', 'mimeType', 'fileSize', 'notes',
+          'uploadedByName', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'employeeId', 'employeeDocId', 'departmentId', 'title', 'docType',
+          'fileName', 'fileUrl', 'storagePath', 'mimeType', 'fileSize', 'notes',
+          'uploadedByName', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.employeeId is number &&
+        data.employeeDocId is string && data.employeeDocId.size() >= 1 && data.employeeDocId.size() <= 128 &&
+        data.departmentId is number &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.docType is string && data.docType.size() >= 1 && data.docType.size() <= 80 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255 &&
+        data.fileUrl is string && data.fileUrl.size() <= 900000 &&
+        data.storagePath is string && data.storagePath.size() <= 500 &&
+        data.mimeType is string && data.mimeType.size() <= 120 &&
+        data.fileSize is number && data.fileSize >= 0 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.uploadedByName is string && data.uploadedByName.size() <= 200 &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidPermissionAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorName', 'actorEmail', 'targetUid', 'targetName',
+          'targetEmail', 'changeType', 'summary', 'previousRole', 'nextRole',
+          'changedModules', 'timestamp'
+        ]) &&
+        data.keys().hasOnly([
+          'actorUid', 'actorName', 'actorEmail', 'targetUid', 'targetName',
+          'targetEmail', 'changeType', 'summary', 'previousRole', 'nextRole',
+          'changedModules', 'timestamp'
+        ]) &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() <= 200 &&
+        data.actorEmail is string && data.actorEmail.size() <= 200 &&
+        data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+        data.targetName is string && data.targetName.size() <= 200 &&
+        data.targetEmail is string && data.targetEmail.size() <= 200 &&
+        data.changeType is string && data.changeType in ['USER_CREATED', 'PERMISSIONS_UPDATED', 'STATUS_CHANGED', 'USER_DELETED'] &&
+        data.summary is string && data.summary.size() <= 3500 &&
+        data.previousRole is string && data.previousRole.size() <= 40 &&
+        data.nextRole is string && data.nextRole.size() <= 40 &&
+        data.changedModules is list && data.changedModules.size() <= 30 &&
+        data.timestamp is timestamp;
+    }
+
     // =========================================================================
     // COLLECTION 1: /users/{userId}
-    // Prevents privilege escalation, Manager self-role/dept change, and unauthorized reads
+    // Strictly enforces mdmahmudulhashan0@gmail.com as the ONLY SUPER_ADMIN
+    // Individual permissions enforced via hasPerm('users', ...)
     // =========================================================================
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) &&
-        (isAdminOrSuper() || userId == request.auth.uid || existing().email == request.auth.token.email);
-      allow list: if isSignedIn() &&
-        (isAdminOrSuper() || existing().email == request.auth.token.email);
+      allow get: if isSignedIn() && isValidId(userId) && (
+        hasPerm('users', 'view') ||
+        hasPerm('departments', 'view') ||
+        hasPerm('departments', 'add') ||
+        hasPerm('departments', 'edit') ||
+        userId == request.auth.uid ||
+        ('email' in request.auth.token && existing().email == request.auth.token.email)
+      );
+      allow list: if isSignedIn() && (
+        hasPerm('users', 'view') ||
+        hasPerm('departments', 'view') ||
+        hasPerm('departments', 'add') ||
+        hasPerm('departments', 'edit') ||
+        ('email' in request.auth.token && existing().email == request.auth.token.email)
+      );
       allow create: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
-        (isSuperAdmin() ||
-          (userId == request.auth.uid &&
-            'email' in request.auth.token &&
-            incoming().email == request.auth.token.email &&
-            (incoming().role in ['MANAGER', 'manager'] || isBootstrappedSeedAccount())));
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (hasPerm('users', 'add') &&
+            !isDesignatedSuperAdminEmail(incoming().email) &&
+            incoming().role in ['ADMIN', 'MANAGER']) ||
+          (isBootstrappedSuperAdmin() &&
+            userId == request.auth.uid &&
+            isDesignatedSuperAdminEmail(incoming().email) &&
+            incoming().role == 'SUPER_ADMIN' &&
+            incoming().status == 'ACTIVE' &&
+            incoming().assignedDepartmentIds.size() == 0)
+        );
       allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
-        (isSuperAdmin() ||
-          (userId == request.auth.uid &&
-            'email' in request.auth.token &&
-            incoming().email == request.auth.token.email &&
-            incoming().role == existing().role &&
-            incoming().assignedDepartmentIds == existing().assignedDepartmentIds &&
-            incoming().status == existing().status));
-      allow delete: if isSignedIn() && isValidId(userId) && isSuperAdmin();
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        canMutateUserFields() &&
+        (
+          (isSuperAdmin() &&
+            isDesignatedSuperAdminEmail(existing().email) &&
+            incoming().role == 'SUPER_ADMIN' &&
+            incoming().status == 'ACTIVE') ||
+          ((hasPerm('users', 'edit') || hasPerm('users', 'disable')) &&
+            !isDesignatedSuperAdminEmail(existing().email) &&
+            incoming().role in ['ADMIN', 'MANAGER'] &&
+            (isSuperAdmin() || userId != request.auth.uid))
+        );
+      allow delete: if isSignedIn() && isValidId(userId) &&
+        hasPerm('users', 'disable') &&
+        !isDesignatedSuperAdminEmail(existing().email) &&
+        userId != request.auth.uid;
     }
 
     // =========================================================================
@@ -533,160 +681,200 @@ service cloud.firestore {
 
     // =========================================================================
     // COLLECTION 3: /departments/{departmentId}
-    // Read allowed for Public ID Verification portal; writes strictly Admin/SuperAdmin
+    // Read allowed for Public ID Verification portal
     // =========================================================================
     match /departments/{departmentId} {
       allow get: if isValidId(departmentId);
       allow list: if resource == null || existing().size() >= 0;
       allow create: if isSignedIn() && isValidId(departmentId) && isValidDepartment(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('departments', 'add');
       allow update: if isSignedIn() && isValidId(departmentId) && isValidDepartment(incoming()) &&
-        isAdminOrSuper();
-      allow delete: if isSignedIn() && isValidId(departmentId) && isAdminOrSuper();
+        hasPerm('departments', 'edit');
+      allow delete: if isSignedIn() && isValidId(departmentId) &&
+        hasPerm('departments', 'delete');
     }
 
     // =========================================================================
     // COLLECTION 4: /designations/{designationId}
-    // Read allowed for Public ID Verification portal; writes strictly Admin/SuperAdmin
+    // Read allowed for Public ID Verification portal
     // =========================================================================
     match /designations/{designationId} {
       allow get: if isValidId(designationId);
       allow list: if resource == null || existing().size() >= 0;
       allow create: if isSignedIn() && isValidId(designationId) && isValidDesignation(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('designations', 'add');
       allow update: if isSignedIn() && isValidId(designationId) && isValidDesignation(incoming()) &&
-        isAdminOrSuper();
-      allow delete: if isSignedIn() && isValidId(designationId) && isAdminOrSuper();
+        hasPerm('designations', 'edit');
+      allow delete: if isSignedIn() && isValidId(designationId) &&
+        hasPerm('designations', 'delete');
     }
 
     // =========================================================================
     // COLLECTION 5: /employees/{employeeDocId}
-    // Read allowed for QR ID Verification portal; writes strictly Admin/SuperAdmin
+    // Read allowed for QR ID Verification portal; ID-card-only edit restricted to safe fields
     // =========================================================================
     match /employees/{employeeDocId} {
       allow get: if isValidId(employeeDocId);
       allow list: if resource == null || existing().size() >= 0;
       allow create: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
-        isAdminOrSuper();
-      allow update: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
-        isAdminOrSuper();
-      allow delete: if isSignedIn() && isValidId(employeeDocId) && isAdminOrSuper();
+        hasPerm('employees', 'add');
+      allow update: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) && (
+        hasPerm('employees', 'edit') ||
+        hasPerm('employee_profile', 'edit') ||
+        hasPerm('salary_management', 'edit') ||
+        ((hasPerm('id_card', 'edit') || hasPerm('id_card', 'create')) && isIdCardOnlyEmployeeUpdate())
+      );
+      allow delete: if isSignedIn() && isValidId(employeeDocId) &&
+        hasPerm('employees', 'delete');
     }
 
     // =========================================================================
     // COLLECTION 6: /leaves/{leaveId}
-    // Managers can read/create/update leave records ONLY for their assigned departments
     // =========================================================================
     match /leaves/{leaveId} {
-      allow get: if isSignedIn() && isValidId(leaveId) && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow list: if isSignedIn() && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
+      allow get: if isSignedIn() && isValidId(leaveId) &&
+        (hasPerm('leaves', 'view') || canReadAttendanceData()) &&
+        isDeptAllowed(existing().departmentId);
+      allow list: if isSignedIn() &&
+        (hasPerm('leaves', 'view') || canReadAttendanceData()) &&
+        isDeptAllowed(existing().departmentId);
       allow create: if isSignedIn() && isValidId(leaveId) && isValidLeave(incoming()) &&
-        (isAdminOrSuper() || isManagerForDept(incoming().departmentId));
+        (hasPerm('leaves', 'add') || hasPerm('attendance', 'add')) &&
+        isDeptAllowed(incoming().departmentId);
       allow update: if isSignedIn() && isValidId(leaveId) && isValidLeave(incoming()) &&
-        (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow delete: if isSignedIn() && isValidId(leaveId) && isAdminOrSuper();
+        (hasPerm('leaves', 'edit') || hasPerm('leaves', 'approve') || hasPerm('attendance', 'edit') || hasPerm('attendance', 'approve')) &&
+        isDeptAllowed(existing().departmentId);
+      allow delete: if isSignedIn() && isValidId(leaveId) &&
+        (hasPerm('leaves', 'delete') || hasPerm('attendance', 'delete')) &&
+        isDeptAllowed(existing().departmentId);
     }
 
     // =========================================================================
     // COLLECTION 7: /absences/{absenceId}
-    // Managers can read/create/update absence records ONLY for their assigned departments
     // =========================================================================
     match /absences/{absenceId} {
-      allow get: if isSignedIn() && isValidId(absenceId) && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow list: if isSignedIn() && (isAdminOrSuper() || isManagerForDept(existing().departmentId));
+      allow get: if isSignedIn() && isValidId(absenceId) &&
+        (hasPerm('absences', 'view') || canReadAttendanceData()) &&
+        isDeptAllowed(existing().departmentId);
+      allow list: if isSignedIn() &&
+        (hasPerm('absences', 'view') || canReadAttendanceData()) &&
+        isDeptAllowed(existing().departmentId);
       allow create: if isSignedIn() && isValidId(absenceId) && isValidAbsence(incoming()) &&
-        (isAdminOrSuper() || isManagerForDept(incoming().departmentId));
+        (hasPerm('absences', 'add') || hasPerm('attendance', 'add')) &&
+        isDeptAllowed(incoming().departmentId);
       allow update: if isSignedIn() && isValidId(absenceId) && isValidAbsence(incoming()) &&
-        (isAdminOrSuper() || isManagerForDept(existing().departmentId));
-      allow delete: if isSignedIn() && isValidId(absenceId) && isAdminOrSuper();
+        (hasPerm('absences', 'edit') || hasPerm('attendance', 'edit')) &&
+        isDeptAllowed(existing().departmentId);
+      allow delete: if isSignedIn() && isValidId(absenceId) &&
+        (hasPerm('absences', 'delete') || hasPerm('attendance', 'delete')) &&
+        isDeptAllowed(existing().departmentId);
     }
 
     // =========================================================================
-    // COLLECTION 8: /snack_purchases/{snackId} (Strictly Forbidden for Managers)
+    // COLLECTION 8: /snack_purchases/{snackId}
     // =========================================================================
     match /snack_purchases/{snackId} {
-      allow get: if isSignedIn() && isValidId(snackId) && isAdminOrSuper();
-      allow list: if isSignedIn() && isAdminOrSuper();
+      allow get: if isSignedIn() && isValidId(snackId) &&
+        (hasPerm('snacks', 'view') || canReadPayrollData()) &&
+        isDeptAllowed(existing().departmentId);
+      allow list: if isSignedIn() &&
+        (hasPerm('snacks', 'view') || canReadPayrollData()) &&
+        isDeptAllowed(existing().departmentId);
       allow create: if isSignedIn() && isValidId(snackId) && isValidSnackPurchase(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('snacks', 'add');
       allow update: if isSignedIn() && isValidId(snackId) && isValidSnackPurchase(incoming()) &&
-        isAdminOrSuper();
-      allow delete: if isSignedIn() && isValidId(snackId) && isAdminOrSuper();
+        hasPerm('snacks', 'edit');
+      allow delete: if isSignedIn() && isValidId(snackId) &&
+        hasPerm('snacks', 'delete');
     }
 
     // =========================================================================
-    // COLLECTION 9: /advances/{advanceId} (Strictly Forbidden for Managers)
+    // COLLECTION 9: /advances/{advanceId}
     // =========================================================================
     match /advances/{advanceId} {
-      allow get: if isSignedIn() && isValidId(advanceId) && isAdminOrSuper();
-      allow list: if isSignedIn() && isAdminOrSuper();
+      allow get: if isSignedIn() && isValidId(advanceId) &&
+        (hasPerm('advances', 'view') || canReadPayrollData()) &&
+        isDeptAllowed(existing().departmentId);
+      allow list: if isSignedIn() &&
+        (hasPerm('advances', 'view') || canReadPayrollData()) &&
+        isDeptAllowed(existing().departmentId);
       allow create: if isSignedIn() && isValidId(advanceId) && isValidAdvance(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('advances', 'add') &&
+        (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'Pending' || hasPerm('advances', 'approve'));
       allow update: if isSignedIn() && isValidId(advanceId) && isValidAdvance(incoming()) &&
-        isAdminOrSuper();
-      allow delete: if isSignedIn() && isValidId(advanceId) && isAdminOrSuper();
+        (!incoming().diff(existing()).affectedKeys().hasAny(['approvalStatus', 'approvedByName']) || hasPerm('advances', 'approve')) &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['employeeId', 'departmentId', 'date', 'amount', 'reason', 'remarks']) || hasPerm('advances', 'edit')) &&
+        (hasPerm('advances', 'edit') || hasPerm('advances', 'approve'));
+      allow delete: if isSignedIn() && isValidId(advanceId) &&
+        hasPerm('advances', 'delete');
     }
 
     // =========================================================================
-    // COLLECTION 10: /salary_sheets/{sheetId} (Strictly Forbidden for Managers)
+    // COLLECTION 10: /salary_sheets/{sheetId}
     // =========================================================================
     match /salary_sheets/{sheetId} {
-      allow get: if isSignedIn() && isValidId(sheetId) && isAdminOrSuper();
-      allow list: if isSignedIn() && isAdminOrSuper();
+      allow get: if isSignedIn() && isValidId(sheetId) &&
+        (canReadPayrollData() || hasPerm('dashboard', 'view'));
+      allow list: if isSignedIn() &&
+        (canReadPayrollData() || hasPerm('dashboard', 'view'));
       allow create: if isSignedIn() && isValidId(sheetId) && isValidSalarySheet(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('salary_finalize', 'finalize');
       allow update: if isSignedIn() && isValidId(sheetId) && isValidSalarySheet(incoming()) &&
-        isAdminOrSuper();
-      allow delete: if isSignedIn() && isValidId(sheetId) && isSuperAdmin();
+        hasPerm('salary_finalize', 'finalize');
+      allow delete: if isSignedIn() && isValidId(sheetId) &&
+        hasPerm('salary_finalize', 'reopen');
     }
 
     // =========================================================================
-    // COLLECTION 11: /salary_records/{recordId} (Strictly Forbidden for Managers)
+    // COLLECTION 11: /salary_records/{recordId}
     // =========================================================================
     match /salary_records/{recordId} {
-      allow get: if isSignedIn() && isValidId(recordId) && isAdminOrSuper();
-      allow list: if isSignedIn() && isAdminOrSuper();
+      allow get: if isSignedIn() && isValidId(recordId) &&
+        (canReadPayrollData() || hasPerm('dashboard', 'view'));
+      allow list: if isSignedIn() &&
+        (canReadPayrollData() || hasPerm('dashboard', 'view'));
       allow create: if isSignedIn() && isValidId(recordId) && isValidSalaryRecord(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('salary_finalize', 'finalize');
       allow update: if isSignedIn() && isValidId(recordId) && isValidSalaryRecord(incoming()) &&
-        isAdminOrSuper();
-      allow delete: if isSignedIn() && isValidId(recordId) && isSuperAdmin();
+        hasPerm('salary_finalize', 'finalize');
+      allow delete: if isSignedIn() && isValidId(recordId) &&
+        hasPerm('salary_finalize', 'reopen');
     }
 
     // =========================================================================
-    // COLLECTION 12: /activity_logs/{logId} (Immutable Audit Trail — Super Admin Read Only)
+    // COLLECTION 12: /activity_logs/{logId} (Immutable Audit Trail)
     // =========================================================================
     match /activity_logs/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && isSuperAdmin();
-      allow list: if isSignedIn() && isSuperAdmin();
-      allow create: if isSignedIn() && hasActiveUserDoc() && isValidId(logId) &&
+      allow get: if isSignedIn() && isValidId(logId) && hasPerm('activity_logs', 'view');
+      allow list: if isSignedIn() && hasPerm('activity_logs', 'view');
+      allow create: if isSignedIn() && (isSuperAdmin() || hasActiveUserDoc()) && isValidId(logId) &&
         isValidActivityLog(incoming()) && incoming().userId == request.auth.uid;
       allow update, delete: if false;
     }
 
     // =========================================================================
-    // COLLECTION 13: /settings/{settingId} (Admin/SuperAdmin Writes)
+    // COLLECTION 13: /settings/{settingId}
     // =========================================================================
     match /settings/{settingId} {
       allow get: if isSignedIn() && isValidId(settingId);
       allow list: if isSignedIn();
       allow create: if isSignedIn() && isValidId(settingId) && isValidSettings(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('settings', 'edit');
       allow update: if isSignedIn() && isValidId(settingId) && isValidSettings(incoming()) &&
-        isAdminOrSuper();
+        hasPerm('settings', 'edit');
       allow delete: if false;
     }
 
     // =========================================================================
-    // COLLECTION 14: /id_card_settings/{settingId} (Public ID Card Brand Read, Admin/SuperAdmin Write)
+    // COLLECTION 14: /id_card_settings/{settingId} (Public ID Card Brand Read)
     // =========================================================================
     match /id_card_settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if resource == null || existing().size() >= 0;
       allow create: if isSignedIn() && isValidId(settingId) && isValidIdCardSettings(incoming()) &&
-        isAdminOrSuper();
+        (hasPerm('id_card', 'template_manage') || hasPerm('settings', 'edit'));
       allow update: if isSignedIn() && isValidId(settingId) && isValidIdCardSettings(incoming()) &&
-        isAdminOrSuper();
+        (hasPerm('id_card', 'template_manage') || hasPerm('settings', 'edit'));
       allow delete: if false;
     }
 
@@ -696,30 +884,61 @@ service cloud.firestore {
     match /image_uploads/{uploadId} {
       allow get: if isSignedIn() && isValidId(uploadId);
       allow list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(uploadId) && isValidImageUpload(incoming()) &&
-        isAdminOrSuper();
+      allow create: if isSignedIn() && isValidId(uploadId) && isValidImageUpload(incoming()) && (
+        hasPerm('employees', 'add') ||
+        hasPerm('employees', 'edit') ||
+        hasPerm('employee_profile', 'edit') ||
+        hasPerm('id_card', 'create') ||
+        hasPerm('id_card', 'edit') ||
+        hasPerm('id_card', 'template_manage')
+      );
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(uploadId) && isSuperAdmin();
     }
 
     // =========================================================================
-    // COLLECTION 16: /historical_payroll_records/{recordId} (Imported Past Payroll Snapshots)
+    // COLLECTION 16: /historical_payroll_records/{recordId}
     // =========================================================================
     match /historical_payroll_records/{recordId} {
-      allow get: if isSignedIn() && isValidId(recordId) && isAdminOrSuper();
-      allow list: if isSignedIn() && isAdminOrSuper();
+      allow get: if isSignedIn() && isValidId(recordId) && canReadPayrollData();
+      allow list: if isSignedIn() && canReadPayrollData();
       allow create: if isSignedIn() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
       allow update: if isSignedIn() && isValidId(recordId) && isValidHistoricalPayroll(incoming()) && isSuperAdmin();
       allow delete: if isSignedIn() && isValidId(recordId) && isSuperAdmin();
     }
 
     // =========================================================================
-    // COLLECTION 17: /bulk_import_logs/{logId} (Super Admin Only Immutable Import Audit)
+    // COLLECTION 17: /bulk_import_logs/{logId} (Super Admin Only)
     // =========================================================================
     match /bulk_import_logs/{logId} {
       allow get: if isSignedIn() && isValidId(logId) && isSuperAdmin();
       allow list: if isSignedIn() && isSuperAdmin();
       allow create: if isSignedIn() && isValidId(logId) && isValidBulkImportLog(incoming()) && isSuperAdmin();
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION 18: /employee_documents/{docId}
+    // =========================================================================
+    match /employee_documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && hasPerm('employee_documents', 'view');
+      allow list: if isSignedIn() && hasPerm('employee_documents', 'view');
+      allow create: if isSignedIn() && isValidId(docId) && isValidEmployeeDocument(incoming()) &&
+        hasPerm('employee_documents', 'upload');
+      allow update: if isSignedIn() && isValidId(docId) && isValidEmployeeDocument(incoming()) &&
+        hasPerm('employee_documents', 'edit');
+      allow delete: if isSignedIn() && isValidId(docId) &&
+        hasPerm('employee_documents', 'delete');
+    }
+
+    // =========================================================================
+    // COLLECTION 19: /permission_audit_logs/{logId} (Immutable Audit Trail)
+    // =========================================================================
+    match /permission_audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (hasPerm('users', 'view') || hasPerm('activity_logs', 'view'));
+      allow list: if isSignedIn() && (hasPerm('users', 'view') || hasPerm('activity_logs', 'view'));
+      allow create: if isSignedIn() && (isSuperAdmin() || hasActiveUserDoc()) && isValidId(logId) &&
+        isValidPermissionAuditLog(incoming()) && incoming().actorUid == request.auth.uid;
       allow update, delete: if false;
     }
 

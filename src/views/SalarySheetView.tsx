@@ -5,21 +5,28 @@ import {
   Eye,
   Save,
   X,
-  Calculator,
   RefreshCw,
   Lock,
+  Unlock,
   FileSpreadsheet,
+  Receipt,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 import { BENGALI_MONTHS, getMonthLabel } from '../utils/formatters.ts';
 import {
   getDhakaNowParts,
   getMonthCalendarSummary,
   getSelectableYears,
 } from '../shared/dhakaCalendar.ts';
-import { MonthlyCalendarSummaryCard } from '../components/MonthlyCalendarSummaryCard.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { salaryService, departmentService, employeeService } from '../services/firebaseServices.ts';
+import {
+  SALARY_COLUMN_WIDTHS,
+  ensureBengaliPrintFontsLoaded,
+  exportSalarySheetToLegalLandscapePdf,
+} from '../utils/salarySheetPdfExport.ts';
+import { SalarySlipPrintView } from './SalarySlipPrintView.tsx';
 
 interface SalarySheetViewProps {
   onSelectEmployee: (id: number) => void;
@@ -30,7 +37,25 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   onSelectEmployee,
   showToast,
 }) => {
-  const { apiFetch } = useAuth();
+  const { apiFetch, user } = useAuth();
+  const canRecalcLive = hasAnyPermission(user, [
+    ['salary_management', 'calculate'],
+    ['salary_management', 'edit'],
+    ['salary_management', 'view'],
+  ]);
+  const canFinalize = hasPermission(user, 'salary_finalize', 'finalize');
+  const canReopen = hasPermission(user, 'salary_finalize', 'reopen');
+  const canPrint = hasPermission(user, 'salary_sheet', 'print');
+  const canExportPdf = hasPermission(user, 'salary_sheet', 'pdf_export');
+  const canExportExcel = hasPermission(user, 'salary_sheet', 'excel_export');
+  const canSettle = hasAnyPermission(user, [
+    ['salary_finalize', 'finalize'],
+    ['salary_management', 'edit'],
+  ]);
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
+  const canViewSlips = hasPermission(user, 'salary_slip', 'view');
+  const [salarySubTab, setSalarySubTab] = useState<'sheet' | 'slips'>('sheet');
+
   const dhakaNow = getDhakaNowParts();
   const [month, setMonth] = useState(dhakaNow.month);
   const [year, setYear] = useState(dhakaNow.year);
@@ -41,12 +66,16 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   const [sheetData, setSheetData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const [preparingPrint, setPreparingPrint] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'TERMINATED'>('ALL');
   const [settlingId, setSettlingId] = useState<number | null>(null);
   const [settleTarget, setSettleTarget] = useState<{ id: number; name: string } | null>(null);
   const [finalizeConfirmOpen, setFinalizeConfirmOpen] = useState(false);
+  const [reopenConfirmOpen, setReopenConfirmOpen] = useState(false);
   const fetchSeqRef = useRef(0);
 
   const calendarSummary = getMonthCalendarSummary(year, month);
@@ -106,6 +135,12 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
     return () => window.removeEventListener('hr-employee-updated', onUpdated);
   }, [year, month, departmentId, viewMode]);
 
+  useEffect(() => {
+    return () => {
+      document.getElementById('salary-print-style')?.remove();
+    };
+  }, []);
+
   const isSyncedWithSelection =
     Boolean(sheetData) &&
     Number(sheetData.year) === year &&
@@ -152,6 +187,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   };
 
   const handleSaveSheet = async () => {
+    if (!canFinalize) return;
     if (!isSyncedWithSelection || loading) {
       showToast('অনুগ্রহ করে নির্বাচিত মাসের বেতন হিসাব লোড হওয়া পর্যন্ত অপেক্ষা করুন।', 'error');
       return;
@@ -161,6 +197,23 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
       return;
     }
     await executeSaveSheet();
+  };
+
+  const handleConfirmReopenSheet = async () => {
+    if (!canReopen || reopening) return;
+    setReopening(true);
+    try {
+      const res = await salaryService.reopenSheet(apiFetch, year, month, departmentId);
+      showToast(res?.message || 'চূড়ান্তকৃত বেতন শিট পুনরায় খোলা হয়েছে।', 'success');
+      setReopenConfirmOpen(false);
+      setViewMode('live');
+      await loadSalarySheet(year, month, departmentId, 'live');
+    } catch (err: any) {
+      showToast(err?.message || 'বেতন শিট পুনরায় খুলতে সমস্যা হয়েছে।', 'error');
+      setReopenConfirmOpen(false);
+    } finally {
+      setReopening(false);
+    }
   };
 
   const handleConfirmSettleFinalSalary = async () => {
@@ -181,21 +234,74 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
     }
   };
 
-  const handlePrint = () => {
-    const existing = document.getElementById('salary-print-style');
-    if (existing) existing.remove();
-    const styleEl = document.createElement('style');
-    styleEl.id = 'salary-print-style';
-    styleEl.innerHTML = `@page { size: A4 landscape; margin: 8mm 10mm; }`;
-    document.head.appendChild(styleEl);
+  const handlePrint = async () => {
+    if (preparingPrint) return;
+    if (!isSyncedWithSelection || loading) {
+      showToast('অনুগ্রহ করে সেলারি শিটের ডেটা লোড হওয়া পর্যন্ত অপেক্ষা করুন।', 'error');
+      return;
+    }
+    if (rows.length === 0) {
+      showToast('প্রিন্ট করার জন্য কোনো কর্মচারীর বেতন রেকর্ড নেই।', 'error');
+      return;
+    }
 
-    const onAfterPrint = () => {
-      styleEl.remove();
-      window.removeEventListener('afterprint', onAfterPrint);
-    };
-    window.addEventListener('afterprint', onAfterPrint);
+    setPreparingPrint(true);
+    try {
+      await ensureBengaliPrintFontsLoaded();
 
-    window.print();
+      document.body.classList.remove('printing-salary-slips');
+      document.getElementById('salary-slip-print-style')?.remove();
+      const existing = document.getElementById('salary-print-style');
+      if (existing) existing.remove();
+      const styleEl = document.createElement('style');
+      styleEl.id = 'salary-print-style';
+      styleEl.innerHTML = `@page { size: legal landscape; margin: 8mm 9mm 11mm 9mm; }`;
+      document.head.appendChild(styleEl);
+
+      const cleanup = () => {
+        styleEl.remove();
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+      window.print();
+    } finally {
+      setPreparingPrint(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (exportingPdf) return;
+    if (!isSyncedWithSelection || loading || rows.length === 0) {
+      showToast('PDF এক্সপোর্ট করার জন্য কোনো বেতন তথ্য পাওয়া যায়নি।', 'error');
+      return;
+    }
+
+    setExportingPdf(true);
+    try {
+      await exportSalarySheetToLegalLandscapePdf(
+        {
+          companyName: sheetData?.companyName || 'হোম রেসিপি ফুডস্',
+          companyAddress: sheetData?.companyAddress || 'চট্টগ্রাম, বাংলাদেশ',
+          monthLabel: getMonthLabel(month),
+          year,
+          departmentName: sheetData?.departmentName || 'সকল বিভাগ',
+          totalCalendarDays: calendarSummary.totalCalendarDays,
+          totalFridays: calendarSummary.totalFridays,
+          rows,
+          totals: currentTotals,
+        },
+        month
+      );
+      showToast('Legal Landscape PDF সফলভাবে ডাউনলোড হয়েছে।');
+    } catch (err: any) {
+      showToast(err?.message || 'PDF তৈরি করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const handleExportExcel = () => {
@@ -296,47 +402,6 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
     payableSalary: rows.reduce((s, r) => s + (Number(r.payableSalary) || 0), 0),
   };
 
-  const standardTotalPayableDays =
-    calendarSummary.totalWorkingDays + calendarSummary.totalFridays;
-
-  const renderMonthlySalarySummarySection = (compact = false) => (
-    <div
-      className={`border border-[#D6D3D1] rounded-lg bg-[#FAF9F6] ${
-        compact ? 'p-3 mb-4' : 'p-4 mb-5 print:p-3 print:mb-3'
-      }`}
-    >
-      <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3">
-        <div className="bg-white border border-[#E5E7EB] rounded-md px-3.5 py-2.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[#57534E]">
-            মাসের কার্যদিবস:
-          </span>
-          <span className="text-sm font-bold font-mono-num text-[#1C1917]">
-            {calendarSummary.totalWorkingDays} দিন
-          </span>
-        </div>
-
-        <div className="bg-white border border-[#E5E7EB] rounded-md px-3.5 py-2.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[#57534E]">
-            মোট শুক্রবার:
-          </span>
-          <span className="text-sm font-bold font-mono-num text-[#14532D]">
-            {calendarSummary.totalFridays}টি
-          </span>
-        </div>
-      </div>
-
-      <div className="mt-2.5 pt-2.5 border-t border-[#E5E7EB] flex flex-col sm:flex-row print:flex-row sm:items-center justify-between gap-1.5 text-xs">
-        <div className="font-bold text-[#1C1917]">
-          মোট বেতনের দিন = মাসের কার্যদিবস + মোট শুক্রবার
-        </div>
-        <div className="font-mono-num font-bold text-[#14532D]">
-          {calendarSummary.totalWorkingDays} + {calendarSummary.totalFridays} ={' '}
-          {standardTotalPayableDays} দিন
-        </div>
-      </div>
-    </div>
-  );
-
   const renderSignatureSection = () => (
     <div className="print-signature-section grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 sm:gap-8 mt-10 pt-4 text-xs text-[#1C1917]">
       {[
@@ -365,32 +430,53 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   );
 
   const renderSalaryTable = (isPrintMode = false) => (
-    <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg">
+    <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg print:border-none print:rounded-none">
       <table
         className={`w-full text-left border-collapse print-table ${
-          isPrintMode ? 'text-[10px]' : 'text-xs'
+          isPrintMode ? 'text-[11px] table-fixed min-w-[1160px]' : 'text-xs min-w-[1040px]'
         }`}
       >
+        <colgroup>
+          {SALARY_COLUMN_WIDTHS.map((width, i) => (
+            <col key={i} style={{ width }} />
+          ))}
+        </colgroup>
         <thead className="bg-[#F5F4EF] border-b border-[#D6D3D1] text-[#1C1917] font-semibold">
           <tr>
-            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-center w-10">ক্রমিক</th>
-            <th className="py-2.5 px-3 border-r border-[#E5E7EB] min-w-[190px]">কর্মচারীর নাম</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">মূল বেতন</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">দৈনিক বেতন</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-center whitespace-nowrap">মাসের কার্যদিবস</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-center whitespace-nowrap">মোট শুক্রবার</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">
+            <th className="py-2.5 px-1.5 border-r border-[#E5E7EB] text-center font-semibold">
+              ক্রমিক
+            </th>
+            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-left font-semibold">
+              কর্মচারীর নাম
+            </th>
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-right font-semibold leading-snug">
+              মূল বেতন
+            </th>
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-right font-semibold leading-snug">
+              দৈনিক বেতন
+            </th>
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-center font-semibold leading-snug">
+              মাসের কার্যদিবস
+            </th>
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-center font-semibold leading-snug">
+              মোট শুক্রবার
+            </th>
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-right font-semibold leading-snug">
               মাসিক বোনাস
             </th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-right font-semibold leading-snug">
               মোট Salary
             </th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">অগ্রিম</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">নাস্তা</th>
-            <th className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right whitespace-nowrap">
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-right font-semibold leading-snug">
+              অগ্রিম
+            </th>
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-right font-semibold leading-snug">
+              নাস্তা
+            </th>
+            <th className="py-2.5 px-2 border-r border-[#E5E7EB] text-right font-semibold leading-snug">
               সর্বশেষ প্রদেয় বেতন
             </th>
-            <th className="py-2.5 px-3 text-center w-28 whitespace-nowrap">
+            <th className="py-2.5 px-2 text-center font-semibold leading-snug">
               {isPrintMode ? (
                 'গ্রহণকারীর স্বাক্ষর'
               ) : (
@@ -417,76 +503,76 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                   r.isTerminated ? 'bg-[#FFFBEB]/50' : ''
                 }`}
               >
-                <td className="py-2.5 px-2 border-r border-[#E5E7EB] text-center font-mono-num text-[#57534E]">
+                <td className="py-2 px-1.5 border-r border-[#E5E7EB] text-center font-salary-num font-medium text-[#57534E]">
                   {idx + 1}
                 </td>
-                <td className="py-2.5 px-3 border-r border-[#E5E7EB] align-top">
-                  {isPrintMode ? (
-                    <div className="text-[11px] font-bold text-[#1C1917] leading-snug">
+                <td className="py-2 px-2.5 border-r border-[#E5E7EB] align-top break-words">
+                  {isPrintMode || !canViewProfile ? (
+                    <div className="text-[11.5px] font-semibold text-[#1C1917] leading-snug">
                       {r.fullName}
                     </div>
                   ) : (
                     <button
                       onClick={() => onSelectEmployee(r.employeeId)}
-                      className="text-[13px] font-bold text-[#1C1917] hover:text-[#14532D] hover:underline text-left leading-snug block"
+                      className="text-[13px] font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left leading-snug block print:text-[11px] print:no-underline"
                     >
                       {r.fullName}
                     </button>
                   )}
                   <div
                     className={`${
-                      isPrintMode ? 'text-[9px]' : 'text-[11px]'
-                    } font-mono-num text-[#78716C] leading-tight mt-0.5`}
+                      isPrintMode ? 'text-[9.5px]' : 'text-[11px] print:text-[9.5px]'
+                    } font-salary-num font-normal text-[#78716C] leading-tight mt-0.5`}
                   >
                     ID: {displayEmpCode}
                   </div>
                   <div
                     className={`${
-                      isPrintMode ? 'text-[9px]' : 'text-[11px]'
-                    } text-[#57534E] leading-tight mt-0.5`}
+                      isPrintMode ? 'text-[9.5px]' : 'text-[11px] print:text-[9.5px]'
+                    } font-normal text-[#57534E] leading-tight mt-0.5`}
                   >
                     বিভাগ: {r.departmentName || 'অনির্ধারিত'}
                   </div>
                   {r.isTerminated && (
-                    <div className="text-[10px] text-[#B45309] font-medium leading-tight mt-0.5">
+                    <div className="text-[9.5px] text-[#B45309] font-medium leading-tight mt-0.5">
                       অব্যাহতি: {r.lastWorkingDay || r.terminationDate}
                     </div>
                   )}
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#1C1917]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-medium text-[#1C1917] whitespace-nowrap">
                   {(Number(r.basicSalary) || 0).toLocaleString('en-IN')}
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#57534E]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-medium text-[#57534E] whitespace-nowrap">
                   {(Number(r.dailySalary) || 0).toLocaleString('en-IN')}
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-center font-mono-num font-semibold text-[#1C1917]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-center font-salary-num font-semibold text-[#1C1917] whitespace-nowrap">
                   {monthTotalDays} দিন
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-center font-mono-num font-medium text-[#1C1917]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-center font-salary-num font-medium text-[#1C1917] whitespace-nowrap">
                   {monthFridays} টি
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num font-medium text-[#14532D]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-medium text-[#14532D] whitespace-nowrap">
                   {(Number(r.monthlyBonus) || 0).toLocaleString('en-IN')} ৳
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num font-semibold text-[#1C1917]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-semibold text-[#1C1917] whitespace-nowrap">
                   {(Number(r.grossSalary) || 0).toLocaleString('en-IN')} ৳
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#B91C1C]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-medium text-[#B91C1C] whitespace-nowrap">
                   {(Number(r.totalAdvance) || 0).toLocaleString('en-IN')}
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#B91C1C]">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-medium text-[#B91C1C] whitespace-nowrap">
                   {(Number(r.totalSnack) || 0).toLocaleString('en-IN')}
                 </td>
-                <td className="py-2.5 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num font-bold text-[#14532D] text-sm">
+                <td className="py-2 px-2 border-r border-[#E5E7EB] text-right font-salary-num font-bold text-[#14532D] text-[13px] print:text-[11px] whitespace-nowrap">
                   {(Number(r.payableSalary) || 0).toLocaleString('en-IN')} ৳
                 </td>
-                <td className="py-2 px-3 text-center">
+                <td className="py-2 px-2 text-center">
                   {isPrintMode ? (
-                    <div className="h-7" />
+                    <div className="h-6" />
                   ) : (
                     <>
                       <div className="no-print">
-                        {r.isTerminated && r.isFinalSalaryPending ? (
+                        {r.isTerminated && r.isFinalSalaryPending && canSettle ? (
                           <button
                             onClick={() => setSettleTarget({ id: r.employeeId, name: r.fullName })}
                             disabled={settlingId === r.employeeId}
@@ -494,16 +580,18 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                           >
                             {settlingId === r.employeeId ? 'প্রক্রিয়াকরণ...' : 'নিষ্পত্তি চিহ্নিত'}
                           </button>
-                        ) : (
+                        ) : canViewProfile ? (
                           <button
                             onClick={() => onSelectEmployee(r.employeeId)}
                             className="text-[11px] font-medium text-[#14532D] hover:underline whitespace-nowrap"
                           >
                             বিস্তারিত
                           </button>
+                        ) : (
+                          <span className="text-[11px] text-[#78716C]">—</span>
                         )}
                       </div>
-                      <div className="print-only h-7" />
+                      <div className="print-only h-6" />
                     </>
                   )}
                 </td>
@@ -514,35 +602,35 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         {rows.length > 0 && (
           <tfoot className="bg-[#F5F4EF] border-t-2 border-[#D6D3D1] font-bold text-[#1C1917]">
             <tr>
-              <td colSpan={2} className="py-3 px-3 border-r border-[#E5E7EB] text-right">
+              <td colSpan={2} className="py-3 px-2.5 border-r border-[#E5E7EB] text-right">
                 সর্বমোট সারসংক্ষেপ ({rows.length} জন):
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-right font-salary-num whitespace-nowrap">
                 {currentTotals.basicSalary.toLocaleString('en-IN')}
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num">—</td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-center font-mono-num">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-right font-salary-num whitespace-nowrap">—</td>
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-center font-salary-num whitespace-nowrap">
                 {calendarSummary.totalCalendarDays} দিন
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-center font-mono-num">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-center font-salary-num whitespace-nowrap">
                 {calendarSummary.totalFridays} টি
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#14532D]">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-right font-salary-num text-[#14532D] whitespace-nowrap">
                 {currentTotals.monthlyBonus.toLocaleString('en-IN')} ৳
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-right font-salary-num whitespace-nowrap">
                 {currentTotals.grossSalary.toLocaleString('en-IN')} ৳
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#B91C1C]">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-right font-salary-num text-[#B91C1C] whitespace-nowrap">
                 {currentTotals.totalAdvance.toLocaleString('en-IN')}
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#B91C1C]">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-right font-salary-num text-[#B91C1C] whitespace-nowrap">
                 {currentTotals.totalSnack.toLocaleString('en-IN')}
               </td>
-              <td className="py-3 px-2.5 border-r border-[#E5E7EB] text-right font-mono-num text-[#14532D] text-sm">
+              <td className="py-3 px-2 border-r border-[#E5E7EB] text-right font-salary-num text-[#14532D] text-[13px] print:text-[11px] whitespace-nowrap">
                 {currentTotals.payableSalary.toLocaleString('en-IN')} ৳
               </td>
-              <td className="py-3 px-3 text-center text-[11px] font-medium text-[#57534E]">
+              <td className="py-3 px-2 text-center text-[11px] font-medium text-[#57534E] whitespace-nowrap">
                 {isPrintMode ? (
                   'অনুমোদিত'
                 ) : (
@@ -561,8 +649,50 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Sub-navigation between Legal Landscape Salary Sheet and 3x3 inch Salary Slip Print */}
+      {canViewSlips && (
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          <div className="inline-flex border border-[#D6D3D1] rounded-lg overflow-hidden bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setSalarySubTab('sheet')}
+              className={`px-3.5 py-2 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 transition-colors ${
+                salarySubTab === 'sheet'
+                  ? 'bg-[#14532D] text-white'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
+              }`}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>মাসিক সেলারি শিট (Legal)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSalarySubTab('slips')}
+              className={`px-3.5 py-2 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 transition-colors ${
+                salarySubTab === 'slips'
+                  ? 'bg-[#14532D] text-white'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>Salary Slip Print (৩×৩ ইঞ্চি)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {salarySubTab === 'slips' && canViewSlips ? (
+        <SalarySlipPrintView
+          onSelectEmployee={onSelectEmployee}
+          showToast={showToast}
+          initialYear={year}
+          initialMonth={month}
+          initialDepartmentId={departmentId}
+        />
+      ) : (
+      <>
       {/* Control Header (Hidden in Print) */}
-      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4 no-print">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 space-y-4 no-print salary-sheet-wrapper">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -585,81 +715,96 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isSyncedWithSelection && sheetData?.hasFinalizedSnapshot && viewMode === 'snapshot' ? (
+            {canRecalcLive &&
+              (isSyncedWithSelection && sheetData?.hasFinalizedSnapshot && viewMode === 'snapshot' ? (
+                <button
+                  onClick={() => setViewMode('live')}
+                  className="px-3 py-2 text-xs font-medium text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+                  title="বর্তমান কর্মচারী প্রোফাইল ও হাজিরার ভিত্তিতে পুনরায় হিসাব করুন"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>পুনরায় হিসাব (Live)</span>
+                </button>
+              ) : viewMode === 'live' ? (
+                <button
+                  onClick={() => setViewMode('snapshot')}
+                  className="px-3 py-2 text-xs font-medium text-[#14532D] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>সংরক্ষিত স্ন্যাপশটে ফিরুন</span>
+                </button>
+              ) : null)}
+
+            {canReopen && isSyncedWithSelection && sheetData?.hasFinalizedSnapshot && (
               <button
-                onClick={() => setViewMode('live')}
-                className="px-3 py-2 text-xs font-medium text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
-                title="বর্তমান কর্মচারী প্রোফাইল ও হাজিরার ভিত্তিতে পুনরায় হিসাব করুন"
+                onClick={() => setReopenConfirmOpen(true)}
+                disabled={reopening || loading}
+                className="px-3.5 py-2 text-xs font-semibold text-[#B45309] bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#FDE68A] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>পুনরায় হিসাব (Live)</span>
+                <Unlock className="w-4 h-4" />
+                <span>{reopening ? 'খোলা হচ্ছে...' : 'পুনরায় খুলুন (Reopen)'}</span>
               </button>
-            ) : viewMode === 'live' ? (
+            )}
+
+            {canFinalize && (
               <button
-                onClick={() => setViewMode('snapshot')}
-                className="px-3 py-2 text-xs font-medium text-[#14532D] bg-[#F0FDF4] hover:bg-[#DCFCE7] border border-[#BBF7D0] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+                onClick={handleSaveSheet}
+                disabled={saving || loading || !isSyncedWithSelection}
+                className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
               >
-                <Lock className="w-3.5 h-3.5" />
-                <span>সংরক্ষিত স্ন্যাপশটে ফিরুন</span>
+                <Save className="w-4 h-4 text-[#14532D]" />
+                <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'সেলারি শিট সংরক্ষণ'}</span>
               </button>
-            ) : null}
+            )}
 
-            <button
-              onClick={handleSaveSheet}
-              disabled={saving || loading || !isSyncedWithSelection}
-              className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
-            >
-              <Save className="w-4 h-4 text-[#14532D]" />
-              <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'সেলারি শিট সংরক্ষণ'}</span>
-            </button>
+            {canPrint && (
+              <>
+                <button
+                  onClick={() => setPreviewOpen(true)}
+                  disabled={loading || !isSyncedWithSelection}
+                  className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span>Print Preview</span>
+                </button>
 
-            <button
-              onClick={() => setPreviewOpen(true)}
-              disabled={loading || !isSyncedWithSelection}
-              className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
-            >
-              <Eye className="w-4 h-4" />
-              <span>Print Preview</span>
-            </button>
+                <button
+                  onClick={handlePrint}
+                  disabled={loading || !isSyncedWithSelection || preparingPrint || rows.length === 0}
+                  className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-white hover:bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>{preparingPrint ? 'প্রস্তুত হচ্ছে...' : 'Print (Legal)'}</span>
+                </button>
+              </>
+            )}
 
-            <button
-              onClick={handlePrint}
-              className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-white hover:bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print</span>
-            </button>
+            {canExportExcel && (
+              <button
+                onClick={handleExportExcel}
+                disabled={loading || !isSyncedWithSelection || rows.length === 0}
+                className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-white hover:bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-[#14532D]" />
+                <span>Export Excel</span>
+              </button>
+            )}
 
-            <button
-              onClick={handleExportExcel}
-              disabled={loading || !isSyncedWithSelection || rows.length === 0}
-              className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-white hover:bg-[#FAF9F6] border border-[#D6D3D1] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-[#14532D]" />
-              <span>Export Excel</span>
-            </button>
-
-            <button
-              onClick={handlePrint}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <FileDown className="w-4 h-4" />
-              <span>Export PDF</span>
-            </button>
+            {canExportPdf && (
+              <button
+                onClick={handleExportPdf}
+                disabled={loading || !isSyncedWithSelection || exportingPdf || rows.length === 0}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+              >
+                <FileDown className="w-4 h-4" />
+                <span>{exportingPdf ? 'PDF তৈরি হচ্ছে...' : 'Export PDF'}</span>
+              </button>
+            )}
           </div>
         </div>
 
         {/* Summary Metric Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
-          <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
-            <span className="text-[11px] text-[#57534E] font-medium">নির্বাচিত মাসের কার্যদিবস</span>
-            <div className="text-lg font-bold font-mono-num text-[#1C1917] mt-0.5">
-              {calendarSummary.totalWorkingDays} দিন
-            </div>
-            <div className="text-[10px] text-[#57534E] font-mono-num">
-              মোট দিন {calendarSummary.totalCalendarDays} · শুক্রবার {calendarSummary.totalFridays} টি (সাধারণ কর্মদিবস)
-            </div>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
           <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
             <span className="text-[11px] text-[#57534E] font-medium">সক্রিয় কর্মচারী</span>
             <div className="text-lg font-bold font-mono-num text-[#1C1917] mt-0.5">
@@ -768,15 +913,6 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         </div>
       </div>
 
-      {/* Dynamic Monthly Calendar & Friday Summary Bar (No Print) */}
-      <MonthlyCalendarSummaryCard
-        year={year}
-        month={month}
-        rows={rows}
-        showOvertimePay
-        className="no-print"
-      />
-
       {/* Pre-Finalization Validation Warning Banner (No Print) */}
       {isSyncedWithSelection &&
         (unverifiedPolicyRows.length > 0 || pendingAttendanceRows.length > 0) && (
@@ -799,41 +935,21 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
           </div>
         )}
 
-      {/* Formula Reference Banner (No Print) */}
-      <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#14532D] no-print">
-        <div className="flex items-center gap-2 font-semibold">
-          <Calculator className="w-4 h-4 text-[#14532D]" />
-          <span>বেতন, শুক্রবার নীতি ও বোনাস হিসাব:</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#1C1917] font-mono-num">
-          <span>মাসের দিন ও কার্যদিবস: {calendarSummary.totalCalendarDays} দিন ({calendarSummary.totalFridays} শুক্রবার)</span>
-          <span>·</span>
-          <span>বেতনের দিন = মাসের দিন ({calendarSummary.totalCalendarDays}) + প্রযোজ্য শুক্রবার ডিউটি</span>
-          <span>·</span>
-          <span>মোট Salary = (দৈনিক × বেতনের দিন) + মাসিক বোনাস</span>
-          <span>·</span>
-          <span>সর্বশেষ প্রদেয় = মোট Salary - (অগ্রিম + নাস্তা)</span>
-        </div>
-      </div>
-
       {/* Printable Legal Landscape Salary Sheet Container */}
       <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 sm:p-6 print-container">
         {/* Official Company Print Header */}
-        <div className="text-center border-b-2 border-[#1C1917] pb-4 mb-5">
+        <div className="text-center border-b-2 border-[#1C1917] pb-4 mb-5 print-sheet-header">
           <h1 className="text-2xl font-bold text-[#1C1917]">
             {sheetData?.companyName || 'হোম রেসিপি ফুডস্'}
           </h1>
           <p className="text-sm text-[#57534E] mt-0.5">
             {sheetData?.companyAddress || 'চট্টগ্রাম, বাংলাদেশ'}
           </p>
-          <div className="mt-2 inline-block px-4 py-1 border border-[#1C1917] rounded text-xs font-bold text-[#1C1917]">
-            মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month)} {year} (মোট দিন ও কার্যদিবস:{' '}
-            {calendarSummary.totalWorkingDays} · শুক্রবার: {calendarSummary.totalFridays} টি) · বিভাগ:{' '}
+          <div className="mt-2 inline-block px-4 py-1 border border-[#1C1917] rounded text-xs font-semibold text-[#1C1917] print-sheet-badge">
+            মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month)} {year} · বিভাগ:{' '}
             {isSyncedWithSelection ? sheetData?.departmentName || 'সকল বিভাগ' : 'সকল বিভাগ'}
           </div>
         </div>
-
-        {renderMonthlySalarySummarySection(false)}
 
         {loading || !isSyncedWithSelection ? (
           <div className="py-12 text-center text-sm text-[#57534E]">
@@ -851,53 +967,64 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         {renderSignatureSection()}
       </div>
 
-      {/* Print Preview Modal */}
+      {/* Print Preview Modal (Legal Paper — 8.5in x 14in Landscape) */}
       {previewOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/50 p-4 no-print overflow-y-auto">
-          <div className="bg-white border border-[#D6D3D1] rounded-xl max-w-7xl w-full max-h-[92vh] flex flex-col shadow-md overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 bg-[#14532D] text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/50 p-2 sm:p-4 no-print overflow-y-auto">
+          <div className="bg-white border border-[#D6D3D1] rounded-xl max-w-[1340px] w-full max-h-[94vh] flex flex-col shadow-md overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-[#14532D] text-white">
               <div>
                 <h3 className="text-sm font-bold">
-                  প্রিন্ট প্রিভিউ (A4 Size — Landscape Format)
+                  প্রিন্ট প্রিভিউ (Legal Paper — 8.5&quot; × 14&quot; Landscape)
                 </h3>
-                <p className="text-xs text-emerald-100/80">
-                  প্রিন্ট বা PDF এক্সপোর্টে শুধুমাত্র নিচের শিটটি প্রদর্শিত হবে
+                <p className="text-xs text-emerald-100/85">
+                  প্রিন্ট ও PDF এক্সপোর্টে Legal Landscape পেজে সব কলাম ও বাংলা ফন্ট সঠিকভাবে সাজানো থাকে
                 </p>
               </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={handlePrint}
-                  className="px-4 py-1.5 bg-white text-[#14532D] hover:bg-[#F5F4EF] text-xs font-semibold rounded-lg flex items-center gap-1.5"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>এখনই প্রিন্ট / PDF সংরক্ষণ করুন</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {canExportPdf && (
+                  <button
+                    onClick={handleExportPdf}
+                    disabled={exportingPdf || rows.length === 0}
+                    className="px-3.5 py-1.5 bg-[#0F3F22] hover:bg-[#092B17] text-white border border-emerald-300/30 text-xs font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <FileDown className="w-4 h-4" />
+                    <span>{exportingPdf ? 'PDF তৈরি হচ্ছে...' : 'PDF ডাউনলোড (Legal)'}</span>
+                  </button>
+                )}
+                {canPrint && (
+                  <button
+                    onClick={handlePrint}
+                    disabled={preparingPrint || rows.length === 0}
+                    className="px-4 py-1.5 bg-white text-[#14532D] hover:bg-[#F5F4EF] text-xs font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>{preparingPrint ? 'প্রস্তুত হচ্ছে...' : 'এখনই প্রিন্ট করুন'}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setPreviewOpen(false)}
                   className="p-1.5 text-emerald-100 hover:text-white"
+                  aria-label="প্রিভিউ বন্ধ করুন"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            <div className="p-6 overflow-y-auto bg-[#FAF9F6] flex-1">
-              <div className="bg-white p-6 border border-[#D6D3D1] mx-auto">
-                <div className="text-center border-b-2 border-[#1C1917] pb-4 mb-5">
+            <div className="p-3 sm:p-6 overflow-auto bg-[#FAF9F6] flex-1">
+              <div className="bg-white p-5 sm:p-6 border border-[#D6D3D1] mx-auto min-w-[1180px] max-w-[1276px] shadow-xs">
+                <div className="text-center border-b-2 border-[#1C1917] pb-3.5 mb-4">
                   <h1 className="text-2xl font-bold text-[#1C1917]">
                     {sheetData?.companyName || 'হোম রেসিপি ফুডস্'}
                   </h1>
-                  <p className="text-sm text-[#57534E]">
+                  <p className="text-xs text-[#57534E] mt-0.5">
                     {sheetData?.companyAddress || 'চট্টগ্রাম, বাংলাদেশ'}
                   </p>
-                  <p className="text-xs font-bold text-[#1C1917] mt-1">
-                    মাসিক সেলারি শিট — {getMonthLabel(month)} {year} (মোট দিন ও কার্যদিবস:{' '}
-                    {calendarSummary.totalWorkingDays} · শুক্রবার: {calendarSummary.totalFridays} টি) · বিভাগ:{' '}
+                  <div className="inline-block mt-1.5 px-3.5 py-0.5 border border-[#1C1917] rounded text-xs font-semibold text-[#1C1917]">
+                    মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month)} {year} · বিভাগ:{' '}
                     {sheetData?.departmentName || 'সকল বিভাগ'}
-                  </p>
+                  </div>
                 </div>
-
-                {renderMonthlySalarySummarySection(true)}
 
                 {renderSalaryTable(true)}
 
@@ -942,6 +1069,21 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
         onConfirm={executeSaveSheet}
         loading={saving}
       />
+
+      <ConfirmDialog
+        open={reopenConfirmOpen}
+        title="বেতন শিট পুনরায় খোলা নিশ্চিত করুন"
+        message={`আপনি কি নিশ্চিতভাবে ${getMonthLabel(month)} ${year}-এর চূড়ান্তকৃত বেতন শিট পুনরায় খুলতে (Reopen) চান? এতে সংরক্ষিত স্ন্যাপশট মুছে যাবে এবং লাইভ হিসাব চালু হবে।`}
+        confirmLabel="হ্যাঁ, পুনরায় খুলুন"
+        cancelLabel="বাতিল"
+        onCancel={() => {
+          if (!reopening) setReopenConfirmOpen(false);
+        }}
+        onConfirm={handleConfirmReopenSheet}
+        loading={reopening}
+      />
+      </>
+      )}
     </div>
   );
 };

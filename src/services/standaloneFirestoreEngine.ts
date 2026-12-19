@@ -7,10 +7,11 @@
  * inside project `storied-tine-xz0s9`.
  */
 
+import { initializeApp, deleteApp } from 'firebase/app';
 import {
+  getAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  deleteUser,
   signOut,
 } from 'firebase/auth';
 import {
@@ -26,8 +27,10 @@ import {
   serverTimestamp,
   query,
   where,
+  type QueryDocumentSnapshot,
+  type DocumentData,
 } from 'firebase/firestore';
-import { auth, firestoreDb } from '../lib/firebase.ts';
+import { auth, firestoreDb, firebaseConfig } from '../lib/firebase.ts';
 import {
   calculateEmployeeMonthlySalary,
   calculateLeaveDaysCount,
@@ -48,6 +51,23 @@ import {
   BulkImportRequestPayload,
   BulkImportRowOutcome,
 } from '../types/bulkImport.ts';
+import {
+  PermissionActionMap,
+  PermissionModuleKey,
+  SUPER_ADMIN_EMAIL as CANONICAL_SUPER_ADMIN_EMAIL,
+  UserPermissions,
+  countEnabledPermissions,
+  createFullPermissions,
+  diffPermissions,
+  formatPermissionDiffSummary,
+  hasAnyPermission,
+  hasPermission,
+  isSuperAdminUser,
+  normalizePermissions,
+  resolveUserPermissions,
+} from '../shared/permissions.ts';
+
+export const SUPER_ADMIN_EMAIL = CANONICAL_SUPER_ADMIN_EMAIL;
 
 export interface CloudUser {
   id: number;
@@ -56,58 +76,35 @@ export interface CloudUser {
   email: string;
   role: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER';
   assignedDepartmentIds: number[];
+  permissions: UserPermissions;
   status: string;
-  createdAt?: string;
 }
 
-const KNOWN_ACCOUNTS: Record<
-  string,
-  {
-    id: number;
-    name: string;
-    role: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER';
-    assignedDepartmentIds: number[];
+function assertPerm<K extends PermissionModuleKey>(
+  user: CloudUser,
+  moduleKey: K,
+  actionKey: PermissionActionMap[K],
+  errorMessage?: string
+): void {
+  if (!hasPermission(user, moduleKey, actionKey)) {
+    throw new Error(
+      errorMessage || 'আপনার এই মডিউল বা অ্যাকশন ব্যবহার করার অনুমতি নেই।'
+    );
   }
-> = {
-  'superadmin@homerecipe.com': {
-    id: 1,
-    name: 'মোঃ মাহমুদুল হাসান (সুপার অ্যাডমিন)',
-    role: 'SUPER_ADMIN',
-    assignedDepartmentIds: [],
-  },
-  'admin@homerecipe.com': {
-    id: 2,
-    name: 'তানভীর আহমেদ (এইচআর অ্যাডমিন)',
-    role: 'ADMIN',
-    assignedDepartmentIds: [],
-  },
-  'manager@homerecipe.com': {
-    id: 3,
-    name: 'কামরুল ইসলাম (সেলস ও প্রোডাকশন ম্যানেজার)',
-    role: 'MANAGER',
-    assignedDepartmentIds: [1, 3],
-  },
-};
+}
 
-const INITIAL_DEPARTMENTS = [
-  { id: 1, name: 'Production', description: 'খাদ্য উৎপাদন ও প্রক্রিয়াজাতকরণ বিভাগ', status: 'ACTIVE' },
-  { id: 2, name: 'Bakery', description: 'বেকারি ও কনফেকশনারি উৎপাদন বিভাগ', status: 'ACTIVE' },
-  { id: 3, name: 'Sales', description: 'বিক্রয় ও বিপণন বিভাগ', status: 'ACTIVE' },
-  { id: 4, name: 'Accounts', description: 'হিসাবরক্ষণ ও অর্থ বিভাগ', status: 'ACTIVE' },
-  { id: 5, name: 'HR', description: 'মানবসম্পদ ও প্রশাসন বিভাগ', status: 'ACTIVE' },
-  { id: 6, name: 'Godown', description: 'কাঁচামাল ও পণ্য সংরক্ষণ গোডাউন', status: 'ACTIVE' },
-  { id: 7, name: 'Management', description: 'সার্বিক ব্যবস্থাপনা বিভাগ', status: 'ACTIVE' },
-];
+function assertAnyPerm<K extends PermissionModuleKey>(
+  user: CloudUser,
+  checks: ReadonlyArray<[K, PermissionActionMap[K]]>,
+  errorMessage?: string
+): void {
+  if (!hasAnyPermission(user, checks)) {
+    throw new Error(
+      errorMessage || 'আপনার এই মডিউল বা তথ্য ব্যবহার করার অনুমতি নেই।'
+    );
+  }
+}
 
-const INITIAL_DESIGNATIONS = [
-  { id: 1, name: 'Manager', description: 'বিভাগীয় ব্যবস্থাপক', status: 'ACTIVE' },
-  { id: 2, name: 'Supervisor', description: 'সুপারভাইজার ও মান নিয়ন্ত্রক', status: 'ACTIVE' },
-  { id: 3, name: 'Accountant', description: 'হিসাবরক্ষক', status: 'ACTIVE' },
-  { id: 4, name: 'Officer', description: 'নির্বাহী কর্মকর্তা', status: 'ACTIVE' },
-  { id: 5, name: 'Salesman', description: 'বিক্রয় প্রতিনিধি', status: 'ACTIVE' },
-  { id: 6, name: 'Worker', description: 'উৎপাদন ও ফ্যাক্টরি কর্মী', status: 'ACTIVE' },
-  { id: 7, name: 'Cleaner', description: 'পরিচ্ছন্নতা কর্মী', status: 'ACTIVE' },
-];
 
 function extractNumericId(docId: string, fallbackIdx = 1): number {
   const matches = docId.match(/\d+/g);
@@ -130,6 +127,43 @@ function formatTimestamp(ts: any): string {
   return new Date().toISOString();
 }
 
+function isValidYMD(val: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+  return Boolean(parseDateYMD(val));
+}
+
+function safeFiniteNumber(val: any, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function generateUniqueNumericId(usedIds?: Set<number>): number {
+  let candidate = Math.floor(Date.now() / 10) * 1000 + Math.floor(Math.random() * 900) + 1;
+  while (usedIds && usedIds.has(candidate)) {
+    candidate += 1;
+  }
+  if (usedIds) usedIds.add(candidate);
+  return candidate;
+}
+
+async function fetchDocsByDepartmentIds(
+  colRef: ReturnType<typeof collection>,
+  deptIds: number[]
+): Promise<QueryDocumentSnapshot<DocumentData>[]> {
+  if (!Array.isArray(deptIds) || deptIds.length === 0) {
+    return [];
+  }
+  const uniqueDepts = Array.from(new Set(deptIds.map(Number).filter((n) => Number.isFinite(n) && n > 0)));
+  if (uniqueDepts.length === 0) return [];
+  const results: QueryDocumentSnapshot<DocumentData>[] = [];
+  for (let i = 0; i < uniqueDepts.length; i += 30) {
+    const chunk = uniqueDepts.slice(i, i + 30);
+    const snap = await getDocs(query(colRef, where('departmentId', 'in', chunk)));
+    results.push(...snap.docs);
+  }
+  return results;
+}
+
 let activeLoginEmail: string | null = null;
 let activeCloudUser: CloudUser | null = null;
 
@@ -144,110 +178,9 @@ export function getActiveCloudUser(): CloudUser | null {
   return activeCloudUser;
 }
 
-const INITIAL_EMPLOYEES = [
-  {
-    employeeId: 'HRF-1001',
-    name: 'আব্দুর রহিম',
-    profilePhotoUrl: '',
-    mobile: '01812-345001',
-    email: 'rahim@homerecipefoods.com',
-    nid: '1992159456001',
-    dateOfBirth: '1992-05-14',
-    joiningDate: '2023-01-01',
-    departmentId: 1,
-    designationId: 2,
-    employmentType: 'Full Time',
-    employmentStatus: 'Active',
-    basicSalary: 15000,
-    salaryType: 'Monthly',
-    monthlyBonus: 1000,
-    currentAddress: 'হালিশহর, চট্টগ্রাম',
-    permanentAddress: 'সীতাকুণ্ড, চট্টগ্রাম',
-  },
-  {
-    employeeId: 'HRF-1002',
-    name: 'মোঃ করিম উদ্দিন',
-    profilePhotoUrl: '',
-    mobile: '01815-678002',
-    email: 'karim@homerecipefoods.com',
-    nid: '1995159456002',
-    dateOfBirth: '1995-08-20',
-    joiningDate: '2023-03-15',
-    departmentId: 2,
-    designationId: 6,
-    employmentType: 'Full Time',
-    employmentStatus: 'Active',
-    basicSalary: 12000,
-    salaryType: 'Monthly',
-    monthlyBonus: 500,
-    currentAddress: 'আগ্রাবাদ, চট্টগ্রাম',
-    permanentAddress: 'পটিয়া, চট্টগ্রাম',
-  },
-  {
-    employeeId: 'HRF-1003',
-    name: 'জাহিদুল ইসলাম',
-    profilePhotoUrl: '',
-    mobile: '01711-223003',
-    email: 'zahid@homerecipefoods.com',
-    nid: '1994159456003',
-    dateOfBirth: '1994-11-10',
-    joiningDate: '2023-06-01',
-    departmentId: 3,
-    designationId: 5,
-    employmentType: 'Full Time',
-    employmentStatus: 'Active',
-    basicSalary: 13500,
-    salaryType: 'Monthly',
-    monthlyBonus: 800,
-    currentAddress: 'বহদ্দারহাট, চট্টগ্রাম',
-    permanentAddress: 'হাটহাজারী, চট্টগ্রাম',
-  },
-  {
-    employeeId: 'HRF-1004',
-    name: 'নুসরাত জাহান',
-    profilePhotoUrl: '',
-    mobile: '01914-556004',
-    email: 'nusrat@homerecipefoods.com',
-    nid: '1996159456004',
-    dateOfBirth: '1996-02-18',
-    joiningDate: '2024-01-10',
-    departmentId: 4,
-    designationId: 3,
-    employmentType: 'Full Time',
-    employmentStatus: 'Active',
-    basicSalary: 18000,
-    salaryType: 'Monthly',
-    monthlyBonus: 1200,
-    currentAddress: 'জিইসি মোড়, চট্টগ্রাম',
-    permanentAddress: 'আনোয়ারা, চট্টগ্রাম',
-  },
-  {
-    employeeId: 'HRF-1005',
-    name: 'মোঃ সাইফুল আলম',
-    profilePhotoUrl: '',
-    mobile: '01618-990005',
-    email: 'saiful@homerecipefoods.com',
-    nid: '1997159456005',
-    dateOfBirth: '1997-07-25',
-    joiningDate: '2024-02-01',
-    departmentId: 6,
-    designationId: 6,
-    employmentType: 'Full Time',
-    employmentStatus: 'Active',
-    basicSalary: 10500,
-    salaryType: 'Monthly',
-    monthlyBonus: 500,
-    currentAddress: 'চাকতাই, চট্টগ্রাম',
-    permanentAddress: 'বোয়ালখালী, চট্টগ্রাম',
-  },
-];
-
-let bootstrapComplete = false;
-
 /**
- * Ensures the authenticated Firebase user has a valid `/users/{uid}` document
- * in Cloud Firestore (`storied-tine-xz0s9`) and that initial departments/designations/employees
- * exist in Firestore if the database is brand new.
+ * Strictly resolves the authenticated Firebase user against the Firestore `/users` collection.
+ * Zero demo auto-seeding or hardcoded demo accounts.
  */
 export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promise<CloudUser> {
   const fbUser = auth.currentUser;
@@ -257,27 +190,30 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
     fbUser?.email ||
     activeCloudUser?.email ||
     ''
-  ).toLowerCase();
+  )
+    .trim()
+    .toLowerCase();
 
   if (!fbUser && !email && !activeCloudUser) {
     throw new Error('অনুগ্রহ করে প্রথমে লগইন করুন।');
   }
 
-  const known = KNOWN_ACCOUNTS[email];
-  const resolvedUid =
-    fbUser?.uid ||
-    (known ? `user_${known.id}` : activeCloudUser?.uid || `user_${extractNumericId(email || 'admin', 1)}`);
-  const userRef = doc(firestoreDb, 'users', resolvedUid);
+  const resolvedUid = fbUser?.uid || activeCloudUser?.uid || '';
+  const userRef = resolvedUid ? doc(firestoreDb, 'users', resolvedUid) : null;
   let snap: any = null;
-  try {
-    snap = await getDoc(userRef);
-  } catch {
-    // ignore
+  if (userRef) {
+    try {
+      snap = await getDoc(userRef);
+    } catch {
+      // ignore
+    }
   }
 
-  // Check if there is an existing user doc in /users matching this email (e.g., created by Super Admin)
-  let matchedEmailDoc: any = null;
-  if (email) {
+  // Check if there is an existing user doc in /users matching UID or email
+  let matchedEmailDoc: any = snap && snap.exists() ? snap.data() : null;
+  let matchedDocId: string = snap && snap.exists() ? snap.id : '';
+
+  if (email && !matchedEmailDoc) {
     try {
       const emailSnap = await getDocs(
         query(collection(firestoreDb, 'users'), where('email', '==', email))
@@ -290,198 +226,110 @@ export async function ensureFirestoreUserAndSeed(overrideEmail?: string): Promis
           ) ||
           emailSnap.docs[0];
         matchedEmailDoc = chosen.data();
+        matchedDocId = chosen.id;
       }
     } catch {
       // ignore
     }
   }
 
-  if (!known && !matchedEmailDoc && email !== 'mdmahmudulhashan0@gmail.com') {
-    if (snap && snap.exists()) {
-      matchedEmailDoc = snap.data();
+  const isDesignatedSuperAdmin = email === SUPER_ADMIN_EMAIL;
+
+  if (!matchedEmailDoc) {
+    if (isDesignatedSuperAdmin && fbUser && resolvedUid && userRef) {
+      const superPayload = {
+        uid: resolvedUid,
+        name: fbUser.displayName || 'Md. Mahmudul Hashan',
+        email: SUPER_ADMIN_EMAIL,
+        role: 'SUPER_ADMIN',
+        assignedDepartmentIds: [],
+        permissions: createFullPermissions(),
+        status: 'ACTIVE',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(userRef, superPayload);
+      matchedEmailDoc = superPayload;
+      matchedDocId = resolvedUid;
     } else {
       throw new Error('অনুমোদিত অ্যাকাউন্ট পাওয়া যায়নি।');
     }
   }
 
-  let userRole: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' =
-    known?.role ||
-    (matchedEmailDoc?.role
-      ? (String(matchedEmailDoc.role).toUpperCase() as 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER')
-      : email === 'mdmahmudulhashan0@gmail.com'
-      ? 'SUPER_ADMIN'
-      : 'MANAGER');
-  let userName =
-    known?.name ||
-    matchedEmailDoc?.name ||
-    fbUser?.displayName ||
-    (email ? email.split('@')[0] : 'System Admin');
-  let assignedDepartmentIds: number[] =
-    known?.assignedDepartmentIds ||
-    (Array.isArray(matchedEmailDoc?.assignedDepartmentIds)
-      ? matchedEmailDoc.assignedDepartmentIds.map(Number)
-      : []);
-  let userStatus = String(matchedEmailDoc?.status || 'ACTIVE').toUpperCase();
+  const resolvedEmail = email || String(matchedEmailDoc?.email || '').trim().toLowerCase();
+  const isFinalSuperAdmin = resolvedEmail === SUPER_ADMIN_EMAIL;
+  const userStatus = String(matchedEmailDoc?.status || 'ACTIVE').toUpperCase();
 
-  if (userStatus !== 'ACTIVE') {
-    throw new Error('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় রয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
+  if (userStatus !== 'ACTIVE' && !isFinalSuperAdmin) {
+    await signOut(auth).catch(() => {});
+    setActiveLoginEmail(null);
+    activeCloudUser = null;
+    throw new Error('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
   }
 
-  if (!snap || !snap.exists()) {
-    try {
-      await setDoc(userRef, {
-        uid: resolvedUid,
-        name: userName,
-        email: email || 'superadmin@homerecipe.com',
-        role: userRole,
-        assignedDepartmentIds,
-        status: userStatus,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // Proceed with resolved role profile
-    }
-  } else {
-    const d = snap.data();
-    const docRole = String(d.role || 'MANAGER').toUpperCase();
-    const docDepts = Array.isArray(d.assignedDepartmentIds)
-      ? d.assignedDepartmentIds.map(Number)
-      : [];
-    const needsSync =
-      (known || matchedEmailDoc) &&
-      email &&
-      (d.email !== email ||
-        docRole !== userRole ||
-        d.name !== userName ||
-        String(d.status || 'ACTIVE').toUpperCase() !== userStatus ||
-        JSON.stringify(docDepts) !== JSON.stringify(assignedDepartmentIds));
+  const rawRole = String(matchedEmailDoc?.role || '').toUpperCase();
+  const userRole: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' = isFinalSuperAdmin
+    ? 'SUPER_ADMIN'
+    : rawRole === 'ADMIN' || rawRole === 'SUPER_ADMIN'
+    ? 'ADMIN'
+    : 'MANAGER';
 
-    if (needsSync) {
+  const userName =
+    matchedEmailDoc?.name ||
+    fbUser?.displayName ||
+    (resolvedEmail ? resolvedEmail.split('@')[0] : 'User');
+
+  const assignedDepartmentIds: number[] =
+    userRole === 'MANAGER' && Array.isArray(matchedEmailDoc?.assignedDepartmentIds)
+      ? matchedEmailDoc.assignedDepartmentIds.map(Number)
+      : [];
+
+  const resolvedPermissions = resolveUserPermissions({
+    email: resolvedEmail,
+    role: userRole,
+    rawPermissions: matchedEmailDoc?.permissions,
+  });
+
+  if (userRef && isFinalSuperAdmin && fbUser) {
+    if (!snap || !snap.exists()) {
       try {
         await setDoc(userRef, {
           uid: resolvedUid,
           name: userName,
-          email,
-          role: userRole,
-          assignedDepartmentIds,
-          status: userStatus,
-          ...(d.passwordHint ? { passwordHint: d.passwordHint } : {}),
-          createdAt: d.createdAt || serverTimestamp(),
+          email: SUPER_ADMIN_EMAIL,
+          role: 'SUPER_ADMIN',
+          assignedDepartmentIds: [],
+          permissions: createFullPermissions(),
+          status: 'ACTIVE',
+          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       } catch {
-        // Proceed with resolved account profile
+        // Proceed with resolved Super Admin profile
       }
-    } else {
-      if (docRole === 'ADMIN' || docRole === 'MANAGER' || docRole === 'SUPER_ADMIN') {
-        userRole = docRole;
+    } else if (!matchedEmailDoc?.permissions) {
+      try {
+        await updateDoc(userRef, {
+          role: 'SUPER_ADMIN',
+          status: 'ACTIVE',
+          permissions: createFullPermissions(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore non-fatal sync error
       }
-      userName = d.name || userName;
-      assignedDepartmentIds = docDepts;
-      userStatus = String(d.status || 'ACTIVE').toUpperCase();
-    }
-  }
-
-  // Bootstrap initial departments, designations, employees, and settings into Firestore if empty
-  if (!bootstrapComplete && (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN')) {
-    bootstrapComplete = true;
-    try {
-      const deptsSnap = await getDocs(collection(firestoreDb, 'departments'));
-      if (deptsSnap.empty) {
-        for (const dept of INITIAL_DEPARTMENTS) {
-          await setDoc(doc(firestoreDb, 'departments', `dept_${dept.id}`), {
-            name: dept.name,
-            description: dept.description,
-            status: dept.status,
-            managerIds: [],
-            createdBy: resolvedUid,
-            updatedBy: resolvedUid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-
-      const desigsSnap = await getDocs(collection(firestoreDb, 'designations'));
-      if (desigsSnap.empty) {
-        for (const ds of INITIAL_DESIGNATIONS) {
-          await setDoc(doc(firestoreDb, 'designations', `desig_${ds.id}`), {
-            name: ds.name,
-            description: ds.description,
-            status: ds.status,
-            createdBy: resolvedUid,
-            updatedBy: resolvedUid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-
-      const empsSnap = await getDocs(collection(firestoreDb, 'employees'));
-      if (empsSnap.empty) {
-        for (const emp of INITIAL_EMPLOYEES) {
-          const docId = emp.employeeId.replace(/[^a-zA-Z0-9_-]/g, '_');
-          await setDoc(doc(firestoreDb, 'employees', docId), {
-            ...emp,
-            createdBy: resolvedUid,
-            updatedBy: resolvedUid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-
-      const usersSnap = await getDocs(collection(firestoreDb, 'users'));
-      if (usersSnap.size <= 1) {
-        for (const [accEmail, acc] of Object.entries(KNOWN_ACCOUNTS)) {
-          const accDocRef = doc(firestoreDb, 'users', `user_${acc.id}`);
-          const accSnap = await getDoc(accDocRef);
-          if (!accSnap.exists()) {
-            await setDoc(accDocRef, {
-              uid: `user_${acc.id}`,
-              name: acc.name,
-              email: accEmail,
-              role: acc.role,
-              assignedDepartmentIds: acc.assignedDepartmentIds,
-              status: 'ACTIVE',
-              passwordHint: '123456',
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-        }
-      }
-
-      if (userRole === 'SUPER_ADMIN') {
-        const settingsRef = doc(firestoreDb, 'settings', 'company_config');
-        const settingsSnap = await getDoc(settingsRef);
-        if (!settingsSnap.exists()) {
-          await setDoc(settingsRef, {
-            companyName: 'হোম রেসিপি ফুডস্',
-            companyAddress: 'চট্টগ্রাম, বাংলাদেশ',
-            companyPhone: '+880 1819-345678',
-            companyEmail: 'hr@homerecipefoods.com',
-            standardMonthDays: 30,
-            fridayOvertimeEnabled: true,
-            updatedBy: resolvedUid,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-    } catch {
-      // Ignore if role does not permit seeding
     }
   }
 
   const resolvedUser: CloudUser = {
-    id: known?.id || extractNumericId(resolvedUid, 1),
-    uid: resolvedUid,
+    id: extractNumericId(resolvedUid || matchedDocId || String(matchedEmailDoc?.uid || ''), 1),
+    uid: resolvedUid || matchedDocId || String(matchedEmailDoc?.uid || ''),
     name: userName,
-    email: email || snap?.data()?.email || 'superadmin@homerecipe.com',
+    email: resolvedEmail,
     role: userRole,
     assignedDepartmentIds,
-    status: userStatus,
+    permissions: resolvedPermissions,
+    status: isFinalSuperAdmin ? 'ACTIVE' : userStatus,
   };
   activeCloudUser = resolvedUser;
   return resolvedUser;
@@ -514,6 +362,40 @@ async function writeActivityLog(params: {
     });
   } catch {
     // Non-blocking audit log write
+  }
+}
+
+async function writePermissionAuditLog(params: {
+  actor: CloudUser;
+  targetUid: string;
+  targetName: string;
+  targetEmail: string;
+  changeType: 'USER_CREATED' | 'PERMISSIONS_UPDATED' | 'STATUS_CHANGED' | 'USER_DELETED';
+  summary: string;
+  previousRole?: string;
+  nextRole?: string;
+  changedModules?: string[];
+}) {
+  const actorUid = auth.currentUser?.uid || params.actor?.uid;
+  if (!actorUid) return;
+  const auditId = `paudit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    await setDoc(doc(firestoreDb, 'permission_audit_logs', auditId), {
+      actorUid: String(actorUid).slice(0, 128),
+      actorName: String(params.actor.name || '').slice(0, 200),
+      actorEmail: String(params.actor.email || '').slice(0, 200),
+      targetUid: String(params.targetUid).slice(0, 128),
+      targetName: String(params.targetName).slice(0, 200),
+      targetEmail: String(params.targetEmail).slice(0, 200),
+      changeType: params.changeType,
+      summary: String(params.summary).slice(0, 3500),
+      previousRole: String(params.previousRole || '').slice(0, 40),
+      nextRole: String(params.nextRole || '').slice(0, 40),
+      changedModules: (params.changedModules || []).slice(0, 30),
+      timestamp: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking audit write
   }
 }
 
@@ -582,13 +464,13 @@ async function fetchFirestoreEmployees(
   desigMap: Record<number, string>
 ) {
   const col = collection(firestoreDb, 'employees');
-  const snap =
-    user.role === 'MANAGER' && user.assignedDepartmentIds.length > 0
-      ? await getDocs(query(col, where('departmentId', 'in', user.assignedDepartmentIds)))
-      : await getDocs(col);
+  const docs =
+    user.role === 'MANAGER'
+      ? await fetchDocsByDepartmentIds(col, user.assignedDepartmentIds)
+      : (await getDocs(col)).docs;
 
   return ensureUniqueNumericIds(
-    snap.docs.map((d, i) => {
+    docs.map((d, i) => {
       const data = d.data();
       const id = extractNumericId(d.id, i + 1);
       const deptId = Number(data.departmentId || 1);
@@ -696,13 +578,13 @@ async function fetchFirestoreLeaves(
   desigMap: Record<number, string>
 ) {
   const col = collection(firestoreDb, 'leaves');
-  const snap =
-    user.role === 'MANAGER' && user.assignedDepartmentIds.length > 0
-      ? await getDocs(query(col, where('departmentId', 'in', user.assignedDepartmentIds)))
-      : await getDocs(col);
+  const docs =
+    user.role === 'MANAGER'
+      ? await fetchDocsByDepartmentIds(col, user.assignedDepartmentIds)
+      : (await getDocs(col)).docs;
 
   return ensureUniqueNumericIds(
-    snap.docs.map((d, i) => {
+    docs.map((d, i) => {
       const data = d.data();
       const empId = Number(data.employeeId);
       const deptId = Number(data.departmentId || empMap[empId]?.departmentId || 1);
@@ -739,13 +621,13 @@ async function fetchFirestoreAbsences(
   desigMap: Record<number, string>
 ) {
   const col = collection(firestoreDb, 'absences');
-  const snap =
-    user.role === 'MANAGER' && user.assignedDepartmentIds.length > 0
-      ? await getDocs(query(col, where('departmentId', 'in', user.assignedDepartmentIds)))
-      : await getDocs(col);
+  const docs =
+    user.role === 'MANAGER'
+      ? await fetchDocsByDepartmentIds(col, user.assignedDepartmentIds)
+      : (await getDocs(col)).docs;
 
   return ensureUniqueNumericIds(
-    snap.docs.map((d, i) => {
+    docs.map((d, i) => {
       const data = d.data();
       const empId = Number(data.employeeId);
       const deptId = Number(data.departmentId || empMap[empId]?.departmentId || 1);
@@ -775,9 +657,21 @@ async function fetchFirestoreSnacks(
   empMap: Record<number, any>,
   deptMap: Record<number, string>
 ) {
-  if (user.role === 'MANAGER') return [];
+  if (
+    !hasAnyPermission(user, [
+      ['snacks', 'view'],
+      ['salary_management', 'view'],
+      ['salary_sheet', 'view'],
+      ['salary_slip', 'view'],
+      ['salary_finalize', 'view'],
+      ['reports', 'view'],
+      ['employee_profile', 'view'],
+    ])
+  ) {
+    return [];
+  }
   const snap = await getDocs(collection(firestoreDb, 'snack_purchases'));
-  return ensureUniqueNumericIds(
+  const mapped = ensureUniqueNumericIds(
     snap.docs.map((d, i) => {
       const data = d.data();
       const empId = Number(data.employeeId);
@@ -803,6 +697,10 @@ async function fetchFirestoreSnacks(
       };
     })
   ).sort((a, b) => b.date.localeCompare(a.date));
+  if (user.role === 'MANAGER' && user.assignedDepartmentIds.length > 0) {
+    return mapped.filter((s) => user.assignedDepartmentIds.includes(s.departmentId));
+  }
+  return mapped;
 }
 
 async function fetchFirestoreAdvances(
@@ -810,9 +708,21 @@ async function fetchFirestoreAdvances(
   empMap: Record<number, any>,
   deptMap: Record<number, string>
 ) {
-  if (user.role === 'MANAGER') return [];
+  if (
+    !hasAnyPermission(user, [
+      ['advances', 'view'],
+      ['salary_management', 'view'],
+      ['salary_sheet', 'view'],
+      ['salary_slip', 'view'],
+      ['salary_finalize', 'view'],
+      ['reports', 'view'],
+      ['employee_profile', 'view'],
+    ])
+  ) {
+    return [];
+  }
   const snap = await getDocs(collection(firestoreDb, 'advances'));
-  return ensureUniqueNumericIds(
+  const mapped = ensureUniqueNumericIds(
     snap.docs.map((d, i) => {
       const data = d.data();
       const empId = Number(data.employeeId);
@@ -830,6 +740,8 @@ async function fetchFirestoreAdvances(
         amount: Number(data.amount || 0),
         reason: data.reason || '',
         remarks: data.remarks || '',
+        approvalStatus: data.approvalStatus || 'Approved',
+        approvedByName: data.approvedByName || '',
         addedByName: data.addedBy || 'Admin',
         createdBy: data.createdBy || '',
         rawCreatedAt: data.createdAt,
@@ -837,6 +749,10 @@ async function fetchFirestoreAdvances(
       };
     })
   ).sort((a, b) => b.date.localeCompare(a.date));
+  if (user.role === 'MANAGER' && user.assignedDepartmentIds.length > 0) {
+    return mapped.filter((a) => user.assignedDepartmentIds.includes(a.departmentId));
+  }
+  return mapped;
 }
 
 async function fetchSavedSalaryRecordsMap(
@@ -844,7 +760,18 @@ async function fetchSavedSalaryRecordsMap(
   year: number,
   month: number
 ): Promise<Record<number, any>> {
-  if (user.role === 'MANAGER') return {};
+  if (
+    !hasAnyPermission(user, [
+      ['salary_sheet', 'view'],
+      ['salary_slip', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['reports', 'view'],
+      ['employee_profile', 'view'],
+    ])
+  ) {
+    return {};
+  }
   try {
     const q = query(
       collection(firestoreDb, 'salary_records'),
@@ -1039,7 +966,11 @@ export async function handleStandaloneApiRequest(
 ): Promise<any> {
   const method = (options.method || 'GET').toUpperCase();
   const body = options.body ? JSON.parse(String(options.body)) : {};
-  const parsedUrl = new URL(url, window.location.origin);
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost:3000';
+  const parsedUrl = new URL(url, origin);
   const pathname = parsedUrl.pathname;
 
   const dhakaNow = getDhakaNowParts();
@@ -1054,10 +985,6 @@ export async function handleStandaloneApiRequest(
       throw new Error('ইমেইল এবং পাসওয়ার্ড প্রদান করা আবশ্যক।');
     }
 
-    const isKnownAccount = Boolean(KNOWN_ACCOUNTS[cleanEmail]);
-    if (isKnownAccount && pwd !== '123456') {
-      throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
-    }
     if (pwd.length < 6) {
       throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
     }
@@ -1065,16 +992,21 @@ export async function handleStandaloneApiRequest(
     setActiveLoginEmail(cleanEmail);
 
     let userCredential: any = null;
-    let newlyCreatedAuthAccount = false;
     try {
       userCredential = await signInWithEmailAndPassword(auth, cleanEmail, pwd);
-    } catch {
-      try {
-        userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, pwd);
-        newlyCreatedAuthAccount = true;
-      } catch {
-        userCredential = null;
+    } catch (authErr: any) {
+      setActiveLoginEmail(null);
+      const code = String(authErr?.code || '');
+      if (code.includes('user-disabled')) {
+        throw new Error('এই অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
       }
+      if (code.includes('too-many-requests')) {
+        throw new Error('অতিরিক্ত ভুল চেষ্টার কারণে সাময়িকভাবে ব্লক করা হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।');
+      }
+      if (code.includes('invalid-email')) {
+        throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
+      }
+      throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
     }
 
     if (!userCredential?.user) {
@@ -1083,57 +1015,48 @@ export async function handleStandaloneApiRequest(
     }
 
     // Verify account authorization against Firestore /users collection (strict allowlist)
-    if (!isKnownAccount) {
-      try {
+    const isSuperAdminAccount = cleanEmail === SUPER_ADMIN_EMAIL;
+    try {
+      const uidDocSnap = await getDoc(doc(firestoreDb, 'users', userCredential.user.uid)).catch(() => null);
+      let foundUser: any = uidDocSnap && uidDocSnap.exists() ? uidDocSnap.data() : null;
+
+      if (!foundUser) {
         const emailSnap = await getDocs(
           query(collection(firestoreDb, 'users'), where('email', '==', cleanEmail))
         );
-        if (emailSnap.empty) {
-          if (newlyCreatedAuthAccount && userCredential?.user) {
-            try {
-              await deleteUser(userCredential.user);
-            } catch {
-              // ignore cleanup error
-            }
-          }
-          await signOut(auth).catch(() => {});
-          setActiveLoginEmail(null);
-          throw new Error('অনুমোদিত অ্যাকাউন্ট পাওয়া যায়নি বা ভুল পাসওয়ার্ড প্রদান করা হয়েছে।');
+        if (!emailSnap.empty) {
+          const matchedDoc =
+            emailSnap.docs.find((d) => d.id === userCredential.user.uid) ||
+            emailSnap.docs.find(
+              (d) => String(d.data().status || '').toUpperCase() === 'ACTIVE'
+            ) ||
+            emailSnap.docs[0];
+          foundUser = matchedDoc.data();
         }
-        const matchedDoc =
-          emailSnap.docs.find((d) => d.id === userCredential.user.uid) ||
-          emailSnap.docs.find(
-            (d) => String(d.data().status || '').toUpperCase() === 'ACTIVE'
-          ) ||
-          emailSnap.docs[0];
-        const foundUser = matchedDoc.data();
-        if (String(foundUser.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
-          await signOut(auth).catch(() => {});
-          setActiveLoginEmail(null);
-          throw new Error('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় রয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
-        }
-        if (newlyCreatedAuthAccount && foundUser.passwordHint && foundUser.passwordHint !== pwd) {
-          try {
-            await deleteUser(userCredential.user);
-          } catch {
-            // ignore
-          }
-          await signOut(auth).catch(() => {});
-          setActiveLoginEmail(null);
-          throw new Error('ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করা হয়েছে।');
-        }
-      } catch (verifyErr: any) {
-        if (
-          verifyErr?.message?.includes('ভুল ইমেইল') ||
-          verifyErr?.message?.includes('নিষ্ক্রিয়') ||
-          verifyErr?.message?.includes('অনুমোদিত')
-        ) {
-          throw verifyErr;
-        }
+      }
+
+      if (!foundUser && !isSuperAdminAccount) {
         await signOut(auth).catch(() => {});
         setActiveLoginEmail(null);
-        throw new Error('অ্যাকাউন্ট যাচাই করা যায়নি। পুনরায় চেষ্টা করুন।');
+        throw new Error('অনুমোদিত অ্যাকাউন্ট পাওয়া যায়নি।');
       }
+
+      if (foundUser && !isSuperAdminAccount && String(foundUser.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+        await signOut(auth).catch(() => {});
+        setActiveLoginEmail(null);
+        throw new Error('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে। কর্তৃপক্ষের সাথে যোগাযোগ করুন।');
+      }
+    } catch (verifyErr: any) {
+      if (
+        verifyErr?.message?.includes('ভুল ইমেইল') ||
+        verifyErr?.message?.includes('নিষ্ক্রিয়') ||
+        verifyErr?.message?.includes('অনুমোদিত')
+      ) {
+        throw verifyErr;
+      }
+      await signOut(auth).catch(() => {});
+      setActiveLoginEmail(null);
+      throw new Error('অ্যাকাউন্ট যাচাই করা যায়নি। পুনরায় চেষ্টা করুন।');
     }
 
     const token = await userCredential.user.getIdToken();
@@ -1227,32 +1150,11 @@ export async function handleStandaloneApiRequest(
     return { user: currentUser, departments: depts };
   }
 
-  // 3. Change Password
+  // 3. Change Password (never stores plain-text passwords in Firestore)
   if (pathname === '/api/auth/change-password' && method === 'POST') {
     const newPassword = String(body.newPassword || '').trim().slice(0, 128);
-    if (newPassword && auth.currentUser) {
-      try {
-        const userRef = doc(firestoreDb, 'users', auth.currentUser.uid);
-        const snap = await getDoc(userRef);
-        if (snap.exists()) {
-          const d = snap.data();
-          await setDoc(userRef, {
-            uid: d.uid || auth.currentUser.uid,
-            name: d.name || currentUser.name,
-            email: d.email || currentUser.email,
-            role: d.role || currentUser.role,
-            assignedDepartmentIds: Array.isArray(d.assignedDepartmentIds)
-              ? d.assignedDepartmentIds
-              : currentUser.assignedDepartmentIds,
-            status: d.status || 'ACTIVE',
-            passwordHint: newPassword,
-            createdAt: d.createdAt || serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } catch {
-        // ignore
-      }
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
     }
     await writeActivityLog({
       user: currentUser,
@@ -1272,13 +1174,39 @@ export async function handleStandaloneApiRequest(
   // 4. Departments CRUD (Cloud Firestore /departments)
   if (pathname === '/api/departments') {
     if (method === 'GET') {
+      assertAnyPerm(currentUser, [
+        ['departments', 'view'],
+        ['employees', 'view'],
+        ['employees', 'add'],
+        ['employees', 'edit'],
+        ['attendance', 'view'],
+        ['leaves', 'view'],
+        ['absences', 'view'],
+        ['snacks', 'view'],
+        ['advances', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['salary_slip', 'view'],
+        ['reports', 'view'],
+        ['id_card', 'view'],
+        ['dashboard', 'view'],
+      ]);
       const emps = await fetchFirestoreEmployees(currentUser, deptMap, desigMap);
       let usersSnapDocs: any[] = [];
-      if (!isManager) {
+      if (
+        hasAnyPermission(currentUser, [
+          ['departments', 'view'],
+          ['departments', 'add'],
+          ['departments', 'edit'],
+          ['users', 'view'],
+        ])
+      ) {
         try {
           const uSnap = await getDocs(collection(firestoreDb, 'users'));
           usersSnapDocs = uSnap.docs.map((d, i) => ({
             id: extractNumericId(d.id, i + 1),
+            docId: d.id,
             ...d.data(),
           }));
         } catch {
@@ -1291,12 +1219,17 @@ export async function handleStandaloneApiRequest(
 
       return deptsList.map((d) => {
         const seenManagerEmails = new Set<string>();
+        const deptMgrKeys = new Set(
+          (Array.isArray(d.managerIds) ? d.managerIds : []).map((x: any) => String(x))
+        );
         const assignedManagers = managers
           .filter(
             (m) =>
               (Array.isArray(m.assignedDepartmentIds) &&
                 m.assignedDepartmentIds.map(Number).includes(d.id)) ||
-              (Array.isArray(d.managerIds) && d.managerIds.includes(m.uid))
+              deptMgrKeys.has(String(m.uid)) ||
+              deptMgrKeys.has(String(m.docId)) ||
+              deptMgrKeys.has(String(m.id))
           )
           .filter((m) => {
             const key = String(m.email || m.id).toLowerCase();
@@ -1304,7 +1237,7 @@ export async function handleStandaloneApiRequest(
             seenManagerEmails.add(key);
             return true;
           })
-          .map((m) => ({ id: m.id, name: m.name, email: m.email }));
+          .map((m) => ({ id: m.id, uid: m.uid, name: m.name, email: m.email }));
 
         return {
           ...d,
@@ -1317,20 +1250,76 @@ export async function handleStandaloneApiRequest(
     }
 
     if (method === 'POST') {
-      const nextId = deptsList.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+      assertPerm(currentUser, 'departments', 'add', 'আপনার নতুন বিভাগ তৈরি করার অনুমতি নেই।');
+      const cleanName = String(body.name || '').trim().slice(0, 150);
+      if (!cleanName) {
+        throw new Error('বিভাগের নাম প্রদান করা আবশ্যক।');
+      }
+      const duplicateDept = deptsList.find(
+        (d) => d.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicateDept) {
+        throw new Error('এই নামের একটি বিভাগ ইতিমধ্যেই বিদ্যমান।');
+      }
+      const statusVal =
+        String(body.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+      const usedDeptIds = new Set(deptsList.map((d) => d.id));
+      let nextId = deptsList.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+      while (usedDeptIds.has(nextId)) nextId += 1;
       const docId = `dept_${nextId}`;
       const docRef = doc(firestoreDb, 'departments', docId);
+
+      const rawMgrInput = Array.isArray(body.managerIds) ? body.managerIds.map(String) : [];
+      const uSnap = await getDocs(collection(firestoreDb, 'users'));
+      const mgrDocs = ensureUniqueNumericIds(
+        uSnap.docs
+          .map((d, i) => ({ id: extractNumericId(d.id, i + 1), docId: d.id, ref: d.ref, data: d.data() }))
+          .filter((u) => String(u.data.role || '').toUpperCase() === 'MANAGER')
+      );
+      const selectedMgrEmails = new Set<string>();
+      const canonicalManagerIds: string[] = [];
+      for (const m of mgrDocs) {
+        if (
+          rawMgrInput.includes(String(m.id)) ||
+          rawMgrInput.includes(String(m.docId)) ||
+          rawMgrInput.includes(String(m.data.uid || ''))
+        ) {
+          canonicalManagerIds.push(String(m.data.uid || m.docId).slice(0, 128));
+          if (m.data.email) selectedMgrEmails.add(String(m.data.email).toLowerCase());
+        }
+      }
+
       const payload = {
-        name: String(body.name).trim(),
-        description: String(body.description || '').trim(),
-        status: String(body.status || 'ACTIVE'),
-        managerIds: Array.isArray(body.managerIds) ? body.managerIds.map(String) : [],
-        createdBy: currentUser.uid,
-        updatedBy: currentUser.uid,
+        name: cleanName,
+        description: String(body.description || '').trim().slice(0, 500),
+        status: statusVal,
+        managerIds: Array.from(new Set(canonicalManagerIds)).slice(0, 50),
+        createdBy: String(currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
       await setDoc(docRef, payload);
+
+      // Sync assignedDepartmentIds on selected Managers (Super Admin only allowed to write /users/*)
+      if (currentUser.role === 'SUPER_ADMIN' && selectedMgrEmails.size > 0) {
+        for (const m of mgrDocs) {
+          const mEmail = String(m.data.email || '').toLowerCase();
+          const isSelected =
+            (mEmail && selectedMgrEmails.has(mEmail)) ||
+            canonicalManagerIds.includes(String(m.data.uid || m.docId));
+          if (!isSelected) continue;
+          const prevDepts: number[] = Array.isArray(m.data.assignedDepartmentIds)
+            ? m.data.assignedDepartmentIds.map(Number)
+            : [];
+          if (!prevDepts.includes(nextId)) {
+            await updateDoc(m.ref, {
+              assignedDepartmentIds: [...prevDepts, nextId].slice(0, 50),
+              updatedAt: serverTimestamp(),
+            }).catch(() => {});
+          }
+        }
+      }
 
       await writeActivityLog({
         user: currentUser,
@@ -1340,28 +1329,96 @@ export async function handleStandaloneApiRequest(
         newValue: payload.name,
       });
 
-      return { id: nextId, ...payload };
+      return { id: nextId, docId, ...payload };
     }
   }
 
   if (pathname.startsWith('/api/departments/')) {
+    if (method === 'PUT') {
+      assertPerm(currentUser, 'departments', 'edit', 'আপনার বিভাগ সম্পাদনা করার অনুমতি নেই।');
+    } else if (method === 'DELETE') {
+      assertPerm(currentUser, 'departments', 'delete', 'আপনার বিভাগ মুছে ফেলার অনুমতি নেই।');
+    }
     const id = Number(pathname.split('/').pop());
     const target = deptsList.find((d) => d.id === id);
-    const docId = target?.docId || `dept_${id}`;
+    if (!target) {
+      throw new Error('বিভাগটি খুঁজে পাওয়া যায়নি।');
+    }
+    const docId = target.docId;
     const docRef = doc(firestoreDb, 'departments', docId);
 
     if (method === 'PUT') {
       const existingSnap = await getDoc(docRef);
-      const existingData = existingSnap.exists() ? existingSnap.data() : {};
+      if (!existingSnap.exists()) {
+        throw new Error('বিভাগটি খুঁজে পাওয়া যায়নি।');
+      }
+      const existingData = existingSnap.data();
+      const cleanName = String(body.name ?? target.name ?? '').trim().slice(0, 150);
+      if (!cleanName) {
+        throw new Error('বিভাগের নাম প্রদান করা আবশ্যক।');
+      }
+      const statusVal =
+        String(body.status ?? target.status ?? 'ACTIVE').toUpperCase() === 'INACTIVE'
+          ? 'INACTIVE'
+          : 'ACTIVE';
+
+      let nextManagerIds: string[] = Array.isArray(existingData.managerIds)
+        ? existingData.managerIds.map(String)
+        : [];
+      if (Array.isArray(body.managerIds)) {
+        const rawMgrInput = body.managerIds.map(String);
+        const uSnap = await getDocs(collection(firestoreDb, 'users'));
+        const mgrDocs = ensureUniqueNumericIds(
+          uSnap.docs
+            .map((d, i) => ({ id: extractNumericId(d.id, i + 1), docId: d.id, ref: d.ref, data: d.data() }))
+            .filter((u) => String(u.data.role || '').toUpperCase() === 'MANAGER')
+        );
+        const selectedMgrEmails = new Set<string>();
+        const canonicalIds: string[] = [];
+        for (const m of mgrDocs) {
+          if (
+            rawMgrInput.includes(String(m.id)) ||
+            rawMgrInput.includes(String(m.docId)) ||
+            rawMgrInput.includes(String(m.data.uid || ''))
+          ) {
+            canonicalIds.push(String(m.data.uid || m.docId).slice(0, 128));
+            if (m.data.email) selectedMgrEmails.add(String(m.data.email).toLowerCase());
+          }
+        }
+        nextManagerIds = Array.from(new Set(canonicalIds)).slice(0, 50);
+
+        if (currentUser.role === 'SUPER_ADMIN') {
+          for (const m of mgrDocs) {
+            const mEmail = String(m.data.email || '').toLowerCase();
+            const isSelected =
+              (mEmail && selectedMgrEmails.has(mEmail)) ||
+              nextManagerIds.includes(String(m.data.uid || m.docId));
+            const prevDepts: number[] = Array.isArray(m.data.assignedDepartmentIds)
+              ? m.data.assignedDepartmentIds.map(Number)
+              : [];
+            const hasDept = prevDepts.includes(id);
+            if (isSelected && !hasDept) {
+              await updateDoc(m.ref, {
+                assignedDepartmentIds: [...prevDepts, id].slice(0, 50),
+                updatedAt: serverTimestamp(),
+              }).catch(() => {});
+            } else if (!isSelected && hasDept) {
+              await updateDoc(m.ref, {
+                assignedDepartmentIds: prevDepts.filter((x) => x !== id),
+                updatedAt: serverTimestamp(),
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+
       const payload = {
-        name: String(body.name ?? target?.name ?? '').trim(),
-        description: String(body.description ?? target?.description ?? '').trim(),
-        status: String(body.status ?? target?.status ?? 'ACTIVE'),
-        managerIds: Array.isArray(body.managerIds)
-          ? body.managerIds.map(String)
-          : existingData.managerIds || [],
-        createdBy: existingData.createdBy || currentUser.uid,
-        updatedBy: currentUser.uid,
+        name: cleanName,
+        description: String(body.description ?? target.description ?? '').trim().slice(0, 500),
+        status: statusVal,
+        managerIds: nextManagerIds,
+        createdBy: String(existingData.createdBy || currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -1375,17 +1432,38 @@ export async function handleStandaloneApiRequest(
         newValue: payload.name,
       });
 
-      return { id, ...payload };
+      return { id, docId, ...payload };
     }
 
     if (method === 'DELETE') {
+      const existingSnap = await getDoc(docRef);
+      if (!existingSnap.exists()) {
+        throw new Error('বিভাগটি খুঁজে পাওয়া যায়নি।');
+      }
       await deleteDoc(docRef);
+
+      if (currentUser.role === 'SUPER_ADMIN') {
+        const uSnap = await getDocs(collection(firestoreDb, 'users'));
+        for (const uDoc of uSnap.docs) {
+          const uData = uDoc.data();
+          if (
+            Array.isArray(uData.assignedDepartmentIds) &&
+            uData.assignedDepartmentIds.map(Number).includes(id)
+          ) {
+            await updateDoc(uDoc.ref, {
+              assignedDepartmentIds: uData.assignedDepartmentIds.map(Number).filter((x: number) => x !== id),
+              updatedAt: serverTimestamp(),
+            }).catch(() => {});
+          }
+        }
+      }
+
       await writeActivityLog({
         user: currentUser,
         action: 'বিভাগ মুছে ফেলেছেন',
         module: 'বিভাগ',
         recordId: docId,
-        previousValue: target?.name || docId,
+        previousValue: target.name || docId,
       });
       return { message: 'বিভাগ সফলভাবে ফায়ারবেস থেকে মুছে ফেলা হয়েছে।' };
     }
@@ -1394,6 +1472,17 @@ export async function handleStandaloneApiRequest(
   // 5. Designations CRUD (Cloud Firestore /designations)
   if (pathname === '/api/designations') {
     if (method === 'GET') {
+      assertAnyPerm(currentUser, [
+        ['designations', 'view'],
+        ['employees', 'view'],
+        ['employees', 'add'],
+        ['employees', 'edit'],
+        ['attendance', 'view'],
+        ['leaves', 'view'],
+        ['absences', 'view'],
+        ['id_card', 'view'],
+        ['reports', 'view'],
+      ]);
       const emps = await fetchFirestoreEmployees(currentUser, deptMap, desigMap);
       return desigsList.map((ds) => ({
         ...ds,
@@ -1404,15 +1493,30 @@ export async function handleStandaloneApiRequest(
     }
 
     if (method === 'POST') {
-      const nextId = desigsList.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+      assertPerm(currentUser, 'designations', 'add', 'আপনার নতুন পদবি তৈরি করার অনুমতি নেই।');
+      const cleanName = String(body.name || '').trim().slice(0, 150);
+      if (!cleanName) {
+        throw new Error('পদবির নাম প্রদান করা আবশ্যক।');
+      }
+      const duplicateDesig = desigsList.find(
+        (d) => d.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicateDesig) {
+        throw new Error('এই নামের একটি পদবি ইতিমধ্যেই বিদ্যমান।');
+      }
+      const statusVal =
+        String(body.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+      const usedDesigIds = new Set(desigsList.map((d) => d.id));
+      let nextId = desigsList.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+      while (usedDesigIds.has(nextId)) nextId += 1;
       const docId = `desig_${nextId}`;
       const docRef = doc(firestoreDb, 'designations', docId);
       const payload = {
-        name: String(body.name).trim(),
-        description: String(body.description || '').trim(),
-        status: String(body.status || 'ACTIVE'),
-        createdBy: currentUser.uid,
-        updatedBy: currentUser.uid,
+        name: cleanName,
+        description: String(body.description || '').trim().slice(0, 500),
+        status: statusVal,
+        createdBy: String(currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -1426,25 +1530,44 @@ export async function handleStandaloneApiRequest(
         newValue: payload.name,
       });
 
-      return { id: nextId, ...payload };
+      return { id: nextId, docId, ...payload };
     }
   }
 
   if (pathname.startsWith('/api/designations/')) {
+    if (method === 'PUT') {
+      assertPerm(currentUser, 'designations', 'edit', 'আপনার পদবি সম্পাদনা করার অনুমতি নেই।');
+    } else if (method === 'DELETE') {
+      assertPerm(currentUser, 'designations', 'delete', 'আপনার পদবি মুছে ফেলার অনুমতি নেই।');
+    }
     const id = Number(pathname.split('/').pop());
     const target = desigsList.find((d) => d.id === id);
-    const docId = target?.docId || `desig_${id}`;
+    if (!target) {
+      throw new Error('পদবিটি খুঁজে পাওয়া যায়নি।');
+    }
+    const docId = target.docId;
     const docRef = doc(firestoreDb, 'designations', docId);
 
     if (method === 'PUT') {
       const existingSnap = await getDoc(docRef);
-      const existingData = existingSnap.exists() ? existingSnap.data() : {};
+      if (!existingSnap.exists()) {
+        throw new Error('পদবিটি খুঁজে পাওয়া যায়নি।');
+      }
+      const existingData = existingSnap.data();
+      const cleanName = String(body.name ?? target.name ?? '').trim().slice(0, 150);
+      if (!cleanName) {
+        throw new Error('পদবির নাম প্রদান করা আবশ্যক।');
+      }
+      const statusVal =
+        String(body.status ?? target.status ?? 'ACTIVE').toUpperCase() === 'INACTIVE'
+          ? 'INACTIVE'
+          : 'ACTIVE';
       const payload = {
-        name: String(body.name ?? target?.name ?? '').trim(),
-        description: String(body.description ?? target?.description ?? '').trim(),
-        status: String(body.status ?? target?.status ?? 'ACTIVE'),
-        createdBy: existingData.createdBy || currentUser.uid,
-        updatedBy: currentUser.uid,
+        name: cleanName,
+        description: String(body.description ?? target.description ?? '').trim().slice(0, 500),
+        status: statusVal,
+        createdBy: String(existingData.createdBy || currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -1458,17 +1581,21 @@ export async function handleStandaloneApiRequest(
         newValue: payload.name,
       });
 
-      return { id, ...payload };
+      return { id, docId, ...payload };
     }
 
     if (method === 'DELETE') {
+      const existingSnap = await getDoc(docRef);
+      if (!existingSnap.exists()) {
+        throw new Error('পদবিটি খুঁজে পাওয়া যায়নি।');
+      }
       await deleteDoc(docRef);
       await writeActivityLog({
         user: currentUser,
         action: 'পদবি মুছে ফেলেছেন',
         module: 'পদবি',
         recordId: docId,
-        previousValue: target?.name || docId,
+        previousValue: target.name || docId,
       });
       return { message: 'পদবি সফলভাবে ফায়ারবেস থেকে মুছে ফেলা হয়েছে।' };
     }
@@ -2028,9 +2155,7 @@ export async function handleStandaloneApiRequest(
   }
 
   if (pathname === '/api/employees/bulk-friday-policy' && method === 'POST') {
-    if (currentUser.role !== 'SUPER_ADMIN' && currentUser.role !== 'ADMIN') {
-      throw new Error('শুধুমাত্র সুপার অ্যাডমিন বা অ্যাডমিন এই বাল্ক আপডেট করতে পারবেন।');
-    }
+    assertPerm(currentUser, 'employees', 'edit', 'আপনার Friday Bonus Policy বাল্ক আপডেট করার অনুমতি নেই।');
     const departmentPolicies: Record<string, boolean> =
       body.departmentPolicies && typeof body.departmentPolicies === 'object'
         ? body.departmentPolicies
@@ -2163,26 +2288,107 @@ export async function handleStandaloneApiRequest(
   // 6. Employees CRUD (Cloud Firestore /employees)
   if (pathname === '/api/employees') {
     if (method === 'GET') {
-      return empsList.filter((e) => e.employmentStatus !== 'Deleted');
+      assertAnyPerm(currentUser, [
+        ['employees', 'view'],
+        ['employee_profile', 'view'],
+        ['id_card', 'view'],
+        ['id_card', 'card_view'],
+        ['attendance', 'view'],
+        ['leaves', 'view'],
+        ['absences', 'view'],
+        ['snacks', 'view'],
+        ['advances', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['salary_slip', 'view'],
+        ['reports', 'view'],
+      ]);
+      const canSeeFinancials =
+        hasAnyPermission(currentUser, [
+          ['employees', 'add'],
+          ['employees', 'edit'],
+          ['salary_management', 'view'],
+          ['salary_finalize', 'view'],
+          ['salary_sheet', 'view'],
+          ['salary_slip', 'view'],
+          ['reports', 'view'],
+        ]) ||
+        (currentUser.role !== 'MANAGER' && hasPermission(currentUser, 'employees', 'view'));
+      return empsList
+        .filter((e) => e.employmentStatus !== 'Deleted')
+        .map((e) =>
+          canSeeFinancials
+            ? e
+            : { ...e, basicSalary: 0, monthlyBonus: 0 }
+        );
     }
 
     if (method === 'POST') {
+      assertPerm(currentUser, 'employees', 'add', 'আপনার নতুন কর্মচারী যুক্ত করার অনুমতি নেই।');
+      const cleanFullName = String(body.fullName || '').trim().slice(0, 200);
+      if (!cleanFullName) {
+        throw new Error('কর্মচারীর পূর্ণ নাম প্রদান করা আবশ্যক।');
+      }
+      const basicSalaryNum = Number(body.basicSalary ?? 0);
+      if (!Number.isFinite(basicSalaryNum) || basicSalaryNum < 0) {
+        throw new Error('সঠিক মূল বেতন (০ বা তার বেশি) প্রদান করুন।');
+      }
+      const deptId = Number(body.departmentId || deptsList[0]?.id || 0);
+      const desigId = Number(body.designationId || desigsList[0]?.id || 0);
+      if (!deptMap[deptId]) {
+        throw new Error('সঠিক বিভাগ নির্বাচন করুন।');
+      }
+      if (!desigMap[desigId]) {
+        throw new Error('সঠিক পদবি নির্বাচন করুন।');
+      }
+
       const hasOfficialEmployeeNumber = body.hasOfficialEmployeeNumber !== false;
       const officialEmployeeNumber = hasOfficialEmployeeNumber
         ? String(body.officialEmployeeNumber ?? body.employeeCode ?? '').trim()
         : '';
-      const cleanCode = String(
-        body.employeeCode ||
-          (officialEmployeeNumber ? officialEmployeeNumber : `HRF-${1001 + empsList.length}`)
-      ).trim();
-      const docId =
-        cleanCode.replace(/[^a-zA-Z0-9_-]/g, '_') || `emp_${Date.now()}`;
+      const explicitCode = String(body.employeeCode || officialEmployeeNumber || '').trim();
+      const usedDocIds = new Set(empsList.map((e) => e.docId));
+      const usedCodes = new Set(empsList.map((e) => String(e.employeeCode || '').trim().toLowerCase()));
+
+      let cleanCode = explicitCode;
+      if (!cleanCode) {
+        let seq = 1001 + empsList.length;
+        while (
+          usedCodes.has(`hrf-${seq}`) ||
+          usedDocIds.has(`HRF-${seq}`)
+        ) {
+          seq += 1;
+        }
+        cleanCode = `HRF-${seq}`;
+      } else if (usedCodes.has(cleanCode.toLowerCase())) {
+        throw new Error('এই কর্মচারী আইডি/নম্বর ইতিমধ্যে অন্য কর্মচারীর জন্য ব্যবহৃত হয়েছে।');
+      }
+
+      let docId = cleanCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+      if (!docId || /^_+$/.test(docId)) {
+        docId = `emp_${generateUniqueNumericId()}`;
+      } else {
+        const existingDoc = await getDoc(doc(firestoreDb, 'employees', docId)).catch(() => null);
+        if (existingDoc?.exists()) {
+          if (explicitCode) {
+            throw new Error('এই কর্মচারী আইডি ডকুমেন্টটি ইতিমধ্যেই বিদ্যমান। অনুগ্রহ করে ভিন্ন আইডি দিন।');
+          }
+          docId = `emp_${generateUniqueNumericId()}`;
+        }
+      }
+
       const docRef = doc(firestoreDb, 'employees', docId);
       const joiningDateVal =
-        body.joiningDate !== undefined ? String(body.joiningDate).trim() : todayStr;
-      const mobileVal = String(body.mobile || '').trim();
+        body.joiningDate !== undefined ? String(body.joiningDate).trim().slice(0, 40) : todayStr;
+      const mobileVal = String(body.mobile || '').trim().slice(0, 60);
+      const monthlyBonusNum =
+        body.monthlyBonus !== undefined && body.monthlyBonus !== null && body.monthlyBonus !== ''
+          ? Math.max(0, Math.round(safeFiniteNumber(body.monthlyBonus, 150)))
+          : 150;
+
       const completeness = computeProfileCompleteness({
-        fullName: String(body.fullName || '').trim(),
+        fullName: cleanFullName,
         mobile: mobileVal,
         currentAddress: String(body.currentAddress || ''),
         permanentAddress: String(body.permanentAddress || ''),
@@ -2196,28 +2402,23 @@ export async function handleStandaloneApiRequest(
       });
 
       const firestorePayload = {
-        employeeId: cleanCode,
-        name: String(body.fullName || '').trim(),
+        employeeId: cleanCode.slice(0, 100),
+        name: cleanFullName,
         profilePhotoUrl: String(body.photoUrl || '').slice(0, 750000),
         mobile: mobileVal,
         emergencyContact: String(body.emergencyContact || '').trim().slice(0, 200),
         bloodGroup: String(body.bloodGroup || 'A+').trim().slice(0, 20),
-        email: String(body.email || '').trim(),
-        nid: String(body.nid || '').trim(),
-        dateOfBirth: String(body.dateOfBirth || ''),
+        email: String(body.email || '').trim().slice(0, 200),
+        nid: String(body.nid || '').trim().slice(0, 100),
+        dateOfBirth: String(body.dateOfBirth || '').slice(0, 40),
         joiningDate: joiningDateVal,
-        departmentId: Number(body.departmentId || 1),
-        designationId: Number(body.designationId || 1),
-        employmentType: String(body.employmentType || 'Full Time'),
-        employmentStatus: String(body.employmentStatus || 'Active'),
-        basicSalary: Number(body.basicSalary || 0),
-        salaryType: String(body.salaryType || 'Monthly'),
-        monthlyBonus:
-          body.monthlyBonus !== undefined &&
-          body.monthlyBonus !== null &&
-          body.monthlyBonus !== ''
-            ? Math.max(0, Math.round(Number(body.monthlyBonus) || 0))
-            : 150,
+        departmentId: deptId,
+        designationId: desigId,
+        employmentType: String(body.employmentType || 'Full Time').slice(0, 60),
+        employmentStatus: String(body.employmentStatus || 'Active').slice(0, 60),
+        basicSalary: basicSalaryNum,
+        salaryType: String(body.salaryType || 'Monthly').slice(0, 60),
+        monthlyBonus: monthlyBonusNum,
         monthlyBonusExplicitlySet: true,
         fridayBonusEligible:
           body.fridayBonusEligible === true
@@ -2229,30 +2430,38 @@ export async function handleStandaloneApiRequest(
           body.fridayBonusEligible === true || body.fridayBonusEligible === false,
         ...(body.fridayBonusEligible === true || body.fridayBonusEligible === false
           ? {
-              fridayBonusPolicyUpdatedBy: currentUser.uid,
-              fridayBonusPolicyUpdatedAt: new Date().toISOString(),
+              fridayBonusPolicyUpdatedBy: String(currentUser.uid).slice(0, 128),
+              fridayBonusPolicyUpdatedAt: new Date().toISOString().slice(0, 64),
             }
           : {}),
-        currentAddress: String(body.currentAddress || ''),
-        permanentAddress: String(body.permanentAddress || ''),
+        currentAddress: String(body.currentAddress || '').slice(0, 500),
+        permanentAddress: String(body.permanentAddress || '').slice(0, 500),
         officialEmployeeNumber: officialEmployeeNumber.slice(0, 64),
         hasOfficialEmployeeNumber,
         systemEmployeeId: String(body.systemEmployeeId || docId).slice(0, 128),
         branchName: String(body.branchName || '').trim().slice(0, 120),
         basicSalaryVerifiedByAdmin: body.basicSalaryVerifiedByAdmin !== false,
         profileCompletionStatus: completeness.status,
-        missingFields: completeness.missingFields,
+        missingFields: completeness.missingFields.slice(0, 20),
         biometricUserId: String(body.biometricUserId || '').trim().slice(0, 128),
         deviceEmployeeId: String(body.deviceEmployeeId || '').trim().slice(0, 128),
         assignedAttendanceLocation: String(body.assignedAttendanceLocation || '').trim().slice(0, 150),
-        faceEnrollmentStatus: String(body.faceEnrollmentStatus || 'NOT_ENROLLED'),
-        fingerprintEnrollmentStatus: String(body.fingerprintEnrollmentStatus || 'NOT_ENROLLED'),
+        faceEnrollmentStatus: ['NOT_ENROLLED', 'PENDING', 'ENROLLED'].includes(
+          String(body.faceEnrollmentStatus || 'NOT_ENROLLED')
+        )
+          ? String(body.faceEnrollmentStatus || 'NOT_ENROLLED')
+          : 'NOT_ENROLLED',
+        fingerprintEnrollmentStatus: ['NOT_ENROLLED', 'PENDING', 'ENROLLED'].includes(
+          String(body.fingerprintEnrollmentStatus || 'NOT_ENROLLED')
+        )
+          ? String(body.fingerprintEnrollmentStatus || 'NOT_ENROLLED')
+          : 'NOT_ENROLLED',
         photoStoragePath: String(body.photoStoragePath || '').slice(0, 480),
         photoFileType: String(body.photoFileType || '').slice(0, 60),
-        photoOriginalSize: Number(body.photoOriginalSize || 0),
-        photoCompressedSize: Number(body.photoCompressedSize || 0),
-        createdBy: currentUser.uid,
-        updatedBy: currentUser.uid,
+        photoOriginalSize: Math.max(0, safeFiniteNumber(body.photoOriginalSize, 0)),
+        photoCompressedSize: Math.max(0, safeFiniteNumber(body.photoCompressedSize, 0)),
+        createdBy: String(currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -2304,14 +2513,52 @@ export async function handleStandaloneApiRequest(
   }
 
   if (pathname.match(/^\/api\/employees\/\d+\/profile$/)) {
+    assertAnyPerm(currentUser, [
+      ['employee_profile', 'view'],
+      ['employees', 'view'],
+    ]);
     const empId = Number(pathname.split('/')[3]);
     const emp = empsList.find((e) => e.id === empId);
     if (!emp) throw new Error('কর্মচারীর তথ্য খুঁজে পাওয়া যায়নি।');
 
+    const canSeeFinancials =
+      hasAnyPermission(currentUser, [
+        ['employees', 'add'],
+        ['employees', 'edit'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['reports', 'view'],
+      ]) ||
+      (currentUser.role !== 'MANAGER' && hasPermission(currentUser, 'employees', 'view'));
+
+    const canSeeSalaryHistory = hasAnyPermission(currentUser, [
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['reports', 'view'],
+    ]);
+
     const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
     const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
-    const snacksList = await fetchFirestoreSnacks(currentUser, empMap, deptMap);
-    const advancesList = await fetchFirestoreAdvances(currentUser, empMap, deptMap);
+    const snacksList = hasAnyPermission(currentUser, [
+      ['snacks', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['reports', 'view'],
+    ])
+      ? await fetchFirestoreSnacks(currentUser, empMap, deptMap)
+      : [];
+    const advancesList = hasAnyPermission(currentUser, [
+      ['advances', 'view'],
+      ['salary_management', 'view'],
+      ['salary_finalize', 'view'],
+      ['salary_sheet', 'view'],
+      ['reports', 'view'],
+    ])
+      ? await fetchFirestoreAdvances(currentUser, empMap, deptMap)
+      : [];
 
     const empLeaves = leavesList.filter((l) => l.employeeId === emp.id);
     const empAbsences = absencesList.filter((a) => a.employeeId === emp.id);
@@ -2320,7 +2567,7 @@ export async function handleStandaloneApiRequest(
 
     let empSalHistory: any[] = [];
     let historicalPayrollRecords: any[] = [];
-    if (!isManager) {
+    if (canSeeSalaryHistory) {
       try {
         const srSnap = await getDocs(
           query(collection(firestoreDb, 'salary_records'), where('employeeId', '==', emp.id))
@@ -2343,6 +2590,25 @@ export async function handleStandaloneApiRequest(
           id: d.id,
           ...d.data(),
         }));
+      } catch {
+        // ignore
+      }
+    }
+
+    let empDocuments: any[] = [];
+    if (hasPermission(currentUser, 'employee_documents', 'view')) {
+      try {
+        const docSnap = await getDocs(
+          query(collection(firestoreDb, 'employee_documents'), where('employeeId', '==', emp.id))
+        );
+        empDocuments = docSnap.docs
+          .map((d) => ({
+            docId: d.id,
+            ...d.data(),
+            createdAt: formatTimestamp(d.data().createdAt),
+            updatedAt: formatTimestamp(d.data().updatedAt),
+          }))
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       } catch {
         // ignore
       }
@@ -2378,22 +2644,25 @@ export async function handleStandaloneApiRequest(
     const sysSettings = await fetchFirestoreSettings();
     const calendarSummary = getMonthCalendarSummary(calcYear, calcMonth);
 
-    const liveCalculation = calculateEmployeeMonthlySalary(
-      emp,
-      calcYear,
-      calcMonth,
-      empLeaves,
-      empAbsences,
-      empAdvances,
-      empSnacks,
-      sysSettings.standardMonthDays,
-      sysSettings.fridayOvertimeEnabled
-    );
+    let currentMonthCalculation: any = null;
+    if (canSeeSalaryHistory) {
+      const liveCalculation = calculateEmployeeMonthlySalary(
+        emp,
+        calcYear,
+        calcMonth,
+        empLeaves,
+        empAbsences,
+        empAdvances,
+        empSnacks,
+        sysSettings.standardMonthDays,
+        sysSettings.fridayOvertimeEnabled
+      );
 
-    const matchingSnapshot = empSalHistory.find(
-      (sr) => Number(sr.year) === calcYear && Number(sr.month) === calcMonth
-    );
-    const currentMonthCalculation = mergeSavedSalarySnapshot(liveCalculation, matchingSnapshot);
+      const matchingSnapshot = empSalHistory.find(
+        (sr) => Number(sr.year) === calcYear && Number(sr.month) === calcMonth
+      );
+      currentMonthCalculation = mergeSavedSalarySnapshot(liveCalculation, matchingSnapshot);
+    }
 
     const sortedSalHistory = [...empSalHistory].sort(
       (a, b) => Number(b.year || 0) - Number(a.year || 0) || Number(b.month || 0) - Number(a.month || 0)
@@ -2402,12 +2671,14 @@ export async function handleStandaloneApiRequest(
     return {
       employee: {
         ...emp,
+        ...(canSeeFinancials ? {} : { basicSalary: 0, monthlyBonus: 0 }),
         todayStatus,
       },
       leaves: empLeaves,
       absences: empAbsences,
       advances: empAdvances,
       snacks: empSnacks,
+      documents: empDocuments,
       salaryHistory: sortedSalHistory,
       historicalPayrollRecords,
       calendarSummary,
@@ -2415,8 +2686,124 @@ export async function handleStandaloneApiRequest(
     };
   }
 
+  // 6B. Employee Documents CRUD (/employee_documents)
+  if (pathname.match(/^\/api\/employees\/\d+\/documents$/)) {
+    const empId = Number(pathname.split('/')[3]);
+    const emp = empsList.find((e) => e.id === empId);
+    if (!emp) throw new Error('কর্মচারীর তথ্য খুঁজে পাওয়া যায়নি।');
+
+    if (method === 'GET') {
+      assertPerm(currentUser, 'employee_documents', 'view', 'আপনার কর্মচারীর নথিপত্র দেখার অনুমতি নেই।');
+      const docSnap = await getDocs(
+        query(collection(firestoreDb, 'employee_documents'), where('employeeId', '==', emp.id))
+      );
+      return docSnap.docs
+        .map((d) => ({
+          docId: d.id,
+          ...d.data(),
+          createdAt: formatTimestamp(d.data().createdAt),
+          updatedAt: formatTimestamp(d.data().updatedAt),
+        }))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    }
+
+    if (method === 'POST') {
+      assertPerm(currentUser, 'employee_documents', 'upload', 'আপনার নথিপত্র আপলোড করার অনুমতি নেই।');
+      const title = String(body.title || '').trim().slice(0, 200);
+      const docType = String(body.docType || 'অন্যান্য').trim().slice(0, 80);
+      const fileName = String(body.fileName || '').trim().slice(0, 255);
+      const fileUrl = String(body.fileUrl || '').trim().slice(0, 900000);
+      const storagePath = String(body.storagePath || '').trim().slice(0, 500);
+      if (!title) throw new Error('নথির শিরোনাম প্রদান করা আবশ্যক।');
+      if (!fileUrl && !storagePath) throw new Error('নথির ফাইল সংযুক্ত করা আবশ্যক।');
+
+      const docId = `empdoc_${emp.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const payload = {
+        employeeId: emp.id,
+        employeeDocId: emp.docId,
+        departmentId: Number(emp.departmentId || 1),
+        title,
+        docType,
+        fileName: fileName || `${title}.file`,
+        fileUrl,
+        storagePath,
+        mimeType: String(body.mimeType || 'application/octet-stream').slice(0, 120),
+        fileSize: Math.max(0, safeFiniteNumber(body.fileSize, 0)),
+        notes: String(body.notes || '').trim().slice(0, 500),
+        uploadedByName: String(currentUser.name || 'User').slice(0, 200),
+        createdBy: String(currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(firestoreDb, 'employee_documents', docId), payload);
+      await writeActivityLog({
+        user: currentUser,
+        action: 'কর্মচারীর নথিপত্র আপলোড করেছেন',
+        module: 'কর্মচারীর নথিপত্র',
+        recordId: docId,
+        employeeId: emp.employeeCode,
+        newValue: `${emp.fullName}: ${title} (${docType})`,
+      });
+      return { docId, ...payload, createdAt: new Date().toISOString() };
+    }
+  }
+
+  if (pathname.startsWith('/api/employee-documents/')) {
+    const docId = pathname.split('/').pop() || '';
+    if (!docId) throw new Error('নথিপত্রের আইডি সঠিক নয়।');
+    const docRef = doc(firestoreDb, 'employee_documents', docId);
+    const existingSnap = await getDoc(docRef);
+    if (!existingSnap.exists()) {
+      throw new Error('নথিপত্রটি খুঁজে পাওয়া যায়নি।');
+    }
+    const existingData = existingSnap.data();
+
+    if (method === 'PUT') {
+      assertPerm(currentUser, 'employee_documents', 'edit', 'আপনার নথিপত্র সম্পাদনা করার অনুমতি নেই।');
+      const title = String(body.title ?? existingData.title ?? '').trim().slice(0, 200);
+      if (!title) throw new Error('নথির শিরোনাম খালি রাখা যাবে না।');
+      const payload = {
+        ...existingData,
+        title,
+        docType: String(body.docType ?? existingData.docType ?? 'অন্যান্য').trim().slice(0, 80),
+        notes: String(body.notes ?? existingData.notes ?? '').trim().slice(0, 500),
+        updatedBy: String(currentUser.uid).slice(0, 128),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(docRef, payload);
+      await writeActivityLog({
+        user: currentUser,
+        action: 'কর্মচারীর নথিপত্র আপডেট করেছেন',
+        module: 'কর্মচারীর নথিপত্র',
+        recordId: docId,
+        newValue: title,
+      });
+      return { docId, ...payload };
+    }
+
+    if (method === 'DELETE') {
+      assertPerm(currentUser, 'employee_documents', 'delete', 'আপনার নথিপত্র মুছে ফেলার অনুমতি নেই।');
+      await deleteDoc(docRef);
+      await writeActivityLog({
+        user: currentUser,
+        action: 'কর্মচারীর নথিপত্র মুছে ফেলেছেন',
+        module: 'কর্মচারীর নথিপত্র',
+        recordId: docId,
+        previousValue: String(existingData.title || docId),
+      });
+      return { message: 'নথিপত্র সফলভাবে মুছে ফেলা হয়েছে।' };
+    }
+  }
+
   // Employee Termination Endpoint
   if (pathname.includes('/terminate') && method === 'POST') {
+    assertPerm(
+      currentUser,
+      'employees',
+      'edit',
+      'আপনার কর্মচারীকে অব্যাহতি দেওয়ার অনুমতি নেই।'
+    );
     const parts = pathname.split('/');
     const rawId = parts[parts.length - 2];
     const numId = Number(rawId);
@@ -2491,7 +2878,7 @@ export async function handleStandaloneApiRequest(
       terminatedByName: currentUser.name || 'Admin',
       terminatedAt: serverTimestamp(),
       finalSalarySettled: false,
-      updatedBy: currentUser.email || 'admin@homerecipefoods.com',
+      updatedBy: currentUser.email || currentUser.uid,
       updatedAt: serverTimestamp(),
     };
 
@@ -2507,23 +2894,7 @@ export async function handleStandaloneApiRequest(
     (target as any).terminatedByName = currentUser.name || 'Admin';
     (target as any).finalSalarySettled = false;
 
-    // 3. Mirror sync with backend database (PostgreSQL) if available
-    try {
-      await fetch(`/api/employees/${target.id || numId}/terminate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          terminationDate,
-          terminationType,
-          reason,
-          notes,
-        }),
-      });
-    } catch {
-      // Backend sync fallback ignored
-    }
-
-    // 4. Audit Log
+    // 3. Audit Log
     await writeActivityLog({
       user: currentUser,
       action: 'চাকরি থেকে অব্যাহতি / বরখাস্ত করেছেন',
@@ -2543,6 +2914,12 @@ export async function handleStandaloneApiRequest(
 
   // Employee Rehire Endpoint
   if (pathname.includes('/rehire') && method === 'POST') {
+    assertPerm(
+      currentUser,
+      'employees',
+      'edit',
+      'আপনার কর্মচারীকে পুনর্বহাল (Rehire) করার অনুমতি নেই।'
+    );
     const parts = pathname.split('/');
     const id = Number(parts[parts.length - 2]);
     const target = empsList.find((e) => e.id === id);
@@ -2587,6 +2964,7 @@ export async function handleStandaloneApiRequest(
       terminatedAt: null,
       finalSalarySettled: false,
       rehireHistory: JSON.stringify(history),
+      updatedBy: String(currentUser.uid).slice(0, 128),
       updatedAt: serverTimestamp(),
     });
 
@@ -2608,6 +2986,15 @@ export async function handleStandaloneApiRequest(
 
   // Employee Settle Final Salary Endpoint
   if (pathname.includes('/settle-final-salary') && method === 'POST') {
+    assertAnyPerm(
+      currentUser,
+      [
+        ['salary_finalize', 'finalize'],
+        ['salary_management', 'edit'],
+        ['employees', 'edit'],
+      ],
+      'আপনার চূড়ান্ত বেতন নিষ্পত্তি করার অনুমতি নেই।'
+    );
     const parts = pathname.split('/');
     const id = Number(parts[parts.length - 2]);
     const target = empsList.find((e) => e.id === id);
@@ -2618,6 +3005,7 @@ export async function handleStandaloneApiRequest(
       finalSalarySettled: true,
       settledAt: serverTimestamp(),
       settledByName: currentUser.name || 'Admin',
+      updatedBy: String(currentUser.uid).slice(0, 128),
       updatedAt: serverTimestamp(),
     });
 
@@ -2643,9 +3031,36 @@ export async function handleStandaloneApiRequest(
     const docRef = doc(firestoreDb, 'employees', target.docId);
 
     if (method === 'PUT') {
+      assertAnyPerm(
+        currentUser,
+        [
+          ['employees', 'edit'],
+          ['employee_profile', 'edit'],
+          ['id_card', 'edit'],
+          ['id_card', 'create'],
+        ],
+        'আপনার কর্মচারীর তথ্য সম্পাদনা করার অনুমতি নেই।'
+      );
+      const canFullEmpEdit = hasAnyPermission(currentUser, [
+        ['employees', 'edit'],
+        ['employee_profile', 'edit'],
+      ]);
+      const canEditSalaryFields = hasAnyPermission(currentUser, [
+        ['employees', 'edit'],
+        ['salary_management', 'edit'],
+      ]);
+
       const existingSnap = await getDoc(docRef);
-      const existingData = existingSnap.exists() ? existingSnap.data() : {};
-      const cleanCode = String(body.employeeCode ?? target.employeeCode).trim();
+      if (!existingSnap.exists()) {
+        throw new Error('কর্মচারী খুঁজে পাওয়া যায়নি।');
+      }
+      const existingData = existingSnap.data();
+      const cleanCode = canFullEmpEdit
+        ? String(body.employeeCode ?? target.employeeCode).trim()
+        : String(existingData.employeeId ?? target.employeeCode).trim();
+      if (!cleanCode) {
+        throw new Error('কর্মচারী কোড প্রদান করা আবশ্যক।');
+      }
       const hasOfficialEmployeeNumber =
         body.hasOfficialEmployeeNumber !== undefined
           ? Boolean(body.hasOfficialEmployeeNumber)
@@ -2659,10 +3074,23 @@ export async function handleStandaloneApiRequest(
           ).trim()
         : '';
 
-      const nextName = String(body.fullName ?? target.fullName).trim();
+      const nextName = canFullEmpEdit
+        ? String(body.fullName ?? target.fullName).trim()
+        : String(existingData.name ?? target.fullName).trim();
+      if (!nextName) {
+        throw new Error('কর্মচারীর পূর্ণ নাম খালি রাখা যাবে না।');
+      }
+      const nextBasicSalary = canEditSalaryFields
+        ? Number(body.basicSalary ?? target.basicSalary ?? 0)
+        : Number(existingData.basicSalary ?? target.basicSalary ?? 0);
+      if (!Number.isFinite(nextBasicSalary) || nextBasicSalary < 0) {
+        throw new Error('সঠিক মূল বেতন প্রদান করুন।');
+      }
       const nextPhoto = String(body.photoUrl ?? target.photoUrl ?? '').slice(0, 750000);
       const nextMobile = String(body.mobile ?? target.mobile ?? '').trim();
-      const nextJoining = String(body.joiningDate ?? target.joiningDate ?? '').trim();
+      const nextJoining = canFullEmpEdit
+        ? String(body.joiningDate ?? target.joiningDate ?? '').trim()
+        : String(existingData.joiningDate ?? target.joiningDate ?? '').trim();
       const nextCurrentAddr = String(body.currentAddress ?? target.currentAddress ?? '');
       const nextPermanentAddr = String(body.permanentAddress ?? target.permanentAddress ?? '');
       const nextDob = String(body.dateOfBirth ?? target.dateOfBirth ?? '');
@@ -2687,8 +3115,8 @@ export async function handleStandaloneApiRequest(
         officialEmployeeNumber,
       });
 
-      const nextFridayBonusEligible =
-        body.fridayBonusEligible !== undefined
+      const nextFridayBonusEligible = canFullEmpEdit
+        ? body.fridayBonusEligible !== undefined
           ? body.fridayBonusEligible === true
             ? true
             : body.fridayBonusEligible === false
@@ -2698,16 +3126,25 @@ export async function handleStandaloneApiRequest(
           ? true
           : existingData.fridayBonusEligible === false
           ? false
-          : null;
+          : null
+        : existingData.fridayBonusEligible === true
+        ? true
+        : existingData.fridayBonusEligible === false
+        ? false
+        : null;
 
-      const nextFridayBonusPolicyVerified =
-        body.fridayBonusEligible !== undefined
+      const nextFridayBonusPolicyVerified = canFullEmpEdit
+        ? body.fridayBonusEligible !== undefined
           ? body.fridayBonusEligible === true || body.fridayBonusEligible === false
           : existingData.fridayBonusPolicyVerified === true ||
             existingData.fridayBonusEligible === true ||
-            existingData.fridayBonusEligible === false;
+            existingData.fridayBonusEligible === false
+        : existingData.fridayBonusPolicyVerified === true ||
+          existingData.fridayBonusEligible === true ||
+          existingData.fridayBonusEligible === false;
 
       const fridayPolicyUpdatedFields: Record<string, any> =
+        canFullEmpEdit &&
         body.fridayBonusEligible !== undefined &&
         (body.fridayBonusEligible === true || body.fridayBonusEligible === false)
           ? {
@@ -2775,29 +3212,42 @@ export async function handleStandaloneApiRequest(
         )
           .trim()
           .slice(0, 20),
-        email: String(body.email ?? target.email ?? '').trim().slice(0, 200),
+        email: canFullEmpEdit
+          ? String(body.email ?? target.email ?? '').trim().slice(0, 200)
+          : String(existingData.email ?? target.email ?? '').trim().slice(0, 200),
         nid: nextNid.slice(0, 100),
         dateOfBirth: nextDob.slice(0, 40),
         joiningDate: nextJoining.slice(0, 40),
-        departmentId: Number(body.departmentId ?? target.departmentId),
-        designationId: Number(body.designationId ?? target.designationId),
-        employmentType: String(body.employmentType ?? target.employmentType ?? 'Full Time').slice(
-          0,
-          60
-        ),
-        employmentStatus: String(
-          body.employmentStatus ?? target.employmentStatus ?? 'Active'
-        ).slice(0, 60),
-        basicSalary: Math.max(0, Number(body.basicSalary ?? target.basicSalary ?? 0)),
-        salaryType: String(body.salaryType ?? target.salaryType ?? 'Monthly').slice(0, 60),
+        departmentId: canFullEmpEdit
+          ? Number(body.departmentId ?? target.departmentId)
+          : Number(existingData.departmentId ?? target.departmentId),
+        designationId: canFullEmpEdit
+          ? Number(body.designationId ?? target.designationId)
+          : Number(existingData.designationId ?? target.designationId),
+        employmentType: canFullEmpEdit
+          ? String(body.employmentType ?? target.employmentType ?? 'Full Time').slice(0, 60)
+          : String(existingData.employmentType ?? target.employmentType ?? 'Full Time').slice(0, 60),
+        employmentStatus: canFullEmpEdit
+          ? String(body.employmentStatus ?? target.employmentStatus ?? 'Active').slice(0, 60)
+          : String(existingData.employmentStatus ?? target.employmentStatus ?? 'Active').slice(0, 60),
+        basicSalary: Math.max(0, nextBasicSalary),
+        salaryType: canEditSalaryFields
+          ? String(body.salaryType ?? target.salaryType ?? 'Monthly').slice(0, 60)
+          : String(existingData.salaryType ?? target.salaryType ?? 'Monthly').slice(0, 60),
         monthlyBonus:
-          body.monthlyBonus !== undefined && body.monthlyBonus !== null && body.monthlyBonus !== ''
+          canEditSalaryFields &&
+          body.monthlyBonus !== undefined &&
+          body.monthlyBonus !== null &&
+          body.monthlyBonus !== ''
             ? Math.max(0, Math.round(Number(body.monthlyBonus) || 0))
             : existingData.monthlyBonus !== undefined && existingData.monthlyBonus !== null
             ? Math.max(0, Number(existingData.monthlyBonus))
             : Number(target.monthlyBonus ?? 150),
         monthlyBonusExplicitlySet:
-          body.monthlyBonus !== undefined && body.monthlyBonus !== null && body.monthlyBonus !== ''
+          canEditSalaryFields &&
+          body.monthlyBonus !== undefined &&
+          body.monthlyBonus !== null &&
+          body.monthlyBonus !== ''
             ? true
             : existingData.monthlyBonusExplicitlySet === true,
         fridayBonusEligible: nextFridayBonusEligible,
@@ -2943,6 +3393,7 @@ export async function handleStandaloneApiRequest(
     }
 
     if (method === 'DELETE') {
+      assertPerm(currentUser, 'employees', 'delete', 'আপনার কর্মচারী মুছে ফেলার অনুমতি নেই।');
       await deleteDoc(docRef);
       await writeActivityLog({
         user: currentUser,
@@ -2958,36 +3409,72 @@ export async function handleStandaloneApiRequest(
 
   // 7. Leaves CRUD (Cloud Firestore /leaves)
   if (pathname === '/api/leaves') {
-    const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
     if (method === 'GET') {
+      assertAnyPerm(currentUser, [
+        ['leaves', 'view'],
+        ['attendance', 'view'],
+        ['dashboard', 'view'],
+        ['employee_profile', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['reports', 'view'],
+      ]);
+      const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
       return leavesList;
     }
     if (method === 'POST') {
-      const nextId = leavesList.reduce((m, l) => Math.max(m, l.id), 0) + 1;
-      const docId = `leave_${nextId}`;
-      const docRef = doc(firestoreDb, 'leaves', docId);
-      const emp = empMap[Number(body.employeeId)];
+      assertPerm(currentUser, 'leaves', 'add', 'আপনার নতুন ছুটির রেকর্ড যুক্ত করার অনুমতি নেই।');
+      const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
+      const empId = Number(body.employeeId);
+      const emp = empMap[empId];
       if (!emp) {
         throw new Error('কর্মচারীর তথ্য পাওয়া যায়নি।');
       }
-      if (isManager && !currentUser.assignedDepartmentIds.includes(emp.departmentId)) {
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(emp.departmentId)) {
         throw new Error('আপনি শুধুমাত্র আপনার নির্ধারিত বিভাগের কর্মচারীদের ছুটি যোগ করতে পারবেন।');
       }
-      const totalDays = calculateLeaveDaysCount(body.startDate, body.endDate);
+      const startDateStr = String(body.startDate || '').trim();
+      const endDateStr = String(body.endDate || '').trim();
+      if (!isValidYMD(startDateStr) || !isValidYMD(endDateStr)) {
+        throw new Error('সঠিক শুরুর ও শেষ তারিখ নির্বাচন করুন।');
+      }
+      if (endDateStr < startDateStr) {
+        throw new Error('শেষ তারিখ শুরুর তারিখের সমান বা পরের হতে হবে।');
+      }
+      const cleanLeaveType = String(body.leaveType || 'Casual').trim().slice(0, 80);
+      const cleanReason = String(body.reason || '').trim().slice(0, 600);
+      if (!cleanReason) {
+        throw new Error('ছুটির কারণ লিখুন।');
+      }
+      const totalDays = calculateLeaveDaysCount(startDateStr, endDateStr);
+      if (totalDays < 1 || totalDays > 366) {
+        throw new Error('ছুটির মোট দিন ১ থেকে ৩৬৬ দিনের মধ্যে হতে হবে।');
+      }
+
+      const canApproveLeave = hasPermission(currentUser, 'leaves', 'approve');
+      const resolvedStatus = canApproveLeave
+        ? String(body.status || 'Approved').slice(0, 60)
+        : 'Pending';
+
+      const usedIds = new Set(leavesList.map((l) => l.id));
+      const nextId = generateUniqueNumericId(usedIds);
+      const docId = `leave_${nextId}`;
+      const docRef = doc(firestoreDb, 'leaves', docId);
 
       const firestorePayload = {
-        employeeId: Number(body.employeeId),
+        employeeId: empId,
         departmentId: Number(emp.departmentId),
-        leaveType: String(body.leaveType || 'Casual'),
+        leaveType: cleanLeaveType || 'Casual',
         isPaid: body.isPaid !== false,
-        startDate: String(body.startDate),
-        endDate: String(body.endDate),
+        startDate: startDateStr,
+        endDate: endDateStr,
         totalDays: Number(totalDays),
-        reason: String(body.reason).trim(),
-        status: String(body.status || 'Approved'),
-        addedBy: currentUser.name,
-        createdBy: currentUser.uid,
-        updatedBy: currentUser.uid,
+        reason: cleanReason,
+        status: resolvedStatus,
+        addedBy: String(currentUser.name || 'Admin').slice(0, 200),
+        createdBy: String(currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -2999,10 +3486,11 @@ export async function handleStandaloneApiRequest(
         action: 'নতুন ছুটির রেকর্ড যোগ করেছেন',
         module: 'ছুটি ব্যবস্থাপনা',
         recordId: docId,
-        employeeId: emp?.employeeCode || String(body.employeeId),
+        employeeId: emp?.employeeCode || String(empId),
+        newValue: `${emp.fullName} (${startDateStr} — ${endDateStr})`,
       });
 
-      return { id: nextId, ...firestorePayload, addedByName: currentUser.name };
+      return { id: nextId, docId, ...firestorePayload, addedByName: currentUser.name };
     }
   }
 
@@ -3010,39 +3498,94 @@ export async function handleStandaloneApiRequest(
     const id = Number(pathname.split('/').pop());
     const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
     const target = leavesList.find((l) => l.id === id);
-    const docId = target?.docId || `leave_${id}`;
+    if (!target) {
+      throw new Error('ছুটির রেকর্ড খুঁজে পাওয়া যায়নি।');
+    }
+    const docId = target.docId;
     const docRef = doc(firestoreDb, 'leaves', docId);
 
     if (method === 'PUT') {
       const existingSnap = await getDoc(docRef);
-      const existingData = existingSnap.exists() ? existingSnap.data() : {};
-      const startDate = String(body.startDate ?? target?.startDate);
-      const endDate = String(body.endDate ?? target?.endDate);
+      if (!existingSnap.exists()) {
+        throw new Error('ছুটির রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
+      const existingData = existingSnap.data();
+      const nextStatus = String(body.status ?? target.status ?? 'Approved').slice(0, 60);
+      const statusChanged =
+        existingData.status !== nextStatus && ['Approved', 'Rejected'].includes(nextStatus);
+      const onlyStatusChanged =
+        statusChanged &&
+        body.startDate === undefined &&
+        body.endDate === undefined &&
+        body.reason === undefined &&
+        body.leaveType === undefined &&
+        body.isPaid === undefined;
+
+      if (onlyStatusChanged) {
+        assertPerm(
+          currentUser,
+          'leaves',
+          'approve',
+          'আপনার ছুটি অনুমোদন বা প্রত্যাখ্যান করার অনুমতি নেই।'
+        );
+      } else {
+        assertPerm(currentUser, 'leaves', 'edit', 'আপনার ছুটির রেকর্ড সম্পাদনা করার অনুমতি নেই।');
+        if (statusChanged) {
+          assertPerm(
+            currentUser,
+            'leaves',
+            'approve',
+            'আপনার ছুটির অনুমোদনের স্ট্যাটাস পরিবর্তন করার অনুমতি নেই।'
+          );
+        }
+      }
+
+      const recordDeptId = Number(existingData.departmentId ?? target.departmentId);
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(recordDeptId)) {
+        throw new Error('আপনার এই বিভাগের ছুটির রেকর্ড সম্পাদনা করার অনুমতি নেই।');
+      }
+      const startDate = String(body.startDate ?? target.startDate ?? '').trim();
+      const endDate = String(body.endDate ?? target.endDate ?? '').trim();
+      if (!isValidYMD(startDate) || !isValidYMD(endDate) || endDate < startDate) {
+        throw new Error('সঠিক শুরুর ও শেষ তারিখ প্রদান করুন।');
+      }
+      const cleanReason = String(body.reason ?? target.reason ?? '').trim().slice(0, 600);
+      if (!cleanReason) {
+        throw new Error('ছুটির কারণ লিখুন।');
+      }
       const totalDays = calculateLeaveDaysCount(startDate, endDate);
+      if (totalDays < 1 || totalDays > 366) {
+        throw new Error('ছুটির মোট দিন ১ থেকে ৩৬৬ দিনের মধ্যে হতে হবে।');
+      }
 
       const firestorePayload = {
-        employeeId: Number(existingData.employeeId ?? target?.employeeId),
-        departmentId: Number(existingData.departmentId ?? target?.departmentId ?? 1),
-        leaveType: String(body.leaveType ?? target?.leaveType ?? 'Casual'),
-        isPaid: body.isPaid !== undefined ? Boolean(body.isPaid) : Boolean(target?.isPaid),
+        employeeId: Number(existingData.employeeId ?? target.employeeId),
+        departmentId: recordDeptId,
+        leaveType: String(body.leaveType ?? target.leaveType ?? 'Casual').trim().slice(0, 80),
+        isPaid: body.isPaid !== undefined ? Boolean(body.isPaid) : Boolean(target.isPaid),
         startDate,
         endDate,
         totalDays: Number(totalDays),
-        reason: String(body.reason ?? target?.reason ?? '').trim(),
-        status: String(body.status ?? target?.status ?? 'Approved'),
-        addedBy: String(existingData.addedBy ?? target?.addedByName ?? currentUser.name),
-        createdBy: existingData.createdBy || currentUser.uid,
-        updatedBy: currentUser.uid,
+        reason: cleanReason,
+        status: nextStatus,
+        addedBy: String(existingData.addedBy ?? target.addedByName ?? currentUser.name).slice(0, 200),
+        createdBy: String(existingData.createdBy || currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       await setDoc(docRef, firestorePayload);
 
-      return { id, ...firestorePayload, addedByName: firestorePayload.addedBy };
+      return { id, docId, ...firestorePayload, addedByName: firestorePayload.addedBy };
     }
 
     if (method === 'DELETE') {
+      assertPerm(currentUser, 'leaves', 'delete', 'আপনার ছুটির রেকর্ড মুছে ফেলার অনুমতি নেই।');
+      const existingSnap = await getDoc(docRef);
+      if (!existingSnap.exists()) {
+        throw new Error('ছুটির রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
       await deleteDoc(docRef);
       await writeActivityLog({
         user: currentUser,
@@ -3056,11 +3599,30 @@ export async function handleStandaloneApiRequest(
 
   // 8. Absences CRUD (Cloud Firestore /absences)
   if (pathname === '/api/absences') {
-    const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
     if (method === 'GET') {
+      assertAnyPerm(currentUser, [
+        ['absences', 'view'],
+        ['attendance', 'view'],
+        ['dashboard', 'view'],
+        ['employee_profile', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['reports', 'view'],
+      ]);
+      const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
       return absencesList;
     }
     if (method === 'POST') {
+      assertAnyPerm(
+        currentUser,
+        [
+          ['absences', 'add'],
+          ['attendance', 'add'],
+        ],
+        'আপনার অনুপস্থিতির রেকর্ড যুক্ত করার অনুমতি নেই।'
+      );
+      const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
       const empId = Number(body.employeeId);
       const startDateStr = String(body.startDate || body.date || '').trim();
       const endDateStr = String(body.endDate || startDateStr).trim();
@@ -3068,11 +3630,11 @@ export async function handleStandaloneApiRequest(
       if (!emp) {
         throw new Error('কর্মচারীর তথ্য পাওয়া যায়নি।');
       }
-      if (isManager && !currentUser.assignedDepartmentIds.includes(emp.departmentId)) {
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(emp.departmentId)) {
         throw new Error('আপনি শুধুমাত্র আপনার নির্ধারিত বিভাগের কর্মচারীদের অনুপস্থিতি যোগ করতে পারবেন।');
       }
-      if (!startDateStr || !endDateStr || endDateStr < startDateStr) {
-        throw new Error('শেষ তারিখ শুরুর তারিখের সমান বা পরের হতে হবে।');
+      if (!isValidYMD(startDateStr) || !isValidYMD(endDateStr) || endDateStr < startDateStr) {
+        throw new Error('সঠিক শুরুর ও শেষ তারিখ নির্বাচন করুন (শেষ তারিখ শুরুর তারিখের সমান বা পরের হতে হবে)।');
       }
 
       const targetDates = getDatesBetween(startDateStr, endDateStr);
@@ -3088,11 +3650,22 @@ export async function handleStandaloneApiRequest(
         throw new Error('এই কর্মচারীর উক্ত তারিখের অনুপস্থিতি ইতিমধ্যে এন্ট্রি করা হয়েছে।');
       }
 
-      let nextId = absencesList.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+      const cleanReason = String(body.reason ?? '').trim().slice(0, 600);
+      if (!cleanReason) {
+        throw new Error('অনুপস্থিতির কারণ লিখুন।');
+      }
+
+      // Use collision-free unique numeric ID so Managers viewing filtered departments
+      // NEVER overwrite or collide with existing absence_1..N documents in other departments.
+      const usedAbsenceIds = new Set(absencesList.map((a) => a.id));
+      let nextId = generateUniqueNumericId(usedAbsenceIds);
       const createdRecords: any[] = [];
-      const cleanReason = String(body.reason || 'অনুপস্থিত').trim();
 
       for (const dStr of newDates) {
+        while (usedAbsenceIds.has(nextId)) {
+          nextId += 1;
+        }
+        usedAbsenceIds.add(nextId);
         const docId = `absence_${nextId}`;
         const docRef = doc(firestoreDb, 'absences', docId);
 
@@ -3101,9 +3674,9 @@ export async function handleStandaloneApiRequest(
           departmentId: Number(emp.departmentId),
           date: dStr,
           reason: cleanReason,
-          addedBy: currentUser.name,
-          createdBy: currentUser.uid,
-          updatedBy: currentUser.uid,
+          addedBy: String(currentUser.name || 'User').slice(0, 200),
+          createdBy: String(currentUser.uid).slice(0, 128),
+          updatedBy: String(currentUser.uid).slice(0, 128),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
@@ -3111,6 +3684,7 @@ export async function handleStandaloneApiRequest(
         await setDoc(docRef, firestorePayload);
         createdRecords.push({
           id: nextId,
+          docId,
           ...firestorePayload,
           addedByName: currentUser.name,
         });
@@ -3124,8 +3698,9 @@ export async function handleStandaloneApiRequest(
             ? `${newDates.length} দিনের অনুপস্থিতির রেকর্ড যোগ করেছেন (${startDateStr} হতে ${endDateStr})`
             : 'অনুপস্থিতির রেকর্ড যোগ করেছেন',
         module: 'অনুপস্থিতি',
-        recordId: `absence_${createdRecords[0].id}`,
+        recordId: createdRecords[0].docId,
         employeeId: emp?.employeeCode || String(empId),
+        newValue: `${emp.fullName} (${newDates.join(', ')})`,
       });
 
       return createdRecords[0];
@@ -3136,31 +3711,69 @@ export async function handleStandaloneApiRequest(
     const id = Number(pathname.split('/').pop());
     const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
     const target = absencesList.find((a) => a.id === id);
-    const docId = target?.docId || `absence_${id}`;
+    if (!target) {
+      throw new Error('অনুপস্থিতির রেকর্ড খুঁজে পাওয়া যায়নি।');
+    }
+    const docId = target.docId;
     const docRef = doc(firestoreDb, 'absences', docId);
 
     if (method === 'PUT') {
+      assertAnyPerm(
+        currentUser,
+        [
+          ['absences', 'edit'],
+          ['attendance', 'edit'],
+        ],
+        'আপনার অনুপস্থিতির রেকর্ড সম্পাদনা করার অনুমতি নেই।'
+      );
       const existingSnap = await getDoc(docRef);
-      const existingData = existingSnap.exists() ? existingSnap.data() : {};
+      if (!existingSnap.exists()) {
+        throw new Error('অনুপস্থিতির রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
+      const existingData = existingSnap.data();
+      const recordDeptId = Number(existingData.departmentId ?? target.departmentId);
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(recordDeptId)) {
+        throw new Error('আপনার এই বিভাগের অনুপস্থিতির রেকর্ড সম্পাদনা করার অনুমতি নেই।');
+      }
+      const nextDate = String(body.date ?? target.date ?? '').trim();
+      if (!isValidYMD(nextDate)) {
+        throw new Error('সঠিক তারিখ নির্বাচন করুন।');
+      }
+      const cleanReason = String(body.reason ?? target.reason ?? '').trim().slice(0, 600);
+      if (!cleanReason) {
+        throw new Error('অনুপস্থিতির কারণ লিখুন।');
+      }
 
       const firestorePayload = {
-        employeeId: Number(existingData.employeeId ?? target?.employeeId),
-        departmentId: Number(existingData.departmentId ?? target?.departmentId ?? 1),
-        date: String(body.date ?? target?.date),
-        reason: String(body.reason ?? target?.reason ?? 'অনুপস্থিত').trim(),
-        addedBy: String(existingData.addedBy ?? target?.addedByName ?? currentUser.name),
-        createdBy: existingData.createdBy || currentUser.uid,
-        updatedBy: currentUser.uid,
+        employeeId: Number(existingData.employeeId ?? target.employeeId),
+        departmentId: recordDeptId,
+        date: nextDate,
+        reason: cleanReason,
+        addedBy: String(existingData.addedBy ?? target.addedByName ?? currentUser.name).slice(0, 200),
+        createdBy: String(existingData.createdBy || currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       await setDoc(docRef, firestorePayload);
 
-      return { id, ...firestorePayload, addedByName: firestorePayload.addedBy };
+      return { id, docId, ...firestorePayload, addedByName: firestorePayload.addedBy };
     }
 
     if (method === 'DELETE') {
+      assertAnyPerm(
+        currentUser,
+        [
+          ['absences', 'delete'],
+          ['attendance', 'delete'],
+        ],
+        'আপনার অনুপস্থিতির রেকর্ড মুছে ফেলার অনুমতি নেই।'
+      );
+      const existingSnap = await getDoc(docRef);
+      if (!existingSnap.exists()) {
+        throw new Error('অনুপস্থিতির রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
       await deleteDoc(docRef);
       await writeActivityLog({
         user: currentUser,
@@ -3174,28 +3787,62 @@ export async function handleStandaloneApiRequest(
 
   // 9. Snack Purchases CRUD (Cloud Firestore /snack_purchases)
   if (pathname === '/api/snacks') {
-    const snacksList = await fetchFirestoreSnacks(currentUser, empMap, deptMap);
     if (method === 'GET') {
+      assertAnyPerm(currentUser, [
+        ['snacks', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['reports', 'view'],
+        ['employee_profile', 'view'],
+      ]);
+      const snacksList = await fetchFirestoreSnacks(currentUser, empMap, deptMap);
       return snacksList;
     }
     if (method === 'POST') {
-      const nextId = snacksList.reduce((m, s) => Math.max(m, s.id), 0) + 1;
-      const docId = `snack_${nextId}`;
-      const docRef = doc(firestoreDb, 'snack_purchases', docId);
+      assertPerm(currentUser, 'snacks', 'add', 'আপনার নাস্তা ক্রয়ের হিসাব যুক্ত করার অনুমতি নেই।');
+      const snacksList = await fetchFirestoreSnacks(currentUser, empMap, deptMap);
       const empId = Number(body.employeeId);
       const emp = empMap[empId];
+      if (!emp) {
+        throw new Error('কর্মচারীর তথ্য পাওয়া যায়নি।');
+      }
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(emp.departmentId)) {
+        throw new Error('আপনি শুধুমাত্র আপনার নির্ধারিত বিভাগের কর্মচারীদের নাস্তার হিসাব যুক্ত করতে পারবেন।');
+      }
+      const dateStr = String(body.date || '').trim();
+      if (!isValidYMD(dateStr)) {
+        throw new Error('সঠিক তারিখ নির্বাচন করুন।');
+      }
+      const cleanItem = String(body.itemDescription || '').trim().slice(0, 300);
+      if (!cleanItem) {
+        throw new Error('নাস্তার আইটেম বা বিবরণ লিখুন।');
+      }
+      const quantityNum = Number(body.quantity ?? 1);
+      const amountNum = Number(body.amount);
+      if (!Number.isFinite(quantityNum) || quantityNum < 1) {
+        throw new Error('সঠিক পরিমাণ (কমপক্ষে ১) লিখুন।');
+      }
+      if (!Number.isFinite(amountNum) || amountNum <= 0) {
+        throw new Error('সঠিক টাকার পরিমাণ (০-এর বেশি) লিখুন।');
+      }
+
+      const usedIds = new Set(snacksList.map((s) => s.id));
+      const nextId = generateUniqueNumericId(usedIds);
+      const docId = `snack_${nextId}`;
+      const docRef = doc(firestoreDb, 'snack_purchases', docId);
 
       const firestorePayload = {
         employeeId: empId,
-        departmentId: Number(emp?.departmentId || 1),
-        date: String(body.date),
-        item: String(body.itemDescription).trim(),
-        quantity: Number(body.quantity || 1),
-        amount: Number(body.amount),
-        remarks: String(body.remarks || '').trim(),
-        addedBy: currentUser.name,
-        createdBy: currentUser.uid,
-        updatedBy: currentUser.uid,
+        departmentId: Number(emp.departmentId),
+        date: dateStr,
+        item: cleanItem,
+        quantity: Math.round(quantityNum),
+        amount: amountNum,
+        remarks: String(body.remarks || '').trim().slice(0, 500),
+        addedBy: String(currentUser.name || 'Admin').slice(0, 200),
+        createdBy: String(currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -3213,6 +3860,7 @@ export async function handleStandaloneApiRequest(
 
       return {
         id: nextId,
+        docId,
         ...firestorePayload,
         itemDescription: firestorePayload.item,
         addedByName: currentUser.name,
@@ -3224,24 +3872,51 @@ export async function handleStandaloneApiRequest(
     const id = Number(pathname.split('/').pop());
     const snacksList = await fetchFirestoreSnacks(currentUser, empMap, deptMap);
     const target = snacksList.find((s) => s.id === id);
-    const docId = target?.docId || `snack_${id}`;
+    if (!target) {
+      throw new Error('নাস্তা ক্রয়ের রেকর্ড খুঁজে পাওয়া যায়নি।');
+    }
+    const docId = target.docId;
     const docRef = doc(firestoreDb, 'snack_purchases', docId);
 
     if (method === 'PUT') {
+      assertPerm(currentUser, 'snacks', 'edit', 'আপনার নাস্তা ক্রয়ের হিসাব সম্পাদনা করার অনুমতি নেই।');
       const existingSnap = await getDoc(docRef);
-      const existingData = existingSnap.exists() ? existingSnap.data() : {};
+      if (!existingSnap.exists()) {
+        throw new Error('নাস্তা ক্রয়ের রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
+      const existingData = existingSnap.data();
+      const recordDeptId = Number(existingData.departmentId ?? target.departmentId);
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(recordDeptId)) {
+        throw new Error('আপনার এই বিভাগের নাস্তা ক্রয়ের হিসাব সম্পাদনা করার অনুমতি নেই।');
+      }
+      const dateStr = String(body.date ?? target.date ?? '').trim();
+      if (!isValidYMD(dateStr)) {
+        throw new Error('সঠিক তারিখ নির্বাচন করুন।');
+      }
+      const cleanItem = String(body.itemDescription ?? target.itemDescription ?? '').trim().slice(0, 300);
+      if (!cleanItem) {
+        throw new Error('নাস্তার আইটেম বা বিবরণ লিখুন।');
+      }
+      const quantityNum = Number(body.quantity ?? target.quantity ?? 1);
+      const amountNum = Number(body.amount ?? target.amount);
+      if (!Number.isFinite(quantityNum) || quantityNum < 1) {
+        throw new Error('সঠিক পরিমাণ (কমপক্ষে ১) লিখুন।');
+      }
+      if (!Number.isFinite(amountNum) || amountNum <= 0) {
+        throw new Error('সঠিক টাকার পরিমাণ (০-এর বেশি) লিখুন।');
+      }
 
       const firestorePayload = {
-        employeeId: Number(existingData.employeeId ?? target?.employeeId),
-        departmentId: Number(existingData.departmentId ?? target?.departmentId ?? 1),
-        date: String(body.date ?? target?.date),
-        item: String(body.itemDescription ?? target?.itemDescription ?? '').trim(),
-        quantity: Number(body.quantity ?? target?.quantity ?? 1),
-        amount: Number(body.amount ?? target?.amount),
-        remarks: String(body.remarks ?? target?.remarks ?? '').trim(),
-        addedBy: String(existingData.addedBy ?? target?.addedByName ?? currentUser.name),
-        createdBy: existingData.createdBy || currentUser.uid,
-        updatedBy: currentUser.uid,
+        employeeId: Number(existingData.employeeId ?? target.employeeId),
+        departmentId: recordDeptId,
+        date: dateStr,
+        item: cleanItem,
+        quantity: Math.round(quantityNum),
+        amount: amountNum,
+        remarks: String(body.remarks ?? target.remarks ?? '').trim().slice(0, 500),
+        addedBy: String(existingData.addedBy ?? target.addedByName ?? currentUser.name).slice(0, 200),
+        createdBy: String(existingData.createdBy || currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -3250,6 +3925,7 @@ export async function handleStandaloneApiRequest(
 
       return {
         id,
+        docId,
         ...firestorePayload,
         itemDescription: firestorePayload.item,
         addedByName: firestorePayload.addedBy,
@@ -3257,6 +3933,11 @@ export async function handleStandaloneApiRequest(
     }
 
     if (method === 'DELETE') {
+      assertPerm(currentUser, 'snacks', 'delete', 'আপনার নাস্তা ক্রয়ের হিসাব মুছে ফেলার অনুমতি নেই।');
+      const existingSnap = await getDoc(docRef);
+      if (!existingSnap.exists()) {
+        throw new Error('নাস্তা ক্রয়ের রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
       await deleteDoc(docRef);
       await writeActivityLog({
         user: currentUser,
@@ -3270,27 +3951,66 @@ export async function handleStandaloneApiRequest(
 
   // 10. Advances CRUD (Cloud Firestore /advances)
   if (pathname === '/api/advances') {
-    const advancesList = await fetchFirestoreAdvances(currentUser, empMap, deptMap);
     if (method === 'GET') {
+      assertAnyPerm(currentUser, [
+        ['advances', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+        ['salary_sheet', 'view'],
+        ['reports', 'view'],
+        ['employee_profile', 'view'],
+      ]);
+      const advancesList = await fetchFirestoreAdvances(currentUser, empMap, deptMap);
       return advancesList;
     }
     if (method === 'POST') {
-      const nextId = advancesList.reduce((m, a) => Math.max(m, a.id), 0) + 1;
-      const docId = `advance_${nextId}`;
-      const docRef = doc(firestoreDb, 'advances', docId);
+      assertPerm(currentUser, 'advances', 'add', 'আপনার অগ্রিম টাকার হিসাব যুক্ত করার অনুমতি নেই।');
+      const advancesList = await fetchFirestoreAdvances(currentUser, empMap, deptMap);
       const empId = Number(body.employeeId);
       const emp = empMap[empId];
+      if (!emp) {
+        throw new Error('কর্মচারীর তথ্য পাওয়া যায়নি।');
+      }
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(emp.departmentId)) {
+        throw new Error('আপনি শুধুমাত্র আপনার নির্ধারিত বিভাগের কর্মচারীদের অগ্রিম হিসাব যুক্ত করতে পারবেন।');
+      }
+      const dateStr = String(body.date || '').trim();
+      if (!isValidYMD(dateStr)) {
+        throw new Error('সঠিক তারিখ নির্বাচন করুন।');
+      }
+      const amountNum = Number(body.amount);
+      if (!Number.isFinite(amountNum) || amountNum <= 0) {
+        throw new Error('সঠিক অগ্রিম টাকার পরিমাণ (০-এর বেশি) লিখুন।');
+      }
+      const cleanReason = String(body.reason || '').trim().slice(0, 500);
+      if (!cleanReason) {
+        throw new Error('অগ্রিম নেওয়ার কারণ লিখুন।');
+      }
+
+      const canApproveAdvance = hasPermission(currentUser, 'advances', 'approve');
+      const resolvedApprovalStatus = canApproveAdvance
+        ? ['Pending', 'Approved', 'Rejected'].includes(String(body.approvalStatus))
+          ? String(body.approvalStatus)
+          : 'Approved'
+        : 'Pending';
+
+      const usedIds = new Set(advancesList.map((a) => a.id));
+      const nextId = generateUniqueNumericId(usedIds);
+      const docId = `advance_${nextId}`;
+      const docRef = doc(firestoreDb, 'advances', docId);
 
       const firestorePayload = {
         employeeId: empId,
-        departmentId: Number(emp?.departmentId || 1),
-        date: String(body.date),
-        amount: Number(body.amount),
-        reason: String(body.reason).trim(),
-        remarks: String(body.remarks || '').trim(),
-        addedBy: currentUser.name,
-        createdBy: currentUser.uid,
-        updatedBy: currentUser.uid,
+        departmentId: Number(emp.departmentId),
+        date: dateStr,
+        amount: amountNum,
+        reason: cleanReason,
+        remarks: String(body.remarks || '').trim().slice(0, 500),
+        approvalStatus: resolvedApprovalStatus,
+        approvedByName: canApproveAdvance ? String(currentUser.name || 'Admin').slice(0, 200) : '',
+        addedBy: String(currentUser.name || 'Admin').slice(0, 200),
+        createdBy: String(currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -3303,10 +4023,10 @@ export async function handleStandaloneApiRequest(
         module: 'অগ্রিম',
         recordId: docId,
         employeeId: emp?.employeeCode || String(empId),
-        newValue: String(firestorePayload.amount),
+        newValue: `${firestorePayload.amount} (${resolvedApprovalStatus})`,
       });
 
-      return { id: nextId, ...firestorePayload, addedByName: currentUser.name };
+      return { id: nextId, docId, ...firestorePayload, addedByName: currentUser.name };
     }
   }
 
@@ -3314,33 +4034,109 @@ export async function handleStandaloneApiRequest(
     const id = Number(pathname.split('/').pop());
     const advancesList = await fetchFirestoreAdvances(currentUser, empMap, deptMap);
     const target = advancesList.find((a) => a.id === id);
-    const docId = target?.docId || `advance_${id}`;
+    if (!target) {
+      throw new Error('অগ্রিম টাকার রেকর্ড খুঁজে পাওয়া যায়নি।');
+    }
+    const docId = target.docId;
     const docRef = doc(firestoreDb, 'advances', docId);
 
     if (method === 'PUT') {
       const existingSnap = await getDoc(docRef);
-      const existingData = existingSnap.exists() ? existingSnap.data() : {};
+      if (!existingSnap.exists()) {
+        throw new Error('অগ্রিম টাকার রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
+      const existingData = existingSnap.data();
+      const existingApprovalStatus = String(existingData.approvalStatus || 'Approved');
+      const requestedApprovalStatus =
+        body.approvalStatus !== undefined
+          ? ['Pending', 'Approved', 'Rejected'].includes(String(body.approvalStatus))
+            ? String(body.approvalStatus)
+            : existingApprovalStatus
+          : existingApprovalStatus;
+      const approvalChanged = requestedApprovalStatus !== existingApprovalStatus;
+      const onlyApprovalChanged =
+        approvalChanged &&
+        body.date === undefined &&
+        body.amount === undefined &&
+        body.reason === undefined &&
+        body.remarks === undefined;
+
+      if (onlyApprovalChanged) {
+        assertPerm(
+          currentUser,
+          'advances',
+          'approve',
+          'আপনার অগ্রিম টাকা অনুমোদন বা প্রত্যাখ্যান করার অনুমতি নেই।'
+        );
+      } else {
+        assertPerm(currentUser, 'advances', 'edit', 'আপনার অগ্রিম টাকার হিসাব সম্পাদনা করার অনুমতি নেই।');
+        if (approvalChanged) {
+          assertPerm(
+            currentUser,
+            'advances',
+            'approve',
+            'আপনার অগ্রিম টাকার অনুমোদনের স্ট্যাটাস পরিবর্তন করার অনুমতি নেই।'
+          );
+        }
+      }
+
+      const recordDeptId = Number(existingData.departmentId ?? target.departmentId);
+      if (isManager && currentUser.assignedDepartmentIds.length > 0 && !currentUser.assignedDepartmentIds.includes(recordDeptId)) {
+        throw new Error('আপনার এই বিভাগের অগ্রিম হিসাব সম্পাদনা করার অনুমতি নেই।');
+      }
+      const dateStr = String(body.date ?? target.date ?? '').trim();
+      if (!isValidYMD(dateStr)) {
+        throw new Error('সঠিক তারিখ নির্বাচন করুন।');
+      }
+      const amountNum = Number(body.amount ?? target.amount);
+      if (!Number.isFinite(amountNum) || amountNum <= 0) {
+        throw new Error('সঠিক অগ্রিম টাকার পরিমাণ (০-এর বেশি) লিখুন।');
+      }
+      const cleanReason = String(body.reason ?? target.reason ?? '').trim().slice(0, 500);
+      if (!cleanReason) {
+        throw new Error('অগ্রিম নেওয়ার কারণ লিখুন।');
+      }
 
       const firestorePayload = {
-        employeeId: Number(existingData.employeeId ?? target?.employeeId),
-        departmentId: Number(existingData.departmentId ?? target?.departmentId ?? 1),
-        date: String(body.date ?? target?.date),
-        amount: Number(body.amount ?? target?.amount),
-        reason: String(body.reason ?? target?.reason ?? '').trim(),
-        remarks: String(body.remarks ?? target?.remarks ?? '').trim(),
-        addedBy: String(existingData.addedBy ?? target?.addedByName ?? currentUser.name),
-        createdBy: existingData.createdBy || currentUser.uid,
-        updatedBy: currentUser.uid,
+        employeeId: Number(existingData.employeeId ?? target.employeeId),
+        departmentId: recordDeptId,
+        date: dateStr,
+        amount: amountNum,
+        reason: cleanReason,
+        remarks: String(body.remarks ?? target.remarks ?? '').trim().slice(0, 500),
+        approvalStatus: requestedApprovalStatus,
+        approvedByName: approvalChanged
+          ? String(currentUser.name || 'Admin').slice(0, 200)
+          : String(existingData.approvedByName || ''),
+        addedBy: String(existingData.addedBy ?? target.addedByName ?? currentUser.name).slice(0, 200),
+        createdBy: String(existingData.createdBy || currentUser.uid).slice(0, 128),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       await setDoc(docRef, firestorePayload);
 
-      return { id, ...firestorePayload, addedByName: firestorePayload.addedBy };
+      if (approvalChanged) {
+        await writeActivityLog({
+          user: currentUser,
+          action: `অগ্রিম স্ট্যাটাস পরিবর্তন (${requestedApprovalStatus})`,
+          module: 'অগ্রিম',
+          recordId: docId,
+          previousValue: existingApprovalStatus,
+          newValue: `${amountNum} (${requestedApprovalStatus})`,
+        });
+      }
+
+      return { id, docId, ...firestorePayload, addedByName: firestorePayload.addedBy };
     }
 
     if (method === 'DELETE') {
+      assertPerm(currentUser, 'advances', 'delete', 'আপনার অগ্রিম টাকার হিসাব মুছে ফেলার অনুমতি নেই।');
+      const existingSnap = await getDoc(docRef);
+      if (!existingSnap.exists()) {
+        throw new Error('অগ্রিম টাকার রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
       await deleteDoc(docRef);
       await writeActivityLog({
         user: currentUser,
@@ -3354,6 +4150,7 @@ export async function handleStandaloneApiRequest(
 
   // 11. Dashboard Summary (computed directly from Firestore collections)
   if (pathname === '/api/dashboard' && method === 'GET') {
+    assertPerm(currentUser, 'dashboard', 'view', 'আপনার ড্যাশবোর্ড দেখার অনুমতি নেই।');
     const visibleEmps = empsList.filter((e) => e.employmentStatus !== 'Deleted');
     const visibleLeaves = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
     const visibleAbsences = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
@@ -3409,7 +4206,7 @@ export async function handleStandaloneApiRequest(
     });
 
     let recentActivities: any[] = [];
-    if (currentUser.role === 'SUPER_ADMIN') {
+    if (hasPermission(currentUser, 'activity_logs', 'view')) {
       try {
         const logsSnap = await getDocs(collection(firestoreDb, 'activity_logs'));
         recentActivities = ensureUniqueNumericIds(
@@ -3453,6 +4250,15 @@ export async function handleStandaloneApiRequest(
 
   // 11b. Dynamic Monthly Attendance & Friday Duty Summary (real-time computed, zero extra collections)
   if (pathname === '/api/attendance/monthly-summary' && method === 'GET') {
+    assertAnyPerm(
+      currentUser,
+      [
+        ['attendance', 'view'],
+        ['salary_management', 'view'],
+        ['reports', 'view'],
+      ],
+      'আপনার মাসিক উপস্থিতি সারসংক্ষেপ দেখার অনুমতি নেই।'
+    );
     const year = Number(parsedUrl.searchParams.get('year')) || dhakaNow.year;
     const month = Number(parsedUrl.searchParams.get('month')) || dhakaNow.month;
     const deptParam = parsedUrl.searchParams.get('departmentId');
@@ -3462,6 +4268,13 @@ export async function handleStandaloneApiRequest(
     const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
     const sysSettings = await fetchFirestoreSettings();
     const calendarSummary = getMonthCalendarSummary(year, month);
+
+    const canSeeSalaryOvertime = hasAnyPermission(currentUser, [
+      ['salary_management', 'view'],
+      ['salary_sheet', 'view'],
+      ['salary_finalize', 'view'],
+      ['reports', 'view'],
+    ]);
 
     let eligibleEmps = empsList.filter((e) => {
       if (e.employmentStatus === 'Deleted') return false;
@@ -3518,7 +4331,7 @@ export async function handleStandaloneApiRequest(
         needsFridayPolicyVerification: calc.needsFridayPolicyVerification,
         hasPendingAttendance: calc.hasPendingAttendance,
         approvedAdditionalDutyDays: calc.approvedAdditionalDutyDays,
-        overtimePay: isManager ? 0 : calc.overtimePay,
+        overtimePay: canSeeSalaryOvertime ? calc.overtimePay : 0,
         fridaysDetail: calc.fridaysDetail,
         employmentStatus: calc.employmentStatus,
         isTerminated: calc.isTerminated,
@@ -3537,11 +4350,28 @@ export async function handleStandaloneApiRequest(
 
   // 12. Salary Sheet & Reports (computed from Firestore collections + finalized monthly snapshots)
   if (pathname === '/api/salary-sheet' && method === 'GET') {
+    assertAnyPerm(
+      currentUser,
+      [
+        ['salary_sheet', 'view'],
+        ['salary_management', 'view'],
+        ['salary_finalize', 'view'],
+      ],
+      'আপনার বেতন শিট দেখার অনুমতি নেই।'
+    );
     const year = Number(parsedUrl.searchParams.get('year')) || dhakaNow.year;
     const month = Number(parsedUrl.searchParams.get('month')) || dhakaNow.month;
     const deptParam = parsedUrl.searchParams.get('departmentId');
     const departmentId = deptParam ? Number(deptParam) : null;
     const mode = parsedUrl.searchParams.get('mode') === 'live' ? 'live' : 'snapshot';
+    if (mode === 'live') {
+      assertAnyPerm(currentUser, [
+        ['salary_management', 'calculate'],
+        ['salary_management', 'view'],
+        ['salary_sheet', 'view'],
+        ['salary_finalize', 'view'],
+      ]);
+    }
 
     const leavesList = await fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap);
     const absencesList = await fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap);
@@ -3637,7 +4467,150 @@ export async function handleStandaloneApiRequest(
     };
   }
 
+  // 12b. Salary Slips (3x3 inch A4 Print System — strictly read-only, uses finalized snapshots & exact employee photos)
+  if (pathname === '/api/salary-slips' && method === 'GET') {
+    assertPerm(
+      currentUser,
+      'salary_slip',
+      'view',
+      'আপনার Salary Slip দেখার অনুমতি নেই।'
+    );
+    const year = Number(parsedUrl.searchParams.get('year')) || dhakaNow.year;
+    const month = Number(parsedUrl.searchParams.get('month')) || dhakaNow.month;
+    const deptParam = parsedUrl.searchParams.get('departmentId');
+    const departmentId = deptParam && deptParam !== 'ALL' ? Number(deptParam) : null;
+    const empParam = parsedUrl.searchParams.get('employeeId');
+    const targetEmployeeId = empParam && empParam !== 'ALL' ? Number(empParam) : null;
+    const onlyFinalized = parsedUrl.searchParams.get('onlyFinalized') === 'true';
+
+    const [leavesList, absencesList, snacksList, advancesList, sysSettings, idCardSettings, savedSnapshotMap] =
+      await Promise.all([
+        fetchFirestoreLeaves(currentUser, empMap, deptMap, desigMap),
+        fetchFirestoreAbsences(currentUser, empMap, deptMap, desigMap),
+        fetchFirestoreSnacks(currentUser, empMap, deptMap),
+        fetchFirestoreAdvances(currentUser, empMap, deptMap),
+        fetchFirestoreSettings(),
+        fetchFirestoreIdCardSettings(),
+        fetchSavedSalaryRecordsMap(currentUser, year, month),
+      ]);
+
+    const calendarSummary = getMonthCalendarSummary(year, month);
+    const firstDayOfMonth = calendarSummary.firstDate;
+    const lastDayOfMonth = calendarSummary.lastDate;
+
+    // Strict deduplication by employeeId so no slip is ever duplicated
+    const uniqueEmpMap = new Map<number, any>();
+    for (const emp of empsList) {
+      if (emp.employmentStatus === 'Deleted') continue;
+      if (emp.joiningDate && emp.joiningDate > lastDayOfMonth) continue;
+      if (
+        (emp.employmentStatus === 'Terminated' || Boolean(emp.terminationDate)) &&
+        emp.terminationDate &&
+        emp.terminationDate < firstDayOfMonth
+      ) {
+        continue;
+      }
+      if (departmentId && emp.departmentId !== departmentId) continue;
+      if (targetEmployeeId && emp.id !== targetEmployeeId) continue;
+      if (!uniqueEmpMap.has(emp.id)) {
+        uniqueEmpMap.set(emp.id, emp);
+      }
+    }
+
+    const eligibleEmps = Array.from(uniqueEmpMap.values()).sort((a, b) => a.id - b.id);
+
+    const computedRows = eligibleEmps.map((emp) => {
+      const liveCalc = calculateEmployeeMonthlySalary(
+        emp,
+        calendarSummary.year,
+        calendarSummary.month,
+        leavesList.filter((l) => l.employeeId === emp.id),
+        absencesList.filter((a) => a.employeeId === emp.id),
+        advancesList.filter((ad) => ad.employeeId === emp.id),
+        snacksList.filter((sn) => sn.employeeId === emp.id),
+        sysSettings.standardMonthDays,
+        sysSettings.fridayOvertimeEnabled
+      );
+      const merged = mergeSavedSalarySnapshot(liveCalc, savedSnapshotMap[emp.id]);
+      return {
+        ...merged,
+        photoUrl: String(emp.photoUrl || ''),
+        officialEmployeeNumber: emp.officialEmployeeNumber || emp.employeeCode || '',
+        employeeCode: emp.employeeCode || '',
+        departmentName: emp.departmentName || deptMap[emp.departmentId] || 'অনির্ধারিত',
+        designationName: emp.designationName || desigMap[emp.designationId] || '',
+      };
+    });
+
+    const finalizedCount = computedRows.filter((r) => r.isFinalizedSnapshot).length;
+    const rows = onlyFinalized
+      ? computedRows.filter((r) => r.isFinalizedSnapshot)
+      : computedRows;
+
+    return {
+      month: calendarSummary.month,
+      year: calendarSummary.year,
+      calendarSummary,
+      departmentId,
+      departmentName: departmentId ? deptMap[departmentId] || 'সকল বিভাগ' : 'সকল বিভাগ',
+      companyName: sysSettings.companyName || 'Home Recipe Foods',
+      companyAddress: sysSettings.companyAddress || 'চট্টগ্রাম, বাংলাদেশ',
+      companyLogo: idCardSettings.companyLogo || '',
+      hasFinalizedSnapshot: finalizedCount > 0,
+      finalizedCount,
+      totalEmployees: computedRows.length,
+      onlyFinalized,
+      rows,
+    };
+  }
+
+  if (pathname === '/api/salary-slips/authorize' && method === 'POST') {
+    assertPerm(currentUser, 'salary_slip', 'view', 'আপনার Salary Slip দেখার অনুমতি নেই।');
+    const action = String(body.action || 'print');
+    const count = Math.max(1, Number(body.count) || 1);
+    const mode = count > 1 || body.mode === 'bulk' ? 'bulk' : 'individual';
+
+    if (action === 'pdf_export') {
+      assertPerm(
+        currentUser,
+        'salary_slip',
+        'pdf_export',
+        'আপনার Salary Slip PDF ডাউনলোড করার অনুমতি নেই।'
+      );
+    } else {
+      assertPerm(
+        currentUser,
+        'salary_slip',
+        'print',
+        'আপনার Salary Slip প্রিন্ট করার অনুমতি নেই।'
+      );
+      if (mode === 'bulk') {
+        assertPerm(
+          currentUser,
+          'salary_slip',
+          'bulk_print',
+          'আপনার একসঙ্গে একাধিক (Bulk) Salary Slip প্রিন্ট করার অনুমতি নেই।'
+        );
+      } else {
+        assertPerm(
+          currentUser,
+          'salary_slip',
+          'individual_print',
+          'আপনার একক (Individual) Salary Slip প্রিন্ট করার অনুমতি নেই।'
+        );
+      }
+    }
+
+    return { authorized: true, action, mode, count };
+  }
+
   if (pathname === '/api/salary-sheet/save' && method === 'POST') {
+    assertPerm(
+      currentUser,
+      'salary_finalize',
+      'finalize',
+      'আপনার বেতন শিট চূড়ান্ত বা সংরক্ষণ করার অনুমতি নেই।'
+    );
     const year = Number(body.year) || dhakaNow.year;
     const month = Number(body.month) || dhakaNow.month;
     const deptNum = body.departmentId ? Number(body.departmentId) : 0;
@@ -3645,8 +4618,9 @@ export async function handleStandaloneApiRequest(
 
     if (rowsInput && rowsInput.length > 0) {
       const sheetRef = doc(firestoreDb, 'salary_sheets', `sheet_${year}_${month}_${deptNum}`);
+      const existingSheetSnap = await getDoc(sheetRef).catch(() => null);
       const totalPayable = rowsInput.reduce(
-        (sum: number, r: any) => sum + Number(r.payableSalary || 0),
+        (sum: number, r: any) => sum + safeFiniteNumber(r.payableSalary, 0),
         0
       );
       await setDoc(sheetRef, {
@@ -3655,9 +4629,13 @@ export async function handleStandaloneApiRequest(
         departmentId: deptNum,
         totalEmployees: rowsInput.length,
         totalPayableSalary: totalPayable,
-        createdBy: currentUser.uid,
+        createdBy: existingSheetSnap?.exists()
+          ? String(existingSheetSnap.data().createdBy || currentUser.uid)
+          : currentUser.uid,
         updatedBy: currentUser.uid,
-        createdAt: serverTimestamp(),
+        createdAt: existingSheetSnap?.exists()
+          ? existingSheetSnap.data().createdAt || serverTimestamp()
+          : serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
@@ -3671,17 +4649,17 @@ export async function handleStandaloneApiRequest(
             `sal_${year}_${month}_${row.employeeId}`
           );
           batch.set(recRef, {
-            employeeId: Number(row.employeeId),
-            departmentId: Number(row.departmentId),
+            employeeId: safeFiniteNumber(row.employeeId),
+            departmentId: safeFiniteNumber(row.departmentId, 1),
             month,
             year,
-            basicSalary: Number(row.basicSalary || 0),
-            dailySalary: Number(row.dailySalary || 0),
-            regularPaidDays: Number(row.regularPaidDays || 0),
-            fridayOvertimeDays: Number(row.fridayOvertimeDays || 0),
-            fridayWorkedDays: Number(row.fridayWorkedDays ?? row.fridayOvertimeDays ?? 0),
-            fridayExtraPayableDays: Number(
-              row.fridayExtraPayableDays ?? row.fridayOvertimeDays ?? 0
+            basicSalary: safeFiniteNumber(row.basicSalary),
+            dailySalary: safeFiniteNumber(row.dailySalary),
+            regularPaidDays: safeFiniteNumber(row.regularPaidDays),
+            fridayOvertimeDays: safeFiniteNumber(row.fridayOvertimeDays),
+            fridayWorkedDays: safeFiniteNumber(row.fridayWorkedDays ?? row.fridayOvertimeDays),
+            fridayExtraPayableDays: safeFiniteNumber(
+              row.fridayExtraPayableDays ?? row.fridayOvertimeDays
             ),
             fridayBonusEligible:
               row.fridayBonusEligible === true
@@ -3689,15 +4667,15 @@ export async function handleStandaloneApiRequest(
                 : row.fridayBonusEligible === false
                 ? false
                 : null,
-            totalCalendarDays: Number(row.totalCalendarDays || 0),
-            totalFridaysInMonth: Number(row.totalFridaysInMonth || 0),
-            totalDays: Number(row.totalDays || 0),
-            overtimePay: Number(row.overtimePay || 0),
-            monthlyBonus: Number(row.monthlyBonus || 0),
-            grossSalary: Number(row.grossSalary || 0),
-            totalAdvance: Number(row.totalAdvance || 0),
-            totalSnack: Number(row.totalSnack || 0),
-            payableSalary: Number(row.payableSalary || 0),
+            totalCalendarDays: safeFiniteNumber(row.totalCalendarDays),
+            totalFridaysInMonth: safeFiniteNumber(row.totalFridaysInMonth),
+            totalDays: safeFiniteNumber(row.totalDays),
+            overtimePay: safeFiniteNumber(row.overtimePay),
+            monthlyBonus: safeFiniteNumber(row.monthlyBonus),
+            grossSalary: safeFiniteNumber(row.grossSalary),
+            totalAdvance: safeFiniteNumber(row.totalAdvance),
+            totalSnack: safeFiniteNumber(row.totalSnack),
+            payableSalary: safeFiniteNumber(row.payableSalary),
             createdBy: currentUser.uid,
             updatedBy: currentUser.uid,
             createdAt: serverTimestamp(),
@@ -3725,7 +4703,66 @@ export async function handleStandaloneApiRequest(
     };
   }
 
+  if (pathname === '/api/salary-sheet/reopen' && method === 'POST') {
+    assertPerm(
+      currentUser,
+      'salary_finalize',
+      'reopen',
+      'আপনার চূড়ান্ত বেতন শিট পুনরায় খোলার (Reopen) অনুমতি নেই।'
+    );
+    const year = Number(body.year) || dhakaNow.year;
+    const month = Number(body.month) || dhakaNow.month;
+    const deptNum = body.departmentId ? Number(body.departmentId) : 0;
+
+    const sheetsSnap = await getDocs(
+      query(
+        collection(firestoreDb, 'salary_sheets'),
+        where('year', '==', year),
+        where('month', '==', month)
+      )
+    );
+    const recSnap = await getDocs(
+      query(
+        collection(firestoreDb, 'salary_records'),
+        where('year', '==', year),
+        where('month', '==', month)
+      )
+    );
+
+    const refsToDelete = [
+      ...sheetsSnap.docs
+        .filter((d) => deptNum === 0 || Number(d.data().departmentId || 0) === deptNum || Number(d.data().departmentId || 0) === 0)
+        .map((d) => d.ref),
+      ...recSnap.docs
+        .filter((d) => deptNum === 0 || Number(d.data().departmentId || 0) === deptNum)
+        .map((d) => d.ref),
+    ];
+
+    const chunkSize = 400;
+    for (let i = 0; i < refsToDelete.length; i += chunkSize) {
+      const batch = writeBatch(firestoreDb);
+      for (const ref of refsToDelete.slice(i, i + chunkSize)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    await writeActivityLog({
+      user: currentUser,
+      action: 'চূড়ান্ত বেতন শিট পুনরায় খুলেছেন (Reopen)',
+      module: 'বেতন শিট',
+      recordId: `sheet_${year}_${month}_${deptNum}`,
+      newValue: `${year}-${String(month).padStart(2, '0')} (${refsToDelete.length} টি রেকর্ড)`,
+    });
+
+    return {
+      message: `${year} সালের ${month} মাসের চূড়ান্ত বেতন শিট পুনরায় সম্পাদনা ও লাইভ গণনার জন্য খোলা হয়েছে।`,
+      reopenedCount: refsToDelete.length,
+    };
+  }
+
   if (pathname === '/api/reports' && method === 'GET') {
+    assertPerm(currentUser, 'reports', 'view', 'আপনার রিপোর্ট দেখার অনুমতি নেই।');
     const year = Number(parsedUrl.searchParams.get('year')) || dhakaNow.year;
     const month = Number(parsedUrl.searchParams.get('month')) || dhakaNow.month;
 
@@ -3821,21 +4858,58 @@ export async function handleStandaloneApiRequest(
 
   // 13. Users & Roles (Cloud Firestore /users)
   if (pathname === '/api/users') {
+    if (method === 'GET') {
+      assertAnyPerm(
+        currentUser,
+        [
+          ['users', 'view'],
+          ['departments', 'view'],
+          ['departments', 'add'],
+          ['departments', 'edit'],
+        ],
+        'আপনার ইউজার তালিকা দেখার অনুমতি নেই।'
+      );
+    } else if (method === 'POST') {
+      assertPerm(currentUser, 'users', 'add', 'আপনার নতুন ইউজার তৈরি করার অনুমতি নেই।');
+    }
+
     const uSnap = await getDocs(collection(firestoreDb, 'users'));
+    const canViewFullUsers = hasPermission(currentUser, 'users', 'view');
     const rawUsers = uSnap.docs.map((d, i) => {
       const data = d.data();
-      const assignedIds = Array.isArray(data.assignedDepartmentIds)
-        ? data.assignedDepartmentIds.map(Number)
-        : [];
+      const rawEmail = String(data.email || '').trim().toLowerCase();
+      const rawRole = String(data.role || 'MANAGER').toUpperCase();
+      const normalizedRole: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' =
+        rawEmail === SUPER_ADMIN_EMAIL
+          ? 'SUPER_ADMIN'
+          : rawRole === 'ADMIN' || rawRole === 'SUPER_ADMIN'
+          ? 'ADMIN'
+          : 'MANAGER';
+      const assignedIds =
+        normalizedRole === 'MANAGER' && Array.isArray(data.assignedDepartmentIds)
+          ? data.assignedDepartmentIds.map(Number)
+          : [];
+      const resolvedPerms = resolveUserPermissions({
+        email: rawEmail,
+        role: normalizedRole,
+        rawPermissions: data.permissions,
+      });
       return {
         id: extractNumericId(d.id, i + 1),
         docId: d.id,
         uid: data.uid || d.id,
         name: data.name || '',
-        email: String(data.email || '').toLowerCase(),
-        role: String(data.role || 'MANAGER').toUpperCase(),
+        email: rawEmail,
+        role: normalizedRole,
         assignedDepartmentIds: assignedIds,
         assignedDepartmentNames: assignedIds.map((id: number) => deptMap[id]).filter(Boolean),
+        ...(canViewFullUsers
+          ? {
+              permissions: resolvedPerms,
+              permissionCount: countEnabledPermissions(resolvedPerms),
+              hasExplicitPermissions: Boolean(data.permissions),
+            }
+          : {}),
         status: data.status || 'ACTIVE',
         rawCreatedAt: data.createdAt,
         createdAt: formatTimestamp(data.createdAt),
@@ -3868,41 +4942,135 @@ export async function handleStandaloneApiRequest(
     }
 
     if (method === 'POST') {
-      const nextId = usersList.reduce((m, u) => Math.max(m, u.id), 0) + 1;
-      const docId = `user_${nextId}`;
-      const docRef = doc(firestoreDb, 'users', docId);
-      const assignedDepartmentIds = Array.isArray(body.assignedDepartmentIds)
-        ? body.assignedDepartmentIds.map(Number)
-        : [];
-      const cleanPassword = String(body.password || '123456').trim().slice(0, 128);
+      const cleanName = String(body.name || '').trim().slice(0, 200);
+      const cleanEmail = String(body.email || '').trim().toLowerCase().slice(0, 200);
+      const cleanPassword = String(body.password || '').trim().slice(0, 128);
+      if (!cleanName) {
+        throw new Error('ব্যবহারকারীর নাম প্রদান করা আবশ্যক।');
+      }
+      if (!cleanEmail || !cleanEmail.includes('@') || cleanEmail.length < 5) {
+        throw new Error('সঠিক ইমেইল ঠিকানা প্রদান করুন।');
+      }
+      if (cleanEmail === SUPER_ADMIN_EMAIL) {
+        throw new Error('নির্ধারিত সুপার অ্যাডমিন ইমেইল দিয়ে অতিরিক্ত ইউজার তৈরি করা যাবে না।');
+      }
+      if (cleanPassword.length < 6) {
+        throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+      }
+      const cleanRole = String(body.role || 'MANAGER').toUpperCase();
+      if (cleanRole === 'SUPER_ADMIN') {
+        throw new Error('সিস্টেমে শুধুমাত্র নির্ধারিত একটি সুপার অ্যাডমিন অ্যাকাউন্ট অনুমোদিত। Admin অথবা Manager রোল নির্বাচন করুন।');
+      }
+      if (!['ADMIN', 'MANAGER'].includes(cleanRole)) {
+        throw new Error('সঠিক রোল নির্বাচন করুন।');
+      }
+      if (usersList.some((u) => u.email === cleanEmail)) {
+        throw new Error('এই ইমেইল দিয়ে ইতিমধ্যেই একটি ইউজার অ্যাকাউন্ট রয়েছে।');
+      }
 
+      const assignedDepartmentIds =
+        cleanRole === 'MANAGER' && Array.isArray(body.assignedDepartmentIds)
+          ? Array.from(new Set(body.assignedDepartmentIds.map(Number).filter(Number.isFinite))).slice(0, 50)
+          : [];
+
+      // Explicit per-user permissions ONLY — role never grants permissions automatically.
+      const userPermissions = normalizePermissions(body.permissions);
+
+      let provisionedUid = '';
+      const tempAppName = `user_provision_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      let tempApp: any = null;
+      try {
+        tempApp = initializeApp(firebaseConfig, tempAppName);
+        const tempAuth = getAuth(tempApp);
+        try {
+          const cred = await createUserWithEmailAndPassword(tempAuth, cleanEmail, cleanPassword);
+          provisionedUid = cred.user.uid;
+        } catch (authErr: any) {
+          const code = String(authErr?.code || '');
+          if (code.includes('email-already-in-use')) {
+            throw new Error('এই ইমেইলটি ইতিমধ্যেই Firebase Authentication-এ নিবন্ধিত রয়েছে।');
+          }
+          if (code.includes('weak-password')) {
+            throw new Error('পাসওয়ার্ডটি খুবই দুর্বল। কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।');
+          }
+          if (code.includes('invalid-email')) {
+            throw new Error('সঠিক ইমেইল ঠিকানা প্রদান করুন।');
+          }
+          if (code.includes('operation-not-allowed')) {
+            throw new Error('Firebase Authentication-এ Email/Password লগইন চালু নেই।');
+          }
+          throw new Error(authErr?.message || 'Firebase Authentication-এ নতুন ইউজার তৈরি করা যায়নি।');
+        } finally {
+          await signOut(tempAuth).catch(() => {});
+        }
+      } finally {
+        if (tempApp) {
+          await deleteApp(tempApp).catch(() => {});
+        }
+      }
+
+      if (!provisionedUid) {
+        throw new Error('Firebase Authentication UID পাওয়া যায়নি। পুনরায় চেষ্টা করুন।');
+      }
+
+      const docRef = doc(firestoreDb, 'users', provisionedUid);
       const payload: Record<string, any> = {
-        uid: docId,
-        name: String(body.name).trim(),
-        email: String(body.email).trim().toLowerCase(),
-        role: String(body.role || 'MANAGER').toUpperCase(),
+        uid: provisionedUid,
+        name: cleanName,
+        email: cleanEmail,
+        role: cleanRole,
         assignedDepartmentIds,
-        status: String(body.status || 'ACTIVE').toUpperCase(),
-        passwordHint: cleanPassword,
+        permissions: userPermissions,
+        status:
+          String(body.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
       await setDoc(docRef, payload);
 
+      const enabledCount = countEnabledPermissions(userPermissions);
       await writeActivityLog({
         user: currentUser,
         action: 'নতুন ইউজার তৈরি করেছেন',
         module: 'ইউজার পারমিশন',
-        recordId: docId,
-        newValue: `${payload.name} (${payload.email})`,
+        recordId: provisionedUid,
+        newValue: `${payload.name} (${payload.email} · ${payload.role} · ${enabledCount} অ্যাকশন পারমিশন)`,
+      });
+      await writePermissionAuditLog({
+        actor: currentUser,
+        targetUid: provisionedUid,
+        targetName: payload.name,
+        targetEmail: payload.email,
+        changeType: 'USER_CREATED',
+        summary: `নতুন ইউজার তৈরি (${payload.role}) — সক্রিয় পারমিশন: ${enabledCount} টি`,
+        nextRole: payload.role,
       });
 
-      return { id: nextId, ...payload };
+      const nextId = usersList.reduce((m, u) => Math.max(m, u.id), 0) + 1;
+      return {
+        id: extractNumericId(provisionedUid, nextId),
+        docId: provisionedUid,
+        ...payload,
+        permissionCount: enabledCount,
+      };
     }
   }
 
   if (pathname.startsWith('/api/users/')) {
+    if (method === 'PUT') {
+      assertAnyPerm(
+        currentUser,
+        [
+          ['users', 'edit'],
+          ['users', 'disable'],
+        ],
+        'আপনার ইউজার বা পারমিশন সম্পাদনা করার অনুমতি নেই।'
+      );
+    } else if (method === 'DELETE') {
+      assertPerm(currentUser, 'users', 'disable', 'আপনার ইউজার মুছে ফেলার অনুমতি নেই।');
+    }
+
     const id = Number(pathname.split('/').pop());
     const uSnap = await getDocs(collection(firestoreDb, 'users'));
     const mappedDocs = ensureUniqueNumericIds(
@@ -3913,82 +5081,176 @@ export async function handleStandaloneApiRequest(
       }))
     );
     const targetDoc = mappedDocs.find((d) => d.id === id)?.docSnap;
-    const docId = targetDoc?.id || `user_${id}`;
+    if (!targetDoc || !targetDoc.exists()) {
+      throw new Error('ব্যবহারকারী খুঁজে পাওয়া যায়নি।');
+    }
+    const docId = targetDoc.id;
     const docRef = doc(firestoreDb, 'users', docId);
-    const existingData = targetDoc?.data() || {};
+    const existingData = targetDoc.data() || {};
+    const existingEmail = String(existingData.email || '').trim().toLowerCase();
+    const isTargetSuperAdmin = existingEmail === SUPER_ADMIN_EMAIL;
+    const isSelfTarget =
+      docId === currentUser.uid ||
+      (existingEmail && existingEmail === currentUser.email.toLowerCase());
 
     if (method === 'PUT') {
-      const assignedDepartmentIds = Array.isArray(body.assignedDepartmentIds)
-        ? body.assignedDepartmentIds.map(Number)
-        : existingData.assignedDepartmentIds || [];
+      if (isTargetSuperAdmin && !isSuperAdminUser(currentUser)) {
+        throw new Error('নির্ধারিত সুপার অ্যাডমিন অ্যাকাউন্ট পরিবর্তন করা যাবে না।');
+      }
+      if (isSelfTarget && !isSuperAdminUser(currentUser)) {
+        throw new Error('আপনি নিজের পারমিশন বা স্ট্যাটাস পরিবর্তন করতে পারবেন না।');
+      }
 
-      const nextEmail = String(body.email ?? existingData.email ?? '').trim().toLowerCase();
+      const cleanName = String(body.name ?? existingData.name ?? '').trim().slice(0, 200);
+      if (!cleanName) {
+        throw new Error('ব্যবহারকারীর নাম প্রদান করা আবশ্যক।');
+      }
+      const requestedEmail = String(body.email ?? existingEmail).trim().toLowerCase().slice(0, 200);
+      if (requestedEmail && existingEmail && requestedEmail !== existingEmail) {
+        throw new Error('বিদ্যমান ব্যবহারকারীর ইমেইল পরিবর্তন করা যাবে না। প্রয়োজনে নতুন ইউজার তৈরি করুন।');
+      }
+      const nextEmail = existingEmail || requestedEmail;
+      if (!nextEmail || !nextEmail.includes('@')) {
+        throw new Error('সঠিক ইমেইল ঠিকানা প্রদান করুন।');
+      }
+
+      const existingRole = String(existingData.role || 'MANAGER').toUpperCase();
+      const requestedRole = String(body.role ?? existingRole).toUpperCase();
+      if (!isTargetSuperAdmin && requestedRole === 'SUPER_ADMIN') {
+        throw new Error('শুধুমাত্র নির্ধারিত সুপার অ্যাডমিন অ্যাকাউন্টই Super Admin থাকতে পারবে।');
+      }
+      if (!['SUPER_ADMIN', 'ADMIN', 'MANAGER'].includes(requestedRole)) {
+        throw new Error('সঠিক রোল নির্বাচন করুন।');
+      }
+      const nextRole = isTargetSuperAdmin ? 'SUPER_ADMIN' : requestedRole;
+
+      const existingStatus = String(existingData.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+      const requestedStatus =
+        String(body.status ?? existingStatus).toUpperCase() === 'INACTIVE'
+          ? 'INACTIVE'
+          : 'ACTIVE';
+      if (isTargetSuperAdmin && requestedStatus !== 'ACTIVE') {
+        throw new Error('সুপার অ্যাডমিন অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না।');
+      }
+
+      const statusChanged = requestedStatus !== existingStatus;
+      const hasProfileOrPermFields =
+        body.permissions !== undefined ||
+        (body.name !== undefined && cleanName !== String(existingData.name || '').trim()) ||
+        (body.role !== undefined && nextRole !== existingRole) ||
+        body.assignedDepartmentIds !== undefined;
+
+      if (statusChanged) {
+        assertPerm(
+          currentUser,
+          'users',
+          'disable',
+          'আপনার ইউজার সক্রিয় বা নিষ্ক্রিয় করার অনুমতি নেই।'
+        );
+      }
+      if (hasProfileOrPermFields) {
+        assertPerm(
+          currentUser,
+          'users',
+          'edit',
+          'আপনার ইউজারের তথ্য ও পারমিশন সম্পাদনা করার অনুমতি নেই।'
+        );
+      }
+
+      const assignedDepartmentIds =
+        nextRole === 'MANAGER'
+          ? Array.isArray(body.assignedDepartmentIds)
+            ? Array.from(new Set(body.assignedDepartmentIds.map(Number).filter(Number.isFinite))).slice(0, 50)
+            : Array.isArray(existingData.assignedDepartmentIds)
+            ? existingData.assignedDepartmentIds.map(Number)
+            : []
+          : [];
+
+      const previousPermissions = resolveUserPermissions({
+        email: existingEmail,
+        role: existingRole as any,
+        rawPermissions: existingData.permissions,
+      });
+
+      const nextPermissions = isTargetSuperAdmin
+        ? createFullPermissions()
+        : body.permissions !== undefined
+        ? normalizePermissions(body.permissions)
+        : previousPermissions;
+
       const payload: Record<string, any> = {
-        uid: existingData.uid || docId,
-        name: String(body.name ?? existingData.name ?? '').trim(),
+        uid: String(existingData.uid || docId).slice(0, 128),
+        name: cleanName,
         email: nextEmail,
-        role: String(body.role ?? existingData.role ?? 'MANAGER').toUpperCase(),
+        role: nextRole,
         assignedDepartmentIds,
-        status: String(body.status ?? existingData.status ?? 'ACTIVE').toUpperCase(),
+        permissions: nextPermissions,
+        status: isTargetSuperAdmin ? 'ACTIVE' : requestedStatus,
         createdAt: existingData.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
 
-      if (body.newPassword || existingData.passwordHint) {
-        payload.passwordHint = String(body.newPassword || existingData.passwordHint)
-          .trim()
-          .slice(0, 128);
-      }
-
       await setDoc(docRef, payload);
 
-      // Sync any duplicate docs sharing this email (e.g. Firebase Auth UID doc + user_N)
-      if (nextEmail) {
-        const dupSnap = await getDocs(
-          query(collection(firestoreDb, 'users'), where('email', '==', nextEmail))
-        );
-        for (const dupDoc of dupSnap.docs) {
-          if (dupDoc.id === docId) continue;
-          const dupData = dupDoc.data();
-          await setDoc(doc(firestoreDb, 'users', dupDoc.id), {
-            uid: dupData.uid || dupDoc.id,
-            name: payload.name,
-            email: nextEmail,
-            role: payload.role,
-            assignedDepartmentIds,
-            status: payload.status,
-            ...(payload.passwordHint ? { passwordHint: payload.passwordHint } : {}),
-            createdAt: dupData.createdAt || serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
+      const permDiffs = diffPermissions(previousPermissions, nextPermissions);
+      const diffSummary = formatPermissionDiffSummary(previousPermissions, nextPermissions);
+      const auditSummaryParts: string[] = [];
+      if (statusChanged) {
+        auditSummaryParts.push(`স্ট্যাটাস: ${existingStatus} → ${payload.status}`);
       }
+      if (existingRole !== nextRole) {
+        auditSummaryParts.push(`রোল: ${existingRole} → ${nextRole}`);
+      }
+      if (permDiffs.length > 0) {
+        auditSummaryParts.push(diffSummary);
+      }
+      const finalSummary =
+        auditSummaryParts.length > 0
+          ? auditSummaryParts.join(' | ')
+          : 'প্রোফাইল তথ্য আপডেট করা হয়েছে';
 
       await writeActivityLog({
         user: currentUser,
-        action: 'ইউজার পারমিশন আপডেট করেছেন',
+        action: statusChanged && !hasProfileOrPermFields
+          ? `ইউজার স্ট্যাটাস পরিবর্তন (${payload.status})`
+          : 'ইউজার পারমিশন আপডেট করেছেন',
         module: 'ইউজার পারমিশন',
         recordId: docId,
-        newValue: `${payload.name} (${payload.role})`,
+        newValue: `${payload.name} (${payload.role} · ${payload.status}) — ${finalSummary.slice(0, 300)}`,
       });
 
-      return { id, ...payload };
+      if (statusChanged || permDiffs.length > 0 || existingRole !== nextRole) {
+        await writePermissionAuditLog({
+          actor: currentUser,
+          targetUid: docId,
+          targetName: payload.name,
+          targetEmail: payload.email,
+          changeType:
+            statusChanged && permDiffs.length === 0 ? 'STATUS_CHANGED' : 'PERMISSIONS_UPDATED',
+          summary: finalSummary,
+          previousRole: existingRole,
+          nextRole,
+          changedModules: permDiffs.map((d) => d.moduleLabel),
+        });
+      }
+
+      return {
+        id,
+        docId,
+        ...payload,
+        permissionCount: countEnabledPermissions(nextPermissions),
+      };
     }
 
     if (method === 'DELETE') {
-      if (currentUser.role !== 'SUPER_ADMIN') {
-        throw new Error('শুধুমাত্র সুপার অ্যাডমিন ইউজার মুছে ফেলতে পারবেন।');
-      }
-      const targetEmail = String(existingData.email || '').toLowerCase();
-      if (targetEmail && targetEmail === currentUser.email.toLowerCase()) {
-        throw new Error('আপনি নিজের লগইনকৃত সুপার অ্যাডমিন অ্যাকাউন্ট মুছে ফেলতে পারবেন না।');
+      if (isTargetSuperAdmin || isSelfTarget) {
+        throw new Error('নির্ধারিত সুপার অ্যাডমিন অ্যাকাউন্ট অথবা নিজের অ্যাকাউন্ট মুছে ফেলা যাবে না।');
       }
 
-      // Delete all matching user documents (by docId and by email if duplicated)
       await deleteDoc(docRef);
-      if (targetEmail) {
+      if (existingEmail) {
         const dupSnap = await getDocs(
-          query(collection(firestoreDb, 'users'), where('email', '==', targetEmail))
+          query(collection(firestoreDb, 'users'), where('email', '==', existingEmail))
         );
         for (const dupDoc of dupSnap.docs) {
           await deleteDoc(doc(firestoreDb, 'users', dupDoc.id));
@@ -4000,15 +5262,25 @@ export async function handleStandaloneApiRequest(
         action: 'ইউজার মুছে ফেলেছেন',
         module: 'ইউজার পারমিশন',
         recordId: docId,
-        previousValue: `${existingData.name || ''} (${targetEmail || docId})`,
+        previousValue: `${existingData.name || ''} (${existingEmail || docId})`,
+      });
+      await writePermissionAuditLog({
+        actor: currentUser,
+        targetUid: docId,
+        targetName: String(existingData.name || ''),
+        targetEmail: existingEmail || docId,
+        changeType: 'USER_DELETED',
+        summary: `ব্যবহারকারী অ্যাকাউন্ট মুছে ফেলা হয়েছে (${existingData.role || ''})`,
+        previousRole: String(existingData.role || ''),
       });
 
       return { message: 'ব্যবহারকারী সফলভাবে ফায়ারবেস থেকে মুছে ফেলা হয়েছে।' };
     }
   }
 
-  // 14. Activity Logs (Cloud Firestore /activity_logs)
+  // 14. Activity Logs & Permission Audit Logs
   if (pathname === '/api/activity-logs' && method === 'GET') {
+    assertPerm(currentUser, 'activity_logs', 'view', 'আপনার অ্যাক্টিভিটি লগ দেখার অনুমতি নেই।');
     const logsSnap = await getDocs(collection(firestoreDb, 'activity_logs'));
     return ensureUniqueNumericIds(
       logsSnap.docs.map((d, i) => {
@@ -4030,27 +5302,79 @@ export async function handleStandaloneApiRequest(
     ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  if (pathname === '/api/permission-audit-logs' && method === 'GET') {
+    assertAnyPerm(
+      currentUser,
+      [
+        ['activity_logs', 'view'],
+        ['users', 'view'],
+      ],
+      'আপনার পারমিশন পরিবর্তন ইতিহাস দেখার অনুমতি নেই।'
+    );
+    const snap = await getDocs(collection(firestoreDb, 'permission_audit_logs'));
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          docId: d.id,
+          actorUid: data.actorUid || '',
+          actorName: data.actorName || '',
+          actorEmail: data.actorEmail || '',
+          targetUid: data.targetUid || '',
+          targetName: data.targetName || '',
+          targetEmail: data.targetEmail || '',
+          changeType: data.changeType || 'PERMISSIONS_UPDATED',
+          summary: data.summary || '',
+          previousRole: data.previousRole || '',
+          nextRole: data.nextRole || '',
+          changedModules: Array.isArray(data.changedModules) ? data.changedModules : [],
+          createdAt: formatTimestamp(data.timestamp),
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
   // 15. Settings (Cloud Firestore /settings/company_config)
   if (pathname === '/api/settings') {
     if (method === 'GET') {
       return fetchFirestoreSettings();
     }
     if (method === 'PUT') {
+      assertPerm(currentUser, 'settings', 'edit', 'আপনার কোম্পানির সেটিংস পরিবর্তন করার অনুমতি নেই।');
       const docRef = doc(firestoreDb, 'settings', 'company_config');
       const current = await fetchFirestoreSettings();
+      const companyName = String(body.companyName ?? current.companyName).trim().slice(0, 200);
+      const companyAddress = String(body.companyAddress ?? current.companyAddress).trim().slice(0, 300);
+      const stdDays = Number(body.standardMonthDays ?? current.standardMonthDays);
+      if (!companyName) {
+        throw new Error('প্রতিষ্ঠানের নাম প্রদান করা আবশ্যক।');
+      }
+      if (!companyAddress) {
+        throw new Error('প্রতিষ্ঠানের ঠিকানা প্রদান করা আবশ্যক।');
+      }
+      if (!Number.isFinite(stdDays) || stdDays < 28 || stdDays > 31) {
+        throw new Error('মাসিক বেতন গণনার আদর্শ দিন ২৮ থেকে ৩১-এর মধ্যে হতে হবে।');
+      }
       const payload = {
-        companyName: String(body.companyName ?? current.companyName).trim(),
-        companyAddress: String(body.companyAddress ?? current.companyAddress).trim(),
-        companyPhone: String(body.companyPhone ?? current.companyPhone).trim(),
-        companyEmail: String(body.companyEmail ?? current.companyEmail).trim(),
-        standardMonthDays: Number(body.standardMonthDays ?? current.standardMonthDays),
+        companyName,
+        companyAddress,
+        companyPhone: String(body.companyPhone ?? current.companyPhone).trim().slice(0, 100),
+        companyEmail: String(body.companyEmail ?? current.companyEmail).trim().slice(0, 200),
+        standardMonthDays: Math.round(stdDays),
         fridayOvertimeEnabled: Boolean(
           body.fridayOvertimeEnabled ?? current.fridayOvertimeEnabled
         ),
-        updatedBy: currentUser.uid,
+        updatedBy: String(currentUser.uid).slice(0, 128),
         updatedAt: serverTimestamp(),
       };
       await setDoc(docRef, payload);
+      await writeActivityLog({
+        user: currentUser,
+        action: 'কোম্পানি সেটিংস আপডেট করেছেন',
+        module: 'সেটিংস',
+        recordId: 'company_config',
+        newValue: payload.companyName,
+      });
       return { id: 1, ...payload };
     }
   }
@@ -4061,33 +5385,65 @@ export async function handleStandaloneApiRequest(
       return fetchFirestoreIdCardSettings();
     }
     if (method === 'PUT') {
+      assertPerm(
+        currentUser,
+        'id_card',
+        'template_manage',
+        'আপনার আইডি কার্ড সেটিংস ও টেমপ্লেট পরিবর্তন করার অনুমতি নেই।'
+      );
       const docRef = doc(firestoreDb, 'id_card_settings', 'main_config');
       const current = await fetchFirestoreIdCardSettings();
+      const companyName = String(body.companyName ?? current.companyName).trim().slice(0, 200);
+      const companyEmail = String(body.companyEmail ?? current.companyEmail).trim().slice(0, 200);
+      const companyPhone = String(body.companyPhone ?? current.companyPhone).trim().slice(0, 100);
+      const validityYearsNum = Number(body.validityYears ?? current.validityYears ?? 5);
+
+      if (!companyName) {
+        throw new Error('প্রতিষ্ঠানের নাম প্রদান করা আবশ্যক।');
+      }
+      if (!companyEmail) {
+        throw new Error('কোম্পানির ইমেইল প্রদান করা আবশ্যক।');
+      }
+      if (!companyPhone) {
+        throw new Error('কোম্পানির ফোন নম্বর প্রদান করা আবশ্যক।');
+      }
+      if (!Number.isFinite(validityYearsNum) || validityYearsNum < 1 || validityYearsNum > 20) {
+        throw new Error('আইডি কার্ডের মেয়াদ ১ থেকে ২০ বছরের মধ্যে হতে হবে।');
+      }
+
       const payload = {
-        companyName: String(body.companyName ?? current.companyName).trim(),
-        companyLogo: String(body.companyLogo ?? current.companyLogo ?? ''),
-        companyEmail: String(body.companyEmail ?? current.companyEmail).trim(),
-        companyPhone: String(body.companyPhone ?? current.companyPhone).trim(),
-        facebookPage: String(body.facebookPage ?? current.facebookPage).trim(),
-        officeAddress: String(body.officeAddress ?? current.officeAddress).trim(),
-        termsAndConditions: Array.isArray(body.termsAndConditions)
+        companyName,
+        companyLogo: String(body.companyLogo ?? current.companyLogo ?? '').slice(0, 800000),
+        companyEmail,
+        companyPhone,
+        facebookPage: String(body.facebookPage ?? current.facebookPage).trim().slice(0, 200),
+        officeAddress: String(body.officeAddress ?? current.officeAddress).trim().slice(0, 400),
+        termsAndConditions: (Array.isArray(body.termsAndConditions)
           ? body.termsAndConditions
-          : current.termsAndConditions,
+          : current.termsAndConditions
+        )
+          .map((t: any) => String(t || '').trim())
+          .filter(Boolean)
+          .slice(0, 20),
         authorizedPersonName: String(
           body.authorizedPersonName ?? current.authorizedPersonName
-        ).trim(),
+        )
+          .trim()
+          .slice(0, 150),
         authorizedPersonDesignation: String(
           body.authorizedPersonDesignation ?? current.authorizedPersonDesignation
-        ).trim(),
+        )
+          .trim()
+          .slice(0, 150),
         authorizedSignatureUrl: String(
           body.authorizedSignatureUrl ?? current.authorizedSignatureUrl ?? ''
-        ),
-        signaturePosition: String(body.signaturePosition ?? current.signaturePosition ?? 'right'),
+        ).slice(0, 800000),
+        signaturePosition: String(body.signaturePosition ?? current.signaturePosition ?? 'right').slice(0, 40),
         signatureVisibility: Boolean(
           body.signatureVisibility ?? current.signatureVisibility ?? true
         ),
-        validityYears: Number(body.validityYears ?? current.validityYears ?? 5),
-        updatedBy: currentUser.uid,
+        validityYears: Math.round(validityYearsNum),
+        updatedBy: String(currentUser.uid).slice(0, 128),
         updatedAt: serverTimestamp(),
       };
       await setDoc(docRef, payload);

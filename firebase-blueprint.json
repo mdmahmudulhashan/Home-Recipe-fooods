@@ -6,15 +6,16 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
-        "name": { "type": "string", "maxLength": 120 },
-        "email": { "type": "string", "maxLength": 150 },
+        "name": { "type": "string", "maxLength": 200 },
+        "email": { "type": "string", "maxLength": 200 },
         "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "MANAGER"] },
-        "assignedDepartmentIds": { "type": "string", "maxLength": 500 },
+        "assignedDepartmentIds": { "type": "array", "items": { "type": "number" } },
         "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "permissions": { "type": "object", "description": "Granular module-action boolean permission map" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "name", "email", "role", "status"]
+      "required": ["uid", "name", "email", "role", "assignedDepartmentIds", "status"]
     },
     "Role": {
       "title": "Role",
@@ -202,8 +203,10 @@
         "date": { "type": "string", "maxLength": 20 },
         "amount": { "type": "number" },
         "reason": { "type": "string", "maxLength": 300 },
-        "remarks": { "type": "string", "maxLength": 300 },
-        "addedBy": { "type": "string", "maxLength": 120 },
+        "remarks": { "type": "string", "maxLength": 500 },
+        "approvalStatus": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "approvedByName": { "type": "string", "maxLength": 200 },
+        "addedBy": { "type": "string", "maxLength": 200 },
         "createdBy": { "type": "string", "maxLength": 128 },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -370,6 +373,50 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["batchId", "importedByUid", "importedByName", "totalRows", "createdCount"]
+    },
+    "EmployeeDocument": {
+      "title": "EmployeeDocument",
+      "description": "Uploaded employee document metadata and file reference",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "number" },
+        "employeeDocId": { "type": "string", "maxLength": 128 },
+        "departmentId": { "type": "number" },
+        "title": { "type": "string", "maxLength": 200 },
+        "docType": { "type": "string", "maxLength": 80 },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "fileUrl": { "type": "string", "maxLength": 900000 },
+        "storagePath": { "type": "string", "maxLength": 500 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "fileSize": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "uploadedByName": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "employeeDocId", "departmentId", "title", "docType", "fileName"]
+    },
+    "PermissionAuditLog": {
+      "title": "PermissionAuditLog",
+      "description": "Immutable audit trail for user permission, role, and status changes",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 200 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "maxLength": 200 },
+        "targetEmail": { "type": "string", "maxLength": 200 },
+        "changeType": { "type": "string", "enum": ["USER_CREATED", "PERMISSIONS_UPDATED", "STATUS_CHANGED", "USER_DELETED"] },
+        "summary": { "type": "string", "maxLength": 3500 },
+        "previousRole": { "type": "string", "maxLength": 40 },
+        "nextRole": { "type": "string", "maxLength": 40 },
+        "changedModules": { "type": "array", "items": { "type": "string" } },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "targetUid", "changeType", "summary", "timestamp"]
     }
   },
   "firestore": {
@@ -436,6 +483,14 @@
     "/bulk_import_logs/{logId}": {
       "schema": { "$ref": "#/entities/BulkImportLog" },
       "description": "Super Admin bulk import execution audit logs"
+    },
+    "/employee_documents/{docId}": {
+      "schema": { "$ref": "#/entities/EmployeeDocument" },
+      "description": "Uploaded employee documents and metadata"
+    },
+    "/permission_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PermissionAuditLog" },
+      "description": "Immutable permission change audit logs"
     }
   }
 }

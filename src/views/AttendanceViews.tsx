@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Plus, Edit2, Trash2, X, Calendar } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 import { BENGALI_MONTHS, formatTaka, getLeaveTypeLabel } from '../utils/formatters.ts';
 import { calculateLeaveDaysCount, getDatesBetween, isFridayDate } from '../shared/salaryEngine.ts';
 import {
@@ -25,7 +26,23 @@ interface AttendanceProps {
 
 export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showToast }) => {
   const { apiFetch, user } = useAuth();
-  const isManager = user?.role === 'MANAGER';
+  const canAddLeave = hasAnyPermission(user, [
+    ['leaves', 'add'],
+    ['attendance', 'add'],
+  ]);
+  const canEditLeave = hasAnyPermission(user, [
+    ['leaves', 'edit'],
+    ['attendance', 'edit'],
+  ]);
+  const canDeleteLeave = hasAnyPermission(user, [
+    ['leaves', 'delete'],
+    ['attendance', 'delete'],
+  ]);
+  const canApproveLeave = hasAnyPermission(user, [
+    ['leaves', 'approve'],
+    ['attendance', 'approve'],
+  ]);
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
 
   const [leavesList, setLeavesList] = useState<any[]>([]);
   const [employeesList, setEmployeesList] = useState<any[]>([]);
@@ -49,6 +66,9 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
   const [endDate, setEndDate] = useState(initialDhakaToday);
   const [reason, setReason] = useState('');
   const [status, setStatus] = useState('Approved');
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
 
   const loadData = async () => {
@@ -90,24 +110,47 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setModalError('');
     if (!editingId && !employeeId) {
-      showToast('অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।', 'error');
+      const msg = 'অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
       return;
     }
-    if (startDate && endDate && endDate < startDate) {
-      showToast('শেষ তারিখ শুরুর তারিখের পূর্বে হতে পারবে না।', 'error');
+    if (!startDate || !endDate) {
+      const msg = 'শুরুর এবং শেষ তারিখ নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
       return;
     }
+    if (endDate < startDate) {
+      const msg = 'শেষ তারিখ শুরুর তারিখের পূর্বে হতে পারবে না।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      const msg = 'অনুগ্রহ করে ছুটির কারণ লিখুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    setSubmitting(true);
     try {
       if (editingId) {
-        await leaveService.update(apiFetch, editingId, {
+        const payload: any = {
           leaveType,
           isPaid,
           startDate,
           endDate,
-          reason,
-          status,
-        });
+          reason: trimmedReason,
+        };
+        if (canApproveLeave) {
+          payload.status = status;
+        }
+        await leaveService.update(apiFetch, editingId, payload);
         showToast('ছুটির তথ্য আপডেট করা হয়েছে।');
       } else {
         await leaveService.create(apiFetch, {
@@ -116,28 +159,35 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
           isPaid,
           startDate,
           endDate,
-          reason,
-          status,
+          reason: trimmedReason,
+          status: canApproveLeave ? status : 'Pending',
         });
         showToast('নতুন ছুটির রেকর্ড সংরক্ষণ করা হয়েছে।');
       }
       setModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      const msg = err?.message || 'ছুটির রেকর্ড সংরক্ষণ করতে সমস্যা হয়েছে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await leaveService.remove(apiFetch, deleteTarget.id);
       showToast('ছুটির রেকর্ড মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await loadData();
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'ছুটির রেকর্ড মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -148,25 +198,28 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">ছুটি ব্যবস্থাপনা (Leave Management)</h2>
           </div>
-          <button
-            onClick={() => {
-              const firstActive =
-                employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
-              setEditingId(null);
-              setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
-              setLeaveType('Casual');
-              setIsPaid(true);
-              setStartDate(todayStr);
-              setEndDate(todayStr);
-              setReason('');
-              setStatus('Approved');
-              setModalOpen(true);
-            }}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>ছুটি যোগ করুন</span>
-          </button>
+          {canAddLeave && (
+            <button
+              onClick={() => {
+                const firstActive =
+                  employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
+                setEditingId(null);
+                setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
+                setLeaveType('Casual');
+                setIsPaid(true);
+                setStartDate(todayStr);
+                setEndDate(todayStr);
+                setReason('');
+                setStatus(canApproveLeave ? 'Approved' : 'Pending');
+                setModalError('');
+                setModalOpen(true);
+              }}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ছুটি যোগ করুন</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
@@ -242,19 +295,25 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                   <th className="py-3 px-4">কারণ</th>
                   <th className="py-3 px-4">স্ট্যাটাস</th>
                   <th className="py-3 px-4">যুক্ত করেছেন</th>
-                  {!isManager && <th className="py-3 px-4 text-right">অ্যাকশন</th>}
+                  {(canEditLeave || canDeleteLeave) && (
+                    <th className="py-3 px-4 text-right">অ্যাকশন</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
                 {filteredLeaves.map((lv) => (
                   <tr key={lv.id} className="hover:bg-[#FAF9F6] transition-colors">
                     <td className="py-3 px-4">
-                      <button
-                        onClick={() => onSelectEmployee(lv.employeeId)}
-                        className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                      >
-                        {lv.employeeName}
-                      </button>
+                      {canViewProfile ? (
+                        <button
+                          onClick={() => onSelectEmployee(lv.employeeId)}
+                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                        >
+                          {lv.employeeName}
+                        </button>
+                      ) : (
+                        <div className="font-semibold text-[#1C1917]">{lv.employeeName}</div>
+                      )}
                       <div className="text-[11px] font-mono-num text-[#78716C]">
                         {lv.employeeCode}
                       </div>
@@ -290,31 +349,36 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs text-[#57534E]">{lv.addedByName}</td>
-                    {!isManager && (
+                    {(canEditLeave || canDeleteLeave) && (
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => {
-                              setEditingId(lv.id);
-                              setEmployeeId(String(lv.employeeId));
-                              setLeaveType(lv.leaveType);
-                              setIsPaid(lv.isPaid);
-                              setStartDate(lv.startDate);
-                              setEndDate(lv.endDate);
-                              setReason(lv.reason);
-                              setStatus(lv.status);
-                              setModalOpen(true);
-                            }}
-                            className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteTarget(lv)}
-                            className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {canEditLeave && (
+                            <button
+                              onClick={() => {
+                                setEditingId(lv.id);
+                                setEmployeeId(String(lv.employeeId));
+                                setLeaveType(lv.leaveType);
+                                setIsPaid(lv.isPaid);
+                                setStartDate(lv.startDate);
+                                setEndDate(lv.endDate);
+                                setReason(lv.reason);
+                                setStatus(lv.status);
+                                setModalError('');
+                                setModalOpen(true);
+                              }}
+                              className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDeleteLeave && (
+                            <button
+                              onClick={() => setDeleteTarget(lv)}
+                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     )}
@@ -338,6 +402,11 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
+              {modalError && (
+                <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-lg font-medium">
+                  {modalError}
+                </div>
+              )}
               {!editingId && (
                 <div>
                   <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
@@ -426,32 +495,40 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                 />
               </div>
 
-              <div>
-                <label className="block font-semibold text-[#1C1917] mb-1">স্ট্যাটাস</label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
-                >
-                  <option value="Approved">Approved (অনুমোদিত)</option>
-                  <option value="Pending">Pending (অপেক্ষমাণ)</option>
-                  <option value="Rejected">Rejected (বাতিল)</option>
-                </select>
-              </div>
+              {canApproveLeave ? (
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">স্ট্যাটাস</label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
+                  >
+                    <option value="Approved">Approved (অনুমোদিত)</option>
+                    <option value="Pending">Pending (অপেক্ষমাণ)</option>
+                    <option value="Rejected">Rejected (বাতিল)</option>
+                  </select>
+                </div>
+              ) : (
+                <div className="text-[11px] text-[#57534E] bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg px-3 py-2">
+                  ছুটির আবেদনটি <strong className="text-[#B45309]">Pending (অপেক্ষমাণ)</strong> অবস্থায় সংরক্ষিত হবে; অনুমোদনের অনুমতিপ্রাপ্ত ব্যবহারকারী পরে এটি অনুমোদন করতে পারবেন।
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg disabled:opacity-50"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
+                  disabled={submitting}
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
-                  সংরক্ষণ করুন
+                  {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -462,7 +539,10 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         message="আপনি কি নিশ্চিতভাবে এই ছুটির রেকর্ডটি মুছে ফেলতে চান?"
-        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
         onConfirm={handleDelete}
       />
     </div>
@@ -471,7 +551,24 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
 export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showToast }) => {
   const { apiFetch, user } = useAuth();
-  const isManager = user?.role === 'MANAGER';
+  const canAddAbsence = hasAnyPermission(user, [
+    ['absences', 'add'],
+    ['attendance', 'add'],
+  ]);
+  const canEditAbsence = hasAnyPermission(user, [
+    ['absences', 'edit'],
+    ['attendance', 'edit'],
+  ]);
+  const canDeleteAbsence = hasAnyPermission(user, [
+    ['absences', 'delete'],
+    ['attendance', 'delete'],
+  ]);
+  const canViewProfile = hasPermission(user, 'employee_profile', 'view');
+  const canViewSalaryMeta = hasAnyPermission(user, [
+    ['salary_management', 'view'],
+    ['salary_sheet', 'view'],
+    ['employees', 'edit'],
+  ]);
   const dhakaNow = getDhakaNowParts();
 
   const [absencesList, setAbsencesList] = useState<any[]>([]);
@@ -496,6 +593,9 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
   const [date, setDate] = useState(dhakaNow.ymd);
   const [endDate, setEndDate] = useState(dhakaNow.ymd);
   const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
 
   const loadMonthlySummary = async (yr = summaryYear, mo = summaryMonth, dept = deptFilter) => {
@@ -565,49 +665,89 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setModalError('');
     if (!editingId && !employeeId) {
-      showToast('অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।', 'error');
+      const msg = 'অনুগ্রহ করে একজন কর্মচারী নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
       return;
     }
-    if (!editingId && date && endDate && endDate < date) {
-      showToast('শেষ তারিখ শুরুর তারিখের পূর্বে হতে পারবে না।', 'error');
+    if (!date) {
+      const msg = 'অনুগ্রহ করে অনুপস্থিতির তারিখ নির্বাচন করুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
       return;
     }
+    if (!editingId && endDate && endDate < date) {
+      const msg = 'শেষ তারিখ শুরুর তারিখের পূর্বে হতে পারবে না।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      const msg = 'অনুগ্রহ করে অনুপস্থিতির কারণ লিখুন।';
+      setModalError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    setSubmitting(true);
     try {
+      const savedStart = date;
+      const [savedYr, savedMo] = savedStart.split('-').map(Number);
       if (editingId) {
-        await absenceService.update(apiFetch, editingId, { date, reason });
+        await absenceService.update(apiFetch, editingId, { date: savedStart, reason: trimmedReason });
         showToast('অনুপস্থিতির রেকর্ড আপডেট করা হয়েছে।');
       } else {
         await absenceService.create(apiFetch, {
           employeeId: Number(employeeId),
-          date,
-          startDate: date,
-          endDate: endDate || date,
-          reason: reason || 'অনুপস্থিত',
+          date: savedStart,
+          startDate: savedStart,
+          endDate: endDate || savedStart,
+          reason: trimmedReason,
         });
         showToast(
           computedAbsenceDays > 1
             ? `টানা ${computedAbsenceDays} দিনের অনুপস্থিতি সফলভাবে লিপিবদ্ধ করা হয়েছে।`
             : 'অনুপস্থিতি সফলভাবে লিপিবদ্ধ করা হয়েছে।'
         );
+        setViewSection('RECORDS');
+      }
+      if (dateFilter && dateFilter !== savedStart) {
+        setDateFilter('');
+      }
+      if (savedYr && savedMo) {
+        if (savedYr !== summaryYear) setSummaryYear(savedYr);
+        if (savedMo !== summaryMonth) setSummaryMonth(savedMo);
       }
       setModalOpen(false);
-      await Promise.all([loadData(), loadMonthlySummary()]);
+      await Promise.all([
+        loadData(),
+        loadMonthlySummary(savedYr || summaryYear, savedMo || summaryMonth, deptFilter),
+      ]);
     } catch (err: any) {
-      showToast(err.message, 'error');
+      const msg = err?.message || 'অনুপস্থিতি রেকর্ড সংরক্ষণ করতে সমস্যা হয়েছে।';
+      setModalError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await absenceService.remove(apiFetch, deleteTarget.id);
       showToast('অনুপস্থিতির রেকর্ড মুছে ফেলা হয়েছে।');
       setDeleteTarget(null);
       await Promise.all([loadData(), loadMonthlySummary()]);
     } catch (err: any) {
-      showToast(err.message, 'error');
+      showToast(err?.message || 'অনুপস্থিতির রেকর্ড মুছে ফেলতে সমস্যা হয়েছে।', 'error');
       setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -620,23 +760,26 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
               উপস্থিতি ও অনুপস্থিতি ব্যবস্থাপনা (Attendance & Absence)
             </h2>
           </div>
-          <button
-            onClick={() => {
-              const today = getDhakaTodayYMD();
-              const firstActive =
-                employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
-              setEditingId(null);
-              setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
-              setDate(today);
-              setEndDate(today);
-              setReason('ব্যক্তিগত কারণে অনুপস্থিত');
-              setModalOpen(true);
-            }}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>অনুপস্থিতি যুক্ত করুন</span>
-          </button>
+          {canAddAbsence && (
+            <button
+              onClick={() => {
+                const today = getDhakaTodayYMD();
+                const firstActive =
+                  employeesList.find((e) => e.employmentStatus === 'Active') || employeesList[0];
+                setEditingId(null);
+                setEmployeeId(firstActive?.id ? String(firstActive.id) : '');
+                setDate(today);
+                setEndDate(today);
+                setReason('ব্যক্তিগত কারণে অনুপস্থিত');
+                setModalError('');
+                setModalOpen(true);
+              }}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#0F3F22] rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors self-start sm:self-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>অনুপস্থিতি যুক্ত করুন</span>
+            </button>
+          )}
         </div>
 
         {/* Sub-view Switcher & Month/Year Picker */}
@@ -748,7 +891,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
         year={summaryYear}
         month={summaryMonth}
         rows={filteredMonthlyRows}
-        showOvertimePay={!isManager}
+        showOvertimePay={canViewSalaryMeta}
       />
 
       {/* Per-Employee Monthly Attendance & Friday Duty Table */}
@@ -777,9 +920,9 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                     <th className="py-3 px-2.5 text-center">ছুটি</th>
                     <th className="py-3 px-2.5 text-center">শুক্র ডিউটি</th>
                     <th className="py-3 px-2.5 text-center">শুক্র অনুপস্থিত</th>
-                    {!isManager && <th className="py-3 px-2.5 text-center">শুক্র নীতি</th>}
+                    {canViewSalaryMeta && <th className="py-3 px-2.5 text-center">শুক্র নীতি</th>}
                     <th className="py-3 px-2.5 text-center">শুক্র অতিরিক্ত দিন</th>
-                    {!isManager && (
+                    {canViewSalaryMeta && (
                       <th className="py-3 px-3 text-right">শুক্রবার অতিরিক্ত বেতন</th>
                     )}
                   </tr>
@@ -788,12 +931,16 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                   {filteredMonthlyRows.map((row) => (
                     <tr key={row.employeeId} className="hover:bg-[#FAF9F6] transition-colors">
                       <td className="py-3 px-3 font-sans">
-                        <button
-                          onClick={() => onSelectEmployee(row.employeeId)}
-                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                        >
-                          {row.fullName}
-                        </button>
+                        {canViewProfile ? (
+                          <button
+                            onClick={() => onSelectEmployee(row.employeeId)}
+                            className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                          >
+                            {row.fullName}
+                          </button>
+                        ) : (
+                          <div className="font-semibold text-[#1C1917]">{row.fullName}</div>
+                        )}
                         <div className="text-[11px] font-mono-num text-[#78716C]">
                           {row.employeeCode}
                         </div>
@@ -817,7 +964,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                       <td className="py-3 px-2.5 text-center text-[#78716C]">
                         {row.fridayNotWorkedDays}
                       </td>
-                      {!isManager && (
+                      {canViewSalaryMeta && (
                         <td className="py-3 px-2.5 text-center font-sans">
                           {row.fridayBonusEligible === true ? (
                             <span className="font-semibold text-[#15803D]">হ্যাঁ</span>
@@ -831,7 +978,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                       <td className="py-3 px-2.5 text-center font-bold text-[#14532D]">
                         {row.fridayExtraPayableDays ?? row.approvedAdditionalDutyDays}
                       </td>
-                      {!isManager && (
+                      {canViewSalaryMeta && (
                         <td className="py-3 px-3 text-right font-semibold text-[#14532D]">
                           {formatTaka(row.overtimePay)}
                         </td>
@@ -865,7 +1012,9 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                   <th className="py-3 px-4">কারণ</th>
                   <th className="py-3 px-4">যুক্ত করেছেন</th>
                   <th className="py-3 px-4">সময়</th>
-                  {!isManager && <th className="py-3 px-4 text-right">অ্যাকশন</th>}
+                  {(canEditAbsence || canDeleteAbsence) && (
+                    <th className="py-3 px-4 text-right">অ্যাকশন</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
@@ -874,12 +1023,16 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                   return (
                     <tr key={ab.id} className="hover:bg-[#FAF9F6] transition-colors">
                       <td className="py-3 px-4">
-                        <button
-                          onClick={() => onSelectEmployee(ab.employeeId)}
-                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                        >
-                          {ab.employeeName}
-                        </button>
+                        {canViewProfile ? (
+                          <button
+                            onClick={() => onSelectEmployee(ab.employeeId)}
+                            className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                          >
+                            {ab.employeeName}
+                          </button>
+                        ) : (
+                          <div className="font-semibold text-[#1C1917]">{ab.employeeName}</div>
+                        )}
                         <div className="text-[11px] font-mono-num text-[#78716C]">
                           {ab.employeeCode}
                         </div>
@@ -906,28 +1059,33 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                           ? new Date(ab.createdAt).toLocaleString('bn-BD')
                           : '-'}
                       </td>
-                      {!isManager && (
+                      {(canEditAbsence || canDeleteAbsence) && (
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            <button
-                              onClick={() => {
-                                setEditingId(ab.id);
-                                setEmployeeId(String(ab.employeeId));
-                                setDate(ab.date);
-                                setEndDate(ab.date);
-                                setReason(ab.reason);
-                                setModalOpen(true);
-                              }}
-                              className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
-                            >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => setDeleteTarget(ab)}
-                              className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {canEditAbsence && (
+                              <button
+                                onClick={() => {
+                                  setEditingId(ab.id);
+                                  setEmployeeId(String(ab.employeeId));
+                                  setDate(ab.date);
+                                  setEndDate(ab.date);
+                                  setReason(ab.reason);
+                                  setModalError('');
+                                  setModalOpen(true);
+                                }}
+                                className="p-1.5 text-[#57534E] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-md transition-colors"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canDeleteAbsence && (
+                              <button
+                                onClick={() => setDeleteTarget(ab)}
+                                className="p-1.5 text-[#57534E] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       )}
@@ -953,6 +1111,11 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4 mt-4 text-xs">
+              {modalError && (
+                <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-lg font-medium">
+                  {modalError}
+                </div>
+              )}
               {!editingId && (
                 <div>
                   <label className="block font-semibold text-[#1C1917] mb-1">কর্মচারী *</label>
@@ -1054,16 +1217,18 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg"
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg disabled:opacity-50"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg"
+                  disabled={submitting}
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50"
                 >
-                  সংরক্ষণ করুন
+                  {submitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
               </div>
             </form>
@@ -1074,7 +1239,10 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         message="আপনি কি নিশ্চিতভাবে এই অনুপস্থিতির রেকর্ডটি মুছে ফেলতে চান?"
-        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
         onConfirm={handleDelete}
       />
     </div>

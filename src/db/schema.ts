@@ -19,6 +19,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   role: text('role').notNull().default('MANAGER'), // 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER'
   assignedDepartmentIds: text('assigned_department_ids').notNull().default('[]'), // JSON stringified array of department IDs
+  permissions: text('permissions'), // JSON stringified UserPermissions object
   status: text('status').notNull().default('ACTIVE'), // 'ACTIVE' | 'INACTIVE'
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
