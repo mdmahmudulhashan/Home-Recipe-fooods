@@ -512,7 +512,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4 overflow-y-auto">
-      <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-4xl w-full max-h-[90vh] flex flex-col shadow-lg overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] bg-[#FAF9F6]">
           <div>
@@ -1036,7 +1036,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             <label className="block font-semibold text-slate-700 mb-1">শাখা / লোকেশন</label>
                             <input
                               type="text"
-                              placeholder="যেমন: ২নং গেট / অক্সিজেন"
+                              placeholder="কর্মস্থল / শাখার নাম"
                               value={editForm.branchName}
                               onChange={(e) => setEditForm({ ...editForm, branchName: e.target.value })}
                               className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
@@ -1179,7 +1179,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             {editForm.hasOfficialEmployeeNumber && (
                               <input
                                 type="text"
-                                placeholder="যেমন: 3 বা 19"
+                                placeholder="কর্মচারী নম্বর লিখুন"
                                 value={editForm.officialEmployeeNumber}
                                 onChange={(e) =>
                                   setEditForm({
@@ -1535,7 +1535,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                     </div>
 
                     {/* Future Biometric Attendance Readiness Summary */}
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <h4 className="text-xs font-bold text-slate-800 flex items-center gap-2">
                           <Fingerprint className="w-4 h-4 text-emerald-700" />
@@ -1581,7 +1581,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
 
                     {/* Previous Employment Tenures History Table */}
                     {parsedRehireHistory.length > 0 && (
-                      <div className="border border-slate-200 rounded-xl overflow-hidden mt-4">
+                      <div className="border border-slate-200 rounded-lg overflow-hidden mt-4">
                         <div className="bg-slate-50 px-4 py-2.5 font-bold text-slate-800 text-xs border-b border-slate-200 flex items-center gap-2">
                           <Clock className="w-4 h-4 text-emerald-700" />
                           <span>পূর্ববর্তী চাকুরির ইতিহাস ও কর্মমেয়াদ (Previous Employment Tenures)</span>
@@ -2245,7 +2245,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             required
                             value={docTitle}
                             onChange={(e) => setDocTitle(e.target.value)}
-                            placeholder="যেমন: জাতীয় পরিচয়পত্র কপি"
+                            placeholder="নথির শিরোনাম লিখুন"
                             className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white"
                           />
                         </div>

@@ -1008,7 +1008,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
       {/* Print Preview Modal (Legal Paper — 8.5in x 14in Landscape) */}
       {previewOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/50 p-2 sm:p-4 no-print overflow-y-auto">
-          <div className="bg-white border border-[#D6D3D1] rounded-xl max-w-[1340px] w-full max-h-[94vh] flex flex-col shadow-md overflow-hidden">
+          <div className="bg-white border border-[#D6D3D1] rounded-lg max-w-[1340px] w-full max-h-[94vh] flex flex-col overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-[#14532D] text-white">
               <div>
                 <h3 className="text-sm font-bold">

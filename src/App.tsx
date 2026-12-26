@@ -39,6 +39,9 @@ import {
   SettingsView,
 } from './views/AdminViews.tsx';
 import { EmployeeProfileModal } from './components/EmployeeProfileModal.tsx';
+import { PWAInstallButton } from './components/PWAInstallButton.tsx';
+import { OfflineIndicator } from './components/OfflineIndicator.tsx';
+import { PWAUpdateBanner } from './components/PWAUpdateBanner.tsx';
 import { getRoleLabel } from './utils/formatters.ts';
 import { hasPermission, hasAnyPermission } from './shared/permissions.ts';
 
@@ -300,13 +303,16 @@ const MainAppShell: React.FC = () => {
           <div className="text-[11px] text-emerald-100/75 truncate mt-0.5">
             {getRoleLabel(user.role)}
           </div>
-          <button
-            onClick={logout}
-            className="mt-3 w-full py-2 px-3 bg-white/10 hover:bg-[#B91C1C] text-white rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 border border-white/15 hover:border-transparent"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>লগআউট (Logout)</span>
-          </button>
+          <div className="mt-3 space-y-2">
+            <PWAInstallButton variant="sidebar" />
+            <button
+              onClick={logout}
+              className="w-full py-2 px-3 bg-white/10 hover:bg-[#B91C1C] text-white rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 border border-white/15 hover:border-transparent"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>লগআউট</span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -347,7 +353,8 @@ const MainAppShell: React.FC = () => {
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-white/15">
+            <div className="p-4 border-t border-white/15 space-y-2">
+              <PWAInstallButton variant="sidebar" />
               <button
                 onClick={logout}
                 className="w-full py-2 px-3 bg-[#B91C1C] text-white rounded-lg text-xs font-medium flex items-center justify-center gap-2"
@@ -450,7 +457,8 @@ const MainAppShell: React.FC = () => {
           </nav>
 
           {/* Zone 3: Primary Account Action */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <PWAInstallButton variant="topbar" />
             <span className="hidden sm:inline text-xs text-[#57534E]">
               {user.name} · <span className="text-[#1C1917] font-medium">{getRoleLabel(user.role)}</span>
             </span>
@@ -465,7 +473,7 @@ const MainAppShell: React.FC = () => {
 
         {/* Toast Notification */}
         {toast && (
-          <div className="fixed bottom-5 right-5 z-50 max-w-sm bg-[#1C1917] text-white px-4 py-3 rounded-lg shadow-md border border-[#3F3F46] flex items-center gap-3 text-xs no-print">
+          <div className="fixed bottom-5 right-5 z-50 max-w-sm bg-[#1C1917] text-white px-4 py-3 rounded-lg border border-[#3F3F46] flex items-center gap-3 text-xs no-print">
             {toast.type === 'success' ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             ) : (
@@ -607,6 +615,8 @@ export default function App() {
   return (
     <AuthProvider>
       <MainAppShell />
+      <OfflineIndicator />
+      <PWAUpdateBanner />
     </AuthProvider>
   );
 }

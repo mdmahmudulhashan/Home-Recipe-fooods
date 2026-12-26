@@ -2,32 +2,207 @@ import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { IdCardEmployeeData } from '../components/IdCardPreview.tsx';
 
-// Standard CR80 Card Dimensions in millimeters
+// Standard CR80 Card Dimensions in millimeters (Portrait)
 export const CR80_WIDTH_MM = 54;
 export const CR80_HEIGHT_MM = 85.6;
 
+// A4 Landscape Sheet Geometry (Exact millimeter constants shared by Print, Preview & PDF)
+export const A4_LANDSCAPE_W_MM = 297;
+export const A4_LANDSCAPE_H_MM = 210;
+export const A4_COLS = 5;
+export const CARDS_PER_A4_LANDSCAPE_PAGE = A4_COLS; // 5 employees per page (5 Back + 5 Front)
+export const A4_COL_GAP_MM = 2.5; // 5*54 + 4*2.5 = 280mm
+export const A4_ROW_GAP_MM = 12; // 2*85.6 + 12 = 183.2mm
+export const A4_MARGIN_X_MM = (A4_LANDSCAPE_W_MM - (A4_COLS * CR80_WIDTH_MM + (A4_COLS - 1) * A4_COL_GAP_MM)) / 2; // 8.5mm
+export const A4_MARGIN_Y_MM = (A4_LANDSCAPE_H_MM - (2 * CR80_HEIGHT_MM + A4_ROW_GAP_MM)) / 2; // 13.4mm
+export const A4_CENTER_FOLD_Y_MM = A4_LANDSCAPE_H_MM / 2; // 105mm (exact midpoint)
+
+export function getTotalA4LandscapePages(employeeCount: number): number {
+  if (employeeCount <= 0) return 0;
+  return Math.ceil(employeeCount / CARDS_PER_A4_LANDSCAPE_PAGE);
+}
+
 /**
- * Captures an HTML element into a lossless, high-DPI PNG data URL using html-to-image.
- * We strictly use PNG (never JPEG) to prevent lossy Discrete Cosine Transform (DCT)
- * edge ringing artifacts, which appear as black/dark separator lines on card borders.
+ * Waits until Bangla/English web fonts and all <img> elements in a container
+ * are fully loaded and decoded before starting Print or PDF capture.
+ */
+export async function ensurePrintFontsAndImagesReady(
+  container?: HTMLElement | null
+): Promise<void> {
+  if (typeof document !== 'undefined' && document.fonts) {
+    try {
+      await Promise.allSettled([
+        document.fonts.load('400 14px "Hind Siliguri"'),
+        document.fonts.load('500 14px "Hind Siliguri"'),
+        document.fonts.load('600 14px "Hind Siliguri"'),
+        document.fonts.load('700 16px "Hind Siliguri"'),
+        document.fonts.load('400 14px "Noto Sans Bengali"'),
+        document.fonts.load('600 14px "Noto Sans Bengali"'),
+        document.fonts.load('700 16px "Noto Sans Bengali"'),
+        document.fonts.load('400 12px "Inter"'),
+        document.fonts.load('500 12px "Inter"'),
+        document.fonts.load('600 12px "Inter"'),
+        document.fonts.load('700 12px "Inter"'),
+      ]);
+      await document.fonts.ready;
+    } catch {
+      // Proceed gracefully if browser blocks explicit font loading
+    }
+  }
+
+  if (container) {
+    const imgs = Array.from(container.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map(async (img) => {
+        if (!img.complete) {
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              img.removeEventListener('load', done);
+              img.removeEventListener('error', done);
+              resolve();
+            };
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+            window.setTimeout(done, 4000);
+          });
+        }
+        if (typeof img.decode === 'function') {
+          try {
+            await img.decode();
+          } catch {
+            // Ignore decode errors on placeholder/broken external URLs
+          }
+        }
+      })
+    );
+  }
+}
+
+/**
+ * Captures an HTML element into a lossless, high-DPI PNG data URL.
+ * Attempts font embedding first for accurate Hind Siliguri/Inter shaping,
+ * falling back cleanly to skipFonts: true if CORS restricts cssRules.
  */
 export async function captureElementToImageData(element: HTMLElement): Promise<string> {
-  const options = {
-    pixelRatio: 2.5, // 2.5x high-res DPI (crisp 300+ DPI equivalent for print)
-    backgroundColor: '#FFF9EF', // Match Ivory background, never black
+  const baseOptions = {
+    pixelRatio: 3, // High-resolution 3x DPI for razor-sharp print & PDF text/QR
+    backgroundColor: '#FFFFFF',
     cacheBust: false,
-    skipFonts: true, // Prevents SecurityError on remote Google Fonts cssRules
-    fontEmbedCSS: '',
     imagePlaceholder:
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
   };
 
-  return await toPng(element, options);
+  try {
+    return await toPng(element, {
+      ...baseOptions,
+      skipFonts: false,
+    });
+  } catch {
+    return await toPng(element, {
+      ...baseOptions,
+      skipFonts: true,
+      fontEmbedCSS: '',
+    });
+  }
 }
 
 /**
- * Downloads a high-resolution PDF for a single employee (Front, Back, or Both pages).
- * Strictly enforces CR80 portrait dimensions (54mm x 85.6mm) on every page.
+ * Physically rotates a PNG data URL by 180 degrees using an off-screen HTML5 Canvas.
+ * Ensures the Back Side is genuinely upside-down inside the exported PDF bytes,
+ * not merely rotated visually with CSS.
+ */
+export async function rotateImageDataUrl180(dataUrl: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Canvas 2D context unavailable'));
+        return;
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.translate(canvas.width, canvas.height);
+      ctx.rotate(Math.PI);
+      ctx.drawImage(img, 0, 0);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error('Failed to load image for 180° rotation'));
+    img.src = dataUrl;
+  });
+}
+
+export interface BulkExportItem {
+  employee: IdCardEmployeeData;
+  frontElement: HTMLElement | null;
+  backElement: HTMLElement | null;
+}
+
+/**
+ * Draws crisp vector crop marks and subtle dashed cut/fold lines outside card boundaries
+ * on an A4 Landscape page without ever touching or clipping card artwork.
+ */
+function drawA4LandscapeCutAndAlignmentMarks(pdf: jsPDF, cardsOnThisPage: number): void {
+  const markOffset = 0.3;
+  const markLen = 0.9;
+
+  // Center horizontal dashed fold/cut line across sheet (exact midpoint: 105mm)
+  pdf.setDrawColor(148, 163, 184); // #94A3B8
+  pdf.setLineWidth(0.2);
+  pdf.setLineDashPattern([2, 1.5], 0);
+  pdf.line(
+    A4_MARGIN_X_MM - 4,
+    A4_CENTER_FOLD_Y_MM,
+    A4_LANDSCAPE_W_MM - A4_MARGIN_X_MM + 4,
+    A4_CENTER_FOLD_Y_MM
+  );
+
+  // Subtle corner alignment ticks at sheet margins
+  pdf.setLineDashPattern([], 0);
+  pdf.setDrawColor(100, 116, 139); // #64748B
+  pdf.setLineWidth(0.18);
+
+  const drawCardCropMarks = (x: number, y: number) => {
+    const w = CR80_WIDTH_MM;
+    const h = CR80_HEIGHT_MM;
+
+    // Subtle hairline trim frame right outside the card
+    pdf.setDrawColor(203, 213, 225); // #CBD5E1
+    pdf.setLineWidth(0.15);
+    pdf.rect(x, y, w, h, 'S');
+
+    // Crisp dark corner alignment marks (strictly outside card area)
+    pdf.setDrawColor(71, 85, 105); // #475569
+    pdf.setLineWidth(0.22);
+
+    // Top-left
+    pdf.line(x - markOffset - markLen, y, x - markOffset, y);
+    pdf.line(x, y - markOffset - markLen, x, y - markOffset);
+    // Top-right
+    pdf.line(x + w + markOffset, y, x + w + markOffset + markLen, y);
+    pdf.line(x + w, y - markOffset - markLen, x + w, y - markOffset);
+    // Bottom-left
+    pdf.line(x - markOffset - markLen, y + h, x - markOffset, y + h);
+    pdf.line(x, y + h + markOffset, x, y + h + markOffset + markLen);
+    // Bottom-right
+    pdf.line(x + w + markOffset, y + h, x + w + markOffset + markLen, y + h);
+    pdf.line(x + w, y + h + markOffset, x + w, y + h + markOffset + markLen);
+  };
+
+  for (let col = 0; col < cardsOnThisPage; col++) {
+    const x = A4_MARGIN_X_MM + col * (CR80_WIDTH_MM + A4_COL_GAP_MM);
+    const backY = A4_MARGIN_Y_MM;
+    const frontY = A4_MARGIN_Y_MM + CR80_HEIGHT_MM + A4_ROW_GAP_MM;
+    drawCardCropMarks(x, backY);
+    drawCardCropMarks(x, frontY);
+  }
+}
+
+/**
+ * Downloads a single-employee CR80 portrait PDF (54mm × 85.6mm).
  */
 export async function downloadIdCardPdf(
   frontElement: HTMLElement | null,
@@ -35,6 +210,8 @@ export async function downloadIdCardPdf(
   employee: IdCardEmployeeData,
   mode: 'both' | 'front' | 'back' = 'both'
 ): Promise<void> {
+  await ensurePrintFontsAndImagesReady(frontElement?.parentElement || backElement?.parentElement);
+
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -44,14 +221,12 @@ export async function downloadIdCardPdf(
 
   let pageAdded = false;
 
-  // Page 1: Front Side
   if ((mode === 'both' || mode === 'front') && frontElement) {
     const imgData = await captureElementToImageData(frontElement);
     pdf.addImage(imgData, 'PNG', 0, 0, CR80_WIDTH_MM, CR80_HEIGHT_MM, undefined, 'FAST');
     pageAdded = true;
   }
 
-  // Page 2: Back Side
   if ((mode === 'both' || mode === 'back') && backElement) {
     const imgData = await captureElementToImageData(backElement);
     if (pageAdded) {
@@ -64,23 +239,11 @@ export async function downloadIdCardPdf(
     .replace(/[^\w\s\u0980-\u09FF]/gi, '')
     .trim()
     .replace(/\s+/g, '_');
-  const filename = `ID_Card_${employee.employeeCode || employee.id}_${cleanName || 'Employee'}.pdf`;
-  pdf.save(filename);
-}
-
-export interface BulkExportItem {
-  employee: IdCardEmployeeData;
-  frontElement: HTMLElement | null;
-  backElement: HTMLElement | null;
+  pdf.save(`ID_Card_${employee.employeeCode || employee.id}_${cleanName || 'Employee'}.pdf`);
 }
 
 /**
- * Downloads a multi-page PDF containing multiple employees in strict sequence:
- * Page 1: Emp 1 Front
- * Page 2: Emp 1 Back
- * Page 3: Emp 2 Front
- * Page 4: Emp 2 Back
- * (Or if mode is 'front': Emp 1 Front, Emp 2 Front...; if 'back': Emp 1 Back, Emp 2 Back...)
+ * Downloads a multi-page CR80 portrait PDF (one card side per page).
  */
 export async function downloadBulkIdCardPdf(
   items: BulkExportItem[],
@@ -88,6 +251,7 @@ export async function downloadBulkIdCardPdf(
   onProgress?: (current: number, total: number) => void
 ): Promise<void> {
   if (items.length === 0) return;
+  await ensurePrintFontsAndImagesReady(items[0]?.frontElement?.parentElement?.parentElement);
 
   const pdf = new jsPDF({
     orientation: 'portrait',
@@ -99,137 +263,103 @@ export async function downloadBulkIdCardPdf(
   let isFirstPage = true;
   const total = items.length;
 
-  for (let i = 0; i < items.length; i++) {
+  for (let i = 0; i < total; i++) {
     const item = items[i];
     if (onProgress) onProgress(i + 1, total);
 
-    // Front Side
-    if (mode === 'both' || mode === 'front') {
-      if (item.frontElement) {
-        const imgData = await captureElementToImageData(item.frontElement);
-        if (!isFirstPage) {
-          pdf.addPage([CR80_WIDTH_MM, CR80_HEIGHT_MM], 'portrait');
-        }
-        pdf.addImage(imgData, 'PNG', 0, 0, CR80_WIDTH_MM, CR80_HEIGHT_MM, undefined, 'FAST');
-        isFirstPage = false;
-      }
+    if ((mode === 'both' || mode === 'front') && item.frontElement) {
+      const imgData = await captureElementToImageData(item.frontElement);
+      if (!isFirstPage) pdf.addPage([CR80_WIDTH_MM, CR80_HEIGHT_MM], 'portrait');
+      pdf.addImage(imgData, 'PNG', 0, 0, CR80_WIDTH_MM, CR80_HEIGHT_MM, undefined, 'FAST');
+      isFirstPage = false;
     }
 
-    // Back Side
-    if (mode === 'both' || mode === 'back') {
-      if (item.backElement) {
-        const imgData = await captureElementToImageData(item.backElement);
-        if (!isFirstPage) {
-          pdf.addPage([CR80_WIDTH_MM, CR80_HEIGHT_MM], 'portrait');
-        }
-        pdf.addImage(imgData, 'PNG', 0, 0, CR80_WIDTH_MM, CR80_HEIGHT_MM, undefined, 'FAST');
-        isFirstPage = false;
-      }
+    if ((mode === 'both' || mode === 'back') && item.backElement) {
+      const imgData = await captureElementToImageData(item.backElement);
+      if (!isFirstPage) pdf.addPage([CR80_WIDTH_MM, CR80_HEIGHT_MM], 'portrait');
+      pdf.addImage(imgData, 'PNG', 0, 0, CR80_WIDTH_MM, CR80_HEIGHT_MM, undefined, 'FAST');
+      isFirstPage = false;
     }
   }
 
-  const filename = `HomeRecipeFoods_ID_Cards_Bulk_${items.length}_Cards.pdf`;
-  pdf.save(filename);
+  pdf.save(`HomeRecipeFoods_ID_Cards_CR80_${items.length}_Employees.pdf`);
 }
 
 /**
- * Downloads an A4 Sheet Grid PDF (210mm x 297mm) with 6 cards per page
- * (2 columns x 3 rows). Perfect for standard desktop color printers.
- * If mode === 'both', Front and Back of each employee are placed side-by-side
- * for convenient dual-sided folding or pouch lamination.
+ * Downloads an A4 Landscape (297mm × 210mm) sheet PDF with EXACTLY 5 employees per page:
+ *   - Top row:    5 Back Sides — PHYSICALLY rotated 180° inside the bitmap image!
+ *   - Bottom row: Same 5 Front Sides — upright (0°)!
+ *   - Same column = same employee (top Back aligns directly with bottom Front)
+ *   - Includes crop marks, hairline card cut borders, and center horizontal fold/cut line.
+ *   - Partial last page renders ONLY selected employees (no blank placeholder cards).
  */
-export async function downloadA4SheetIdCardPdf(
+export async function downloadA4LandscapeIdCardPdf(
   items: BulkExportItem[],
-  mode: 'both' | 'front' | 'back' = 'both',
   onProgress?: (current: number, total: number) => void
 ): Promise<void> {
   if (items.length === 0) return;
-
-  const A4_W = 210;
-  const A4_H = 297;
-  const CARD_W = CR80_WIDTH_MM; // 54mm
-  const CARD_H = CR80_HEIGHT_MM; // 85.6mm
-
-  // Layout: 2 columns x 3 rows = 6 cards per A4 page
-  const COLS = 2;
-  const ROWS = 3;
-  const CARDS_PER_PAGE = COLS * ROWS; // 6 cards
-
-  // Compute margins to center grid perfectly on A4
-  const GAP_X = 14; // mm between cols
-  const GAP_Y = 6;  // mm between rows
-  const TOTAL_GRID_W = COLS * CARD_W + (COLS - 1) * GAP_X; // 108 + 14 = 122mm
-  const TOTAL_GRID_H = ROWS * CARD_H + (ROWS - 1) * GAP_Y; // 256.8 + 12 = 268.8mm
-  const MARGIN_X = (A4_W - TOTAL_GRID_W) / 2; // ~44mm
-  const MARGIN_Y = (A4_H - TOTAL_GRID_H) / 2; // ~14.1mm
+  await ensurePrintFontsAndImagesReady(items[0]?.frontElement?.parentElement?.parentElement);
 
   const pdf = new jsPDF({
-    orientation: 'portrait',
+    orientation: 'landscape',
     unit: 'mm',
-    format: [A4_W, A4_H],
+    format: [A4_LANDSCAPE_W_MM, A4_LANDSCAPE_H_MM],
     compress: true,
   });
 
-  // Prepare cards array based on mode
-  interface CardSlot {
-    imgData: string;
-    label: string;
-  }
-  const allCards: CardSlot[] = [];
+  const totalPages = getTotalA4LandscapePages(items.length);
+  const total = items.length;
 
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (onProgress) onProgress(i + 1, items.length);
+  for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+    if (pageIdx > 0) {
+      pdf.addPage([A4_LANDSCAPE_W_MM, A4_LANDSCAPE_H_MM], 'landscape');
+    }
 
-    if (mode === 'both') {
-      if (item.frontElement) {
-        const fImg = await captureElementToImageData(item.frontElement);
-        allCards.push({ imgData: fImg, label: `${item.employee.employeeCode} (Front)` });
-      }
+    const start = pageIdx * CARDS_PER_A4_LANDSCAPE_PAGE;
+    const pageItems = items.slice(start, start + CARDS_PER_A4_LANDSCAPE_PAGE);
+
+    for (let col = 0; col < pageItems.length; col++) {
+      const item = pageItems[col];
+      if (onProgress) onProgress(start + col + 1, total);
+
+      const x = A4_MARGIN_X_MM + col * (CR80_WIDTH_MM + A4_COL_GAP_MM);
+      const backY = A4_MARGIN_Y_MM;
+      const frontY = A4_MARGIN_Y_MM + CR80_HEIGHT_MM + A4_ROW_GAP_MM;
+
+      // Top Row: Back Side — physically rotated 180° on canvas
       if (item.backElement) {
-        const bImg = await captureElementToImageData(item.backElement);
-        allCards.push({ imgData: bImg, label: `${item.employee.employeeCode} (Back)` });
+        const backRaw = await captureElementToImageData(item.backElement);
+        const backRotated180 = await rotateImageDataUrl180(backRaw);
+        pdf.addImage(backRotated180, 'PNG', x, backY, CR80_WIDTH_MM, CR80_HEIGHT_MM, undefined, 'FAST');
       }
-    } else if (mode === 'front' && item.frontElement) {
-      const fImg = await captureElementToImageData(item.frontElement);
-      allCards.push({ imgData: fImg, label: `${item.employee.employeeCode} (Front)` });
-    } else if (mode === 'back' && item.backElement) {
-      const bImg = await captureElementToImageData(item.backElement);
-      allCards.push({ imgData: bImg, label: `${item.employee.employeeCode} (Back)` });
-    }
-  }
 
-  // Lay cards onto A4 pages
-  for (let idx = 0; idx < allCards.length; idx++) {
-    const pageIndex = Math.floor(idx / CARDS_PER_PAGE);
-    const slotOnPage = idx % CARDS_PER_PAGE;
-
-    if (pageIndex > 0 && slotOnPage === 0) {
-      pdf.addPage([A4_W, A4_H], 'portrait');
+      // Bottom Row: Front Side — upright (0°)
+      if (item.frontElement) {
+        const frontData = await captureElementToImageData(item.frontElement);
+        pdf.addImage(frontData, 'PNG', x, frontY, CR80_WIDTH_MM, CR80_HEIGHT_MM, undefined, 'FAST');
+      }
     }
 
-    const col = slotOnPage % COLS;
-    const row = Math.floor(slotOnPage / COLS);
-
-    const x = MARGIN_X + col * (CARD_W + GAP_X);
-    const y = MARGIN_Y + row * (CARD_H + GAP_Y);
-
-    const card = allCards[idx];
-    pdf.addImage(card.imgData, 'PNG', x, y, CARD_W, CARD_H, undefined, 'FAST');
+    // Crisp vector crop marks & center fold/cut line around ONLY active cards
+    drawA4LandscapeCutAndAlignmentMarks(pdf, pageItems.length);
   }
 
-  const filename = `HomeRecipeFoods_ID_Cards_A4_Sheet_${items.length}_Employees.pdf`;
-  pdf.save(filename);
+  pdf.save(`HomeRecipeFoods_ID_Cards_A4_Landscape_${items.length}_Employees.pdf`);
 }
 
+// Keep alias so any existing callers remain compatible
+export const downloadA4SheetIdCardPdf = downloadA4LandscapeIdCardPdf;
+
 /**
- * Injects dynamic CSS @page and layout overrides for in-browser printing.
- * Guarantees zero margins, exact dimensions, and hides all non-card UI elements.
+ * Injects dynamic CSS @page and body-scoped layout overrides for in-browser printing.
+ * Guarantees ZERO browser margins/headers/footers, exact physical dimensions, and
+ * strict isolation from Legal Landscape Salary Sheet printing.
  */
-export function injectIdCardPrintStyles(format: 'cr80' | 'a4'): void {
-  // Remove any previously injected print styles
+export function injectIdCardPrintStyles(format: 'a4-landscape' | 'cr80'): void {
   const existing = document.getElementById('id-card-print-styles-override');
   if (existing) existing.remove();
+
+  document.body.classList.add('printing-id-cards');
 
   const styleEl = document.createElement('style');
   styleEl.id = 'id-card-print-styles-override';
@@ -237,30 +367,30 @@ export function injectIdCardPrintStyles(format: 'cr80' | 'a4'): void {
   if (format === 'cr80') {
     styleEl.innerHTML = `
       @page {
-        size: 54mm 85.6mm portrait !important;
-        margin: 0mm !important;
+        size: 54mm 85.6mm portrait;
+        margin: 0mm;
       }
       @media print {
-        html, body {
+        html, body.printing-id-cards {
           width: 54mm !important;
           height: auto !important;
           margin: 0 !important;
           padding: 0 !important;
-          background: transparent !important;
+          background: #FFFFFF !important;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
-        /* Hide all application chrome, navbar, sidebar, dashboard, buttons */
-        body > *:not(#id-card-print-portal),
-        #root > *:not(#id-card-print-portal),
-        header, nav, aside, footer, .no-print {
+        body.printing-id-cards #root,
+        body.printing-id-cards .no-print,
+        body.printing-id-cards header,
+        body.printing-id-cards nav,
+        body.printing-id-cards aside,
+        body.printing-id-cards footer {
           display: none !important;
         }
-        #id-card-print-portal {
+        body.printing-id-cards #id-card-print-portal {
           display: block !important;
-          position: absolute !important;
-          left: 0 !important;
-          top: 0 !important;
+          position: static !important;
           width: 54mm !important;
           margin: 0 !important;
           padding: 0 !important;
@@ -268,20 +398,14 @@ export function injectIdCardPrintStyles(format: 'cr80' | 'a4'): void {
         .id-card-page-cr80 {
           width: 54mm !important;
           height: 85.6mm !important;
-          min-width: 54mm !important;
-          min-height: 85.6mm !important;
-          max-width: 54mm !important;
-          max-height: 85.6mm !important;
           box-sizing: border-box !important;
           margin: 0 !important;
           padding: 0 !important;
           overflow: hidden !important;
-          position: relative !important;
           break-after: page !important;
           page-break-after: always !important;
-          box-shadow: none !important;
-          border: none !important;
-          outline: none !important;
+          break-inside: avoid !important;
+          page-break-inside: avoid !important;
         }
         .id-card-page-cr80:last-child {
           break-after: auto !important;
@@ -290,60 +414,55 @@ export function injectIdCardPrintStyles(format: 'cr80' | 'a4'): void {
       }
     `;
   } else {
-    // A4 Sheet Grid Layout (2 cols x 3 rows = 6 cards per A4 page)
+    // A4 Landscape (297mm × 210mm) — 5 Columns × 2 Rows (Top Back 180°, Bottom Front 0°)
     styleEl.innerHTML = `
       @page {
-        size: A4 portrait !important;
-        margin: 12mm 10mm !important;
+        size: 297mm 210mm landscape;
+        margin: 0mm;
       }
       @media print {
-        html, body {
-          width: 210mm !important;
+        html, body.printing-id-cards {
+          width: 297mm !important;
           height: auto !important;
           margin: 0 !important;
           padding: 0 !important;
-          background: #ffffff !important;
+          background: #FFFFFF !important;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
-        body > *:not(#id-card-print-portal),
-        #root > *:not(#id-card-print-portal),
-        header, nav, aside, footer, .no-print {
+        body.printing-id-cards #root,
+        body.printing-id-cards .no-print,
+        body.printing-id-cards header,
+        body.printing-id-cards nav,
+        body.printing-id-cards aside,
+        body.printing-id-cards footer {
           display: none !important;
         }
-        #id-card-print-portal {
+        body.printing-id-cards #id-card-print-portal {
           display: block !important;
-          position: absolute !important;
-          left: 0 !important;
-          top: 0 !important;
-          width: 100% !important;
+          position: static !important;
+          width: 297mm !important;
           margin: 0 !important;
           padding: 0 !important;
+          background: #FFFFFF !important;
         }
-        .id-card-sheet-a4 {
-          width: 190mm !important;
+        .id-card-sheet-a4-landscape {
+          width: 297mm !important;
+          height: 209.6mm !important;
+          position: relative !important;
           box-sizing: border-box !important;
-          margin: 0 auto !important;
-          padding: 0 !important;
-          display: grid !important;
-          grid-template-columns: 54mm 54mm !important;
-          justify-content: center !important;
-          align-content: start !important;
-          gap: 6mm 14mm !important;
+          margin: 0 !important;
+          padding: ${A4_MARGIN_Y_MM}mm ${A4_MARGIN_X_MM}mm !important;
+          background: #FFFFFF !important;
+          overflow: hidden !important;
           break-after: page !important;
           page-break-after: always !important;
+          break-inside: avoid !important;
+          page-break-inside: avoid !important;
         }
-        .id-card-sheet-a4:last-child {
+        .id-card-sheet-a4-landscape:last-child {
           break-after: auto !important;
           page-break-after: auto !important;
-        }
-        .id-card-a4-slot {
-          width: 54mm !important;
-          height: 85.6mm !important;
-          overflow: hidden !important;
-          box-sizing: border-box !important;
-          box-shadow: none !important;
-          border: none !important;
         }
       }
     `;
@@ -353,9 +472,10 @@ export function injectIdCardPrintStyles(format: 'cr80' | 'a4'): void {
 }
 
 /**
- * Removes injected print override styles after print dialog closes.
+ * Removes injected print override styles and body scoping class after printing finishes.
  */
 export function removeIdCardPrintStyles(): void {
   const existing = document.getElementById('id-card-print-styles-override');
   if (existing) existing.remove();
+  document.body.classList.remove('printing-id-cards');
 }

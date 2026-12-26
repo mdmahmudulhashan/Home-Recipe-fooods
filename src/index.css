@@ -340,4 +340,22 @@
   }
 }
 
+/* Keep ID Card print portal off-screen (still decoded!) until @media print activates */
+#id-card-print-portal {
+  position: fixed;
+  left: -99999px;
+  top: 0;
+  width: 297mm;
+  pointer-events: none;
+  z-index: -999;
+}
 
+@media print {
+  body.printing-id-cards #id-card-print-portal {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    z-index: auto !important;
+    pointer-events: auto !important;
+  }
+}

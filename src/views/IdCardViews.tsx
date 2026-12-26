@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   IdCard,
   CreditCard,
@@ -21,20 +22,22 @@ import {
   X,
   ExternalLink,
   ChevronRight,
+  ChevronLeft,
   Layers,
   FileText,
+  User,
   UserCheck,
   Users,
   SlidersHorizontal,
   Image as ImageIcon,
   Check,
   Lock,
-  Sparkles,
   LayoutGrid,
   List,
   QrCode,
   Copy,
   Smartphone,
+  Edit2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
@@ -48,6 +51,7 @@ import {
   IdCardPreview,
   IdCardEmployeeData,
 } from '../components/IdCardPreview.tsx';
+import { A4LandscapeIdCardSheet } from '../components/A4LandscapeIdCardSheet.tsx';
 import { HomeRecipeLogo } from '../components/HomeRecipeLogo.tsx';
 import { OptimizedImageUploader } from '../components/OptimizedImageUploader.tsx';
 import {
@@ -58,7 +62,10 @@ import {
 import {
   downloadIdCardPdf,
   downloadBulkIdCardPdf,
-  downloadA4SheetIdCardPdf,
+  downloadA4LandscapeIdCardPdf,
+  getTotalA4LandscapePages,
+  ensurePrintFontsAndImagesReady,
+  CARDS_PER_A4_LANDSCAPE_PAGE,
   injectIdCardPrintStyles,
   removeIdCardPrintStyles,
   BulkExportItem,
@@ -88,10 +95,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     ['id_card', 'bulk_print'],
     ['id_card', 'pdf_export'],
   ]);
+  const canCreateCard = hasPermission(user, 'id_card', 'create');
+  const canEditCard = hasPermission(user, 'id_card', 'edit');
   const canPrintCard = hasPermission(user, 'id_card', 'print');
   const canBulkPrint = hasPermission(user, 'id_card', 'bulk_print');
   const canExportPdf = hasPermission(user, 'id_card', 'pdf_export');
   const canManageTemplate = hasPermission(user, 'id_card', 'template_manage');
+  const canModifyCardInfo = canEditCard || canCreateCard;
   const canOpenSingleStudio = canPrintCard || canExportPdf;
   const canOpenBulkStudio = canBulkPrint || canExportPdf;
 
@@ -127,11 +137,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
   // Card Preview Modal State
   const [previewEmployee, setPreviewEmployee] = useState<IdCardEmployeeData | null>(null);
   const [previewSide, setPreviewSide] = useState<'both' | 'front' | 'back'>('both');
-  // Print & PDF Studio Modal State
+  // Print & PDF Studio Modal State (defaults to A4 Landscape: 5 employees/page)
   const [showPrintStudioModal, setShowPrintStudioModal] = useState(false);
   const [printEmployees, setPrintEmployees] = useState<IdCardEmployeeData[]>([]);
   const [printSide, setPrintSide] = useState<'both' | 'front' | 'back'>('both');
-  const [printLayoutFormat, setPrintLayoutFormat] = useState<'cr80' | 'a4'>('cr80');
+  const [printLayoutFormat, setPrintLayoutFormat] = useState<'a4-landscape' | 'cr80'>('a4-landscape');
+  const [studioPreviewPage, setStudioPreviewPage] = useState(1);
+  const [preparingPrint, setPreparingPrint] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -151,6 +163,83 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     generateOfflineQrDataUrl(payload, { width: 320, margin: 2 }).then(setInspectQrDataUrl);
   };
 
+
+  // Card Edit Modal State (updates safe ID card fields only)
+  const [editingEmployee, setEditingEmployee] = useState<IdCardEmployeeData | null>(null);
+  const [editForm, setEditForm] = useState({
+    photoUrl: '',
+    bloodGroup: '',
+    mobile: '',
+    emergencyContact: '',
+    currentAddress: '',
+    permanentAddress: '',
+  });
+  const [savingCardEdit, setSavingCardEdit] = useState(false);
+
+  const openEditCardModal = (emp: IdCardEmployeeData) => {
+    setEditingEmployee(emp);
+    setEditForm({
+      photoUrl: emp.photoUrl || '',
+      bloodGroup: emp.bloodGroup || '',
+      mobile: emp.mobile || '',
+      emergencyContact: emp.emergencyContact || '',
+      currentAddress: emp.currentAddress || '',
+      permanentAddress: emp.permanentAddress || '',
+    });
+  };
+
+  const handleSaveCardEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEmployee || !canModifyCardInfo || savingCardEdit) return;
+    setSavingCardEdit(true);
+    try {
+      await employeeService.update(apiFetch, editingEmployee.id, {
+        photoUrl: editForm.photoUrl,
+        profilePhotoUrl: editForm.photoUrl,
+        bloodGroup: editForm.bloodGroup.trim(),
+        mobile: editForm.mobile.trim(),
+        emergencyContact: editForm.emergencyContact.trim(),
+        currentAddress: editForm.currentAddress.trim(),
+        permanentAddress: editForm.permanentAddress.trim(),
+      });
+      setEmployeesList((prev) =>
+        prev.map((item) =>
+          item.id === editingEmployee.id
+            ? {
+                ...item,
+                photoUrl: editForm.photoUrl,
+                bloodGroup: editForm.bloodGroup.trim(),
+                mobile: editForm.mobile.trim(),
+                emergencyContact: editForm.emergencyContact.trim(),
+                currentAddress: editForm.currentAddress.trim(),
+                permanentAddress: editForm.permanentAddress.trim(),
+              }
+            : item
+        )
+      );
+      if (previewEmployee?.id === editingEmployee.id) {
+        setPreviewEmployee((prev) =>
+          prev
+            ? {
+                ...prev,
+                photoUrl: editForm.photoUrl,
+                bloodGroup: editForm.bloodGroup.trim(),
+                mobile: editForm.mobile.trim(),
+                emergencyContact: editForm.emergencyContact.trim(),
+                currentAddress: editForm.currentAddress.trim(),
+                permanentAddress: editForm.permanentAddress.trim(),
+              }
+            : null
+        );
+      }
+      showToast('আইডি কার্ডের তথ্য সফলভাবে হালনাগাদ হয়েছে।', 'success');
+      setEditingEmployee(null);
+    } catch (err: any) {
+      showToast(err?.message || 'আইডি কার্ডের তথ্য হালনাগাদ ব্যর্থ হয়েছে।', 'error');
+    } finally {
+      setSavingCardEdit(false);
+    }
+  };
 
   // Settings Form State
   const [settingsForm, setSettingsForm] = useState<CloudIdCardSettings>(DEFAULT_ID_CARD_SETTINGS);
@@ -173,11 +262,13 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       const formattedEmployees: IdCardEmployeeData[] = emps.map((e: any) => ({
         id: e.id,
         employeeCode: e.employeeCode || e.employeeId || `HRF-${e.id}`,
-        fullName: e.fullName || e.name || 'কর্মচারী',
+        fullName: e.fullName || e.name || '',
+        banglaName: e.banglaName || e.nameBn || e.fullNameBn || '',
+        englishName: e.englishName || e.nameEn || e.fullNameEn || '',
         photoUrl: e.photoUrl || e.profilePhotoUrl || '',
         mobile: e.mobile || '',
         emergencyContact: e.emergencyContact || '',
-        bloodGroup: e.bloodGroup || 'A+',
+        bloodGroup: e.bloodGroup || '',
         email: e.email || '',
         departmentName: e.departmentName || '',
         designationName: e.designationName || '',
@@ -336,10 +427,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     }
   };
 
-  // Open Print & PDF Studio Modal
+  // Open Print & PDF Studio Modal (A4 Landscape 5/page default)
   const openPrintStudio = (
     employees: IdCardEmployeeData[],
-    preferredSide: 'both' | 'front' | 'back' = 'both'
+    preferredSide: 'both' | 'front' | 'back' = 'both',
+    preferredFormat: 'a4-landscape' | 'cr80' = 'a4-landscape'
   ) => {
     if (employees.length === 0) {
       showToast('অনুগ্রহ করে অন্তত একজন কর্মচারী নির্বাচন করুন।', 'error');
@@ -347,41 +439,52 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     }
     setPrintEmployees(employees);
     setPrintSide(preferredSide);
+    setPrintLayoutFormat(preferredFormat);
+    setStudioPreviewPage(1);
     setShowPrintStudioModal(true);
   };
 
-  // Direct In-Browser Print Execution (with dynamic CSS @page injection)
-  const handleExecuteDirectPrint = () => {
+  // Direct In-Browser Print Execution (waits for Bangla fonts & all images before printing)
+  const handleExecuteDirectPrint = async () => {
+    if (printEmployees.length === 0 || preparingPrint || isPrinting) return;
+    setPreparingPrint(true);
     setIsPrinting(true);
     injectIdCardPrintStyles(printLayoutFormat);
 
-    setTimeout(() => {
-      const handleAfterPrint = () => {
-        removeIdCardPrintStyles();
-        setIsPrinting(false);
-        window.removeEventListener('afterprint', handleAfterPrint);
-      };
-      window.addEventListener('afterprint', handleAfterPrint);
+    // Wait a frame so React mounts #id-card-print-portal into document.body
+    await new Promise((r) => setTimeout(r, 300));
+    const portalEl = document.getElementById('id-card-print-portal');
+    await ensurePrintFontsAndImagesReady(portalEl);
+    await new Promise((r) => setTimeout(r, 150));
 
-      window.print();
+    setPreparingPrint(false);
 
-      // Fallback cleanup in case afterprint does not fire
-      setTimeout(() => {
-        removeIdCardPrintStyles();
-        setIsPrinting(false);
-      }, 1500);
-    }, 250);
+    const cleanup = () => {
+      removeIdCardPrintStyles();
+      setIsPrinting(false);
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+
+    window.print();
+
+    // Fallback cleanup in case afterprint does not fire on certain mobile browsers
+    window.setTimeout(() => {
+      cleanup();
+    }, 2500);
   };
 
-  // High-Resolution Lossless PDF Export (CR80 or A4 Sheet)
-  const handleExecutePdfDownload = async (format: 'cr80' | 'a4') => {
+  // High-Resolution Lossless PDF Export (A4 Landscape 5/page with physical 180° Back rotation, or CR80)
+  const handleExecutePdfDownload = async (format: 'a4-landscape' | 'cr80') => {
     if (printEmployees.length === 0) return;
     setGeneratingPdf(true);
     setPdfProgress({ current: 0, total: printEmployees.length });
 
     try {
-      // Allow off-screen DOM to ensure QR codes are fully generated and rendered
-      await new Promise((r) => setTimeout(r, 400));
+      // Allow off-screen DOM to mount QR codes, photos, and webfonts completely
+      await new Promise((r) => setTimeout(r, 450));
+      const exportContainer = document.getElementById('id-card-export-hidden-container');
+      await ensurePrintFontsAndImagesReady(exportContainer);
 
       const items: BulkExportItem[] = printEmployees.map((emp) => ({
         employee: emp,
@@ -392,30 +495,33 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       if (format === 'cr80') {
         if (items.length === 1) {
           await downloadIdCardPdf(items[0].frontElement, items[0].backElement, items[0].employee, printSide);
-          showToast(`আইডি কার্ডের CR80 PDF ডাউনলোড সম্পন্ন হয়েছে (${items[0].employee.employeeCode})`, 'success');
+          showToast(`CR80 PDF ডাউনলোড সম্পন্ন (${items[0].employee.employeeCode})`, 'success');
         } else {
           await downloadBulkIdCardPdf(items, printSide, (current, total) => {
             setPdfProgress({ current, total });
           });
-          showToast(`${items.length} জন কর্মচারীর বাল্ক CR80 PDF ডাউনলোড সম্পন্ন হয়েছে।`, 'success');
+          showToast(`${items.length} জন কর্মচারীর CR80 PDF ডাউনলোড সম্পন্ন।`, 'success');
         }
       } else {
-        // A4 Sheet Grid Layout
-        await downloadA4SheetIdCardPdf(items, printSide, (current, total) => {
+        await downloadA4LandscapeIdCardPdf(items, (current, total) => {
           setPdfProgress({ current, total });
         });
-        showToast(`${items.length} জন কর্মচারীর A4 Sheet PDF ডাউনলোড সম্পন্ন হয়েছে।`, 'success');
+        const pagesCount = getTotalA4LandscapePages(items.length);
+        showToast(
+          `${items.length} জন কর্মচারীর A4 Landscape PDF ডাউনলোড সম্পন্ন (${pagesCount} পৃষ্ঠা)।`,
+          'success'
+        );
       }
     } catch (err: any) {
       console.error('PDF Generation Error:', err);
-      showToast('পিডিএফ তৈরিতে সমস্যা হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।', 'error');
+      showToast('পিডিএফ তৈরিতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।', 'error');
     } finally {
       setGeneratingPdf(false);
       setPdfProgress(null);
     }
   };
 
-  // Toggle Bulk Selection (page-scoped without dropping selections on other pages)
+  // Toggle page-scoped checkbox in table header
   const toggleSelectAll = () => {
     const pageIds = paginatedEmployees.map((e) => e.id);
     const allPageSelected =
@@ -427,16 +533,32 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     }
   };
 
+  // Select ALL filtered employees across all pages (for bulk printing 25, 125, department-wise, etc.)
+  const selectAllFiltered = () => {
+    const allIds = filteredEmployees.map((e) => e.id);
+    setSelectedIds(allIds);
+  };
+
+  const deselectAll = () => {
+    setSelectedIds([]);
+  };
+
   const toggleSelectEmployee = (id: number) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
     );
   };
 
+  const studioTotalPages = Math.max(1, getTotalA4LandscapePages(printEmployees.length));
+  const studioPageEmployees = useMemo(() => {
+    const start = (studioPreviewPage - 1) * CARDS_PER_A4_LANDSCAPE_PAGE;
+    return printEmployees.slice(start, start + CARDS_PER_A4_LANDSCAPE_PAGE);
+  }, [printEmployees, studioPreviewPage]);
+
   return (
     <div className="space-y-6">
       {/* Top Header & Navigation Tabs */}
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 text-[#1C1917] font-bold text-lg">
             <div className="p-2 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D]">
@@ -499,7 +621,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
           {/* Key Metric Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Total Employees */}
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-[#57534E]">
                   মোট কর্মচারী
@@ -507,31 +629,25 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <div className="text-2xl font-bold text-[#1C1917] font-mono-num mt-1">
                   {metrics.total}
                 </div>
-                <div className="text-[11px] text-[#78716C] mt-0.5">ডাটাবেজে নিবন্ধিত</div>
               </div>
-              <div className="w-11 h-11 rounded-lg bg-[#F5F4EF] border border-[#E5E7EB] flex items-center justify-center text-[#57534E]">
-                <Users className="w-5 h-5" />
-              </div>
+              <Users className="w-5 h-5 text-[#57534E]" />
             </div>
 
             {/* Total Generated */}
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-[#14532D]">
-                  স্বয়ংক্রিয় তৈরি হয়েছে
+                  তৈরিকৃত কার্ড
                 </div>
                 <div className="text-2xl font-bold text-[#14532D] font-mono-num mt-1">
                   {metrics.generated}
                 </div>
-                <div className="text-[11px] text-[#78716C] mt-0.5">১০০% সম্পূর্ণ কার্ড প্রোফাইল</div>
               </div>
-              <div className="w-11 h-11 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center text-[#14532D]">
-                <IdCard className="w-5 h-5" />
-              </div>
+              <IdCard className="w-5 h-5 text-[#14532D]" />
             </div>
 
             {/* Active ID Cards */}
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-[#15803D]">
                   সক্রিয় আইডি কার্ড
@@ -539,65 +655,54 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <div className="text-2xl font-bold text-[#15803D] font-mono-num mt-1">
                   {metrics.active}
                 </div>
-                <div className="text-[11px] text-[#78716C] mt-0.5">ভেরিফিকেশনে বৈধ দেখাবে</div>
               </div>
-              <div className="w-11 h-11 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center text-[#15803D]">
-                <CheckCircle2 className="w-5 h-5" />
-              </div>
+              <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
             </div>
 
             {/* Inactive / Need Attention */}
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 flex items-center justify-between">
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex items-center justify-between">
               <div>
                 <div className="text-xs font-semibold text-[#B45309]">
-                  নিষ্ক্রিয় / ছবিবিহীন
+                  ছবিবিহীন
                 </div>
                 <div className="text-2xl font-bold text-[#B45309] font-mono-num mt-1">
                   {metrics.needsPhoto}
                 </div>
-                <div className="text-[11px] text-[#78716C] mt-0.5">ছবি আপলোড প্রয়োজন</div>
               </div>
-              <div className="w-11 h-11 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] flex items-center justify-center text-[#B45309]">
-                <AlertCircle className="w-5 h-5" />
-              </div>
+              <AlertCircle className="w-5 h-5 text-[#B45309]" />
             </div>
           </div>
 
-          {/* Quick Action Banners & Feature Highlights */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col justify-between">
-              <div>
-                <div className="w-10 h-10 rounded-lg bg-[#14532D] flex items-center justify-center text-white mb-4">
-                  <Printer className="w-5 h-5" />
+          {/* Quick Actions */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Printer className="w-5 h-5 text-[#14532D] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-bold text-sm text-[#1C1917]">A4 Landscape প্রিন্ট ও PDF</h3>
+                  <p className="text-xs text-[#57534E] mt-1">
+                    প্রতি পৃষ্ঠায় ৫ জন (উপরে 180° Back, নিচে Front)।
+                  </p>
                 </div>
-                <h3 className="font-bold text-base text-[#1C1917]">প্রিন্ট-ফ্রেন্ডলি CR80 কার্ড</h3>
-                <p className="text-xs text-[#57534E] mt-1.5 leading-relaxed">
-                  স্ট্যান্ডার্ড ৫৪ মিমি × ৮৫.৬ মিমি সাইজে এক ক্লিকে যেকোনো পিভিসি কার্ড প্রিন্টারে সরাসরি প্রিন্ট বা উচ্চ রেজোলিউশনের পিডিএফ ডাউনলোড করুন।
-                </p>
               </div>
               <button
                 onClick={() => setActiveTab('all')}
-                className="mt-6 w-full py-2.5 px-4 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2 px-4 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>সকল কার্ড তালিকা দেখুন</span>
+                <span>সকল কার্ড দেখুন</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="bg-[#14532D] text-white rounded-xl p-6 flex flex-col justify-between border border-[#14532D]">
-              <div>
-                <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center text-white mb-4 border border-white/25">
-                  <QrCode className="w-5 h-5" />
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <QrCode className="w-5 h-5 text-[#14532D] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-bold text-sm text-[#1C1917]">অফলাইন কিউআর যাচাই</h3>
+                  <p className="text-xs text-[#57534E] mt-1">
+                    কর্মচারীর কার্ডের এনকোডকৃত কিউআর তথ্য দেখুন।
+                  </p>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-bold text-base text-white">১০০% অফলাইন কিউআর কোড</h3>
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white/15 text-white border border-white/25">
-                    অফলাইন সমর্থিত
-                  </span>
-                </div>
-                <p className="text-xs text-white/85 mt-1.5 leading-relaxed">
-                  কোনো ওয়েবসাইট লিংক বা অনলাইন রিকোয়েস্ট ছাড়াই প্রতিটি কার্ডের কিউআর কোডে কর্মচারীর পরিচয় সরাসরি এনকোড করা। যেকোনো সাধারণ মোবাইল ক্যামেরা দিয়ে তাৎক্ষণিক স্ক্যান হবে।
-                </p>
               </div>
               <button
                 onClick={() => {
@@ -607,51 +712,48 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     showToast('কোনো কর্মচারী ডাটা নেই', 'error');
                   }
                 }}
-                className="mt-6 w-full py-2.5 px-4 bg-white hover:bg-[#FAF9F6] text-[#14532D] rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2 px-4 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <QrCode className="w-4 h-4" />
-                <span>অফলাইন কিউআর ডেটা টেস্টার</span>
+                <span>অফলাইন কিউআর যাচাই</span>
               </button>
             </div>
 
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 flex flex-col justify-between">
-              <div>
-                <div className="w-10 h-10 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D] flex items-center justify-center mb-4">
-                  <SettingsIcon className="w-5 h-5" />
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-5 flex flex-col justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <SettingsIcon className="w-5 h-5 text-[#14532D] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-bold text-sm text-[#1C1917]">স্বাক্ষর ও সেটিংস</h3>
+                  <p className="text-xs text-[#57534E] mt-1">
+                    স্বাক্ষর, লোগো, যোগাযোগের তথ্য ও শর্তাবলী ব্যবস্থাপনা।
+                  </p>
                 </div>
-                <h3 className="font-bold text-base text-[#1C1917]">স্বাক্ষর ও ব্র্যান্ডিং কাস্টমাইজ</h3>
-                <p className="text-xs text-[#57534E] mt-1.5 leading-relaxed">
-                  কর্তৃপক্ষের ডিজিটাল স্বাক্ষর, কোম্পানির যোগাযোগের তথ্য, ৫টি অফিসিয়াল শর্তাবলী এবং লোগো সুপার অ্যাডমিন প্যানেল থেকে কনফিগার করুন।
-                </p>
               </div>
               {canManageTemplate ? (
                 <button
                   onClick={() => setActiveTab('settings')}
-                  className="mt-6 w-full py-2.5 px-4 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2 px-4 bg-[#F5F4EF] hover:bg-[#E5E7EB] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <span>আইডি কার্ড সেটিংস পরিবর্তন করুন</span>
+                  <span>সেটিংস পরিবর্তন করুন</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               ) : (
-                <div className="mt-6 text-xs text-[#78716C] italic">টেমপ্লেট ব্যবস্থাপনার অনুমতি প্রয়োজন</div>
+                <div className="text-xs text-[#78716C]">টেমপ্লেট ব্যবস্থাপনার অনুমতি প্রয়োজন</div>
               )}
             </div>
           </div>
 
-          {/* Live Sample Card Preview Box */}
+          {/* Live Card Preview */}
           {employeesList.length > 0 && (
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-6">
+            <div className="bg-white border border-[#E5E7EB] rounded-lg p-6">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-4 border-b border-[#E5E7EB] pb-3 gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <IdCard className="w-4 h-4 text-[#14532D]" />
                     <h3 className="text-sm font-bold text-[#1C1917]">
-                      প্রাতিষ্ঠানিক আইডি কার্ড ডিজাইন প্রিভিউ (CR80 Standard)
+                      আইডি কার্ড প্রিভিউ (CR80)
                     </h3>
                   </div>
-                  <p className="text-xs text-[#57534E] mt-0.5">
-                    হোম রেসিপি ফুডস্-এর অনুমোদিত ফরম্যাট — কার্ডের আসল রঙ ও ভেক্টর ডিজাইন অপরিবর্তিত
-                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -719,7 +821,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 </div>
               </div>
 
-              <div className="py-5 overflow-x-auto flex justify-center bg-[#FAF9F6] rounded-xl border border-[#E5E7EB]">
+              <div className="py-5 overflow-x-auto flex justify-center bg-[#FAF9F6] rounded-lg border border-[#E5E7EB]">
                 <IdCardPreview
                   employee={employeesList[dashboardEmployeeIndex] || employeesList[0]}
                   settings={idSettings}
@@ -735,7 +837,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* TAB 2: ALL EMPLOYEE ID CARDS TABLE */}
       {/* ===================================================================== */}
       {activeTab === 'all' && (
-        <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
           {/* Filter Bar */}
           <div className="p-5 border-b border-[#E5E7EB] bg-[#FAF9F6] flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="relative flex-1 max-w-sm">
@@ -825,45 +927,74 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
           </div>
 
-          {/* Bulk Action Strip */}
-          {selectedIds.length > 0 && (
-            <div className="bg-[#F0FDF4] border-b border-[#BBF7D0] px-6 py-2.5 flex items-center justify-between text-xs text-[#14532D] font-semibold">
-              <div className="flex items-center gap-2">
-                <span>{selectedIds.length} জন কর্মচারী নির্বাচিত হয়েছে</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {canOpenBulkStudio && (
-                  <button
-                    onClick={() => {
-                      const selectedEmps = employeesList.filter((e) => selectedIds.includes(e.id));
-                      openPrintStudio(selectedEmps, 'both');
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>নির্বাচিত {selectedIds.length} জনের বাল্ক প্রিন্ট ও PDF</span>
-                  </button>
-                )}
-                {canViewCard && (
-                  <button
-                    onClick={() => {
-                      const first = employeesList.find((e) => e.id === selectedIds[0]);
-                      if (first) setPreviewEmployee(first);
-                    }}
-                    className="px-3 py-1.5 bg-white border border-[#D6D3D1] text-[#1C1917] rounded-md hover:bg-[#F5F4EF] text-[11px] font-semibold cursor-pointer"
-                  >
-                    কার্ড প্রিভিউ
-                  </button>
-                )}
+          {/* Selection & Print Toolbar */}
+          <div className="bg-white border-b border-[#E5E7EB] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={selectAllFiltered}
+                disabled={filteredEmployees.length === 0}
+                className="px-3 py-1.5 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-md font-medium disabled:opacity-40 cursor-pointer"
+              >
+                সব নির্বাচন করুন ({filteredEmployees.length})
+              </button>
+              {selectedIds.length > 0 && (
                 <button
-                  onClick={() => setSelectedIds([])}
-                  className="px-2.5 py-1 text-[#57534E] hover:text-[#1C1917] text-[11px] cursor-pointer"
+                  type="button"
+                  onClick={deselectAll}
+                  className="px-3 py-1.5 bg-white hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#57534E] rounded-md font-medium cursor-pointer"
                 >
-                  বাতিল করুন
+                  নির্বাচন বাতিল
                 </button>
-              </div>
+              )}
+              {selectedIds.length > 0 && (
+                <span className="text-[#14532D] font-semibold font-mono-num">
+                  নির্বাচিত কর্মচারী: {selectedIds.length} জন · মোট পৃষ্ঠা:{' '}
+                  {getTotalA4LandscapePages(selectedIds.length)}
+                </span>
+              )}
             </div>
-          )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {canOpenBulkStudio && deptFilter !== 'ALL' && filteredEmployees.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openPrintStudio(filteredEmployees, 'both', 'a4-landscape')}
+                  className="px-3 py-1.5 bg-white hover:bg-[#F0FDF4] border border-[#14532D] text-[#14532D] rounded-md font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>
+                    {deptFilter} ({filteredEmployees.length} জন · {getTotalA4LandscapePages(filteredEmployees.length)} পৃষ্ঠা)
+                  </span>
+                </button>
+              )}
+
+              {canOpenBulkStudio && selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const selectedEmps = employeesList.filter((e) => selectedIds.includes(e.id));
+                    openPrintStudio(selectedEmps, 'both', 'a4-landscape');
+                  }}
+                  className="px-3.5 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-md font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>নির্বাচিত {selectedIds.length} জন প্রিন্ট / PDF</span>
+                </button>
+              )}
+
+              {canOpenBulkStudio && employeesList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openPrintStudio(employeesList, 'both', 'a4-landscape')}
+                  className="px-3.5 py-1.5 bg-[#1C1917] hover:bg-[#292524] text-white rounded-md font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>সবাইকে প্রিন্ট ({employeesList.length})</span>
+                </button>
+              )}
+            </div>
+          </div>
 
           {/* Main Content: Table View or Cards Gallery View */}
           {cardsViewMode === 'table' ? (
@@ -923,17 +1054,17 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                             {emp.employeeCode}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <div className="w-9 h-9 rounded-lg border border-[#E5E7EB] overflow-hidden bg-[#F5F4EF]">
+                            <div className="w-9 h-10 rounded-[4px] border border-[#E5E7EB] overflow-hidden bg-[#F1F3F2]">
                               {emp.photoUrl ? (
                                 <img
                                   src={emp.photoUrl}
                                   alt={emp.fullName}
                                   referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
+                                  className="w-full h-full object-cover object-top"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center font-bold text-xs text-[#57534E]">
-                                  {emp.fullName.charAt(0)}
+                                <div className="w-full h-full flex items-center justify-center text-[#94A39B]">
+                                  <User className="w-4 h-4 stroke-[1.75]" />
                                 </div>
                               )}
                             </div>
@@ -945,15 +1076,19 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                             </div>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <span className="font-bold text-[#B91C1C] bg-[#FEF2F2] px-2 py-0.5 rounded-md border border-[#FECACA]">
-                              {emp.bloodGroup || 'A+'}
-                            </span>
+                            {emp.bloodGroup ? (
+                              <span className="font-bold text-[#991B1B] bg-[#FEF2F2] px-2 py-0.5 rounded-md border border-[#FECACA]">
+                                {emp.bloodGroup}
+                              </span>
+                            ) : (
+                              <span className="text-[#78716C]">—</span>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-[#57534E] whitespace-nowrap">
-                            {emp.departmentName || 'সাধারণ'}
+                            {emp.departmentName || '—'}
                           </td>
                           <td className="py-3 px-4 text-[#57534E] whitespace-nowrap">
-                            {emp.designationName || 'কর্মকর্তা'}
+                            {emp.designationName || '—'}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span
@@ -976,6 +1111,18 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                                   className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
                                 >
                                   <Eye className="w-4 h-4" />
+                                </button>
+                              )}
+
+                              {/* Edit ID Card */}
+                              {canModifyCardInfo && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditCardModal(emp)}
+                                  title="আইডি কার্ডের তথ্য সম্পাদনা"
+                                  className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white rounded-lg text-[#57534E] border border-[#E5E7EB] transition-colors cursor-pointer"
+                                >
+                                  <Edit2 className="w-4 h-4" />
                                 </button>
                               )}
 
@@ -1014,7 +1161,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             /* Cards Gallery View */
             <div className="p-6 bg-[#FAF9F6] min-h-[400px]">
               {paginatedEmployees.length === 0 ? (
-                <div className="py-16 text-center text-[#78716C] bg-white rounded-xl border border-dashed border-[#D6D3D1]">
+                <div className="py-16 text-center text-[#78716C] bg-white rounded-lg border border-dashed border-[#D6D3D1]">
                   কোনো কর্মচারী খুঁজে পাওয়া যায়নি।
                 </div>
               ) : (
@@ -1024,7 +1171,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                     return (
                       <div
                         key={emp.id}
-                        className={`bg-white rounded-xl border p-4 transition-colors flex flex-col items-center max-w-[340px] w-full ${
+                        className={`bg-white rounded-lg border p-4 transition-colors flex flex-col items-center max-w-[340px] w-full ${
                           isSelected
                             ? 'border-[#14532D] ring-1 ring-[#14532D]'
                             : 'border-[#E5E7EB]'
@@ -1055,12 +1202,12 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                         </div>
 
                         {/* ID Card Front Preview */}
-                        <div className="overflow-hidden rounded-[14px] border border-[#E5E7EB]">
+                        <div className="overflow-hidden rounded-[6px]">
                           <IdCardPreview
                             employee={emp}
                             settings={idSettings}
                             side="front"
-                            showShadow={false}
+                            showShadow={true}
                           />
                         </div>
 
@@ -1074,6 +1221,16 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                             >
                               <Eye className="w-3.5 h-3.5" />
                               <span>প্রিভিউ</span>
+                            </button>
+                          )}
+                          {canModifyCardInfo && (
+                            <button
+                              type="button"
+                              onClick={() => openEditCardModal(emp)}
+                              className="p-1.5 bg-[#F5F4EF] hover:bg-[#14532D] hover:text-white text-[#57534E] border border-[#D6D3D1] rounded-lg transition-colors cursor-pointer"
+                              title="আইডি কার্ডের তথ্য সম্পাদনা"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                           {canOpenSingleStudio && (
@@ -1138,108 +1295,68 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* TAB 3: ID CARD SETTINGS (SUPER ADMIN ONLY) */}
       {/* ===================================================================== */}
       {canManageTemplate && activeTab === 'settings' && (
-        <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 space-y-6">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg p-6 space-y-6">
           <div className="border-b border-[#E5E7EB] pb-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-[#1C1917] flex items-center gap-2">
                   <SettingsIcon className="w-5 h-5 text-[#14532D]" />
-                  <span>আইডি কার্ডের গ্লোবাল সেটিংস ও লোগো কনফিগারেশন</span>
+                  <span>আইডি কার্ড টেমপ্লেট ও লোগো সেটিংস</span>
                 </h2>
-                <p className="text-xs text-[#57534E] mt-1">
-                  এখানে পরিবর্তন করা লোগো, স্বাক্ষর, শর্তাবলী ও যোগাযোগের তথ্য সকল কর্মচারীর আইডি কার্ডে তাৎক্ষণিকভাবে কার্যকর হবে।
-                </p>
-              </div>
-
-              {canManageTemplate ? (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] rounded-md text-[11px] font-bold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>সুপার অ্যাডমিন অ্যাক্সেস অনুমোদিত</span>
-                </div>
-              ) : (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] rounded-md text-[11px] font-semibold">
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>ভিউ-অনলি মোড (শুধু সুপার অ্যাডমিন পরিবর্তন করতে পারবেন)</span>
-                </div>
-              )}
-            </div>
-
-            {/* Design Customization Policy Note */}
-            <div className="mt-3 p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg flex items-start gap-2.5 text-[#57534E] text-[11px]">
-              <ShieldCheck className="w-4 h-4 text-[#14532D] shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold text-[#1C1917]">ডিজাইন কাস্টমাইজেশন সীমাবদ্ধতা:</span> মূল আইডি কার্ডের স্ট্যান্ডার্ড লেআউট, কালার প্যালেট ও ডায়নামিক ওয়েভ শেপ প্রাতিষ্ঠানিক স্ট্যান্ডার্ড অনুযায়ী সংরক্ষিত। শুধুমাত্র সুপার অ্যাডমিন কোম্পানির লোগো, প্রাতিষ্ঠানিক যোগাযোগের তথ্য, ৫টি শর্তাবলী, ডিজিটাল স্বাক্ষর ও কার্ডের মেয়াদকাল পরিবর্তন করতে পারবেন।
               </div>
             </div>
           </div>
 
           <form onSubmit={handleSaveSettings} className="space-y-6">
-            {/* 1. DEDICATED OPTION: Company Logo for ID Card (Super Admin Only) */}
-            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-6 space-y-5">
+            {/* 1. Company Logo for ID Card */}
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-[#14532D]" />
-                    <span>আইডি কার্ডের কোম্পানি লোগো</span>
-                    <span className="text-[11px] font-semibold text-[#14532D] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded-md">
-                      সুপার অ্যাডমিন অপশন
-                    </span>
-                  </h3>
-                  <p className="text-xs text-[#57534E] mt-1">
-                    হোম রেসিপি ফুডস্ এর আসল লোগো আপলোড করুন। লোগোটি কার্ডের সামনের ও পেছনের অংশে সরাসরি ব্যবহৃত হবে।
-                  </p>
-                </div>
+                <h3 className="text-sm font-bold text-[#1C1917] flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[#14532D]" />
+                  <span>কোম্পানি লোগো</span>
+                </h3>
 
                 <div className="flex items-center gap-2">
                   {settingsForm.companyLogo ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] rounded-md text-xs font-semibold">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>কাস্টম লোগো সক্রিয়</span>
+                      <span>কাস্টম লোগো</span>
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#E5E7EB] text-[#57534E] rounded-md text-xs font-semibold">
-                      <span>অফিসিয়াল ভেক্টর লোগো সক্রিয়</span>
+                      <span>ডিফল্ট লোগো</span>
                     </span>
                   )}
                 </div>
               </div>
 
               {/* Logo Preview Section */}
-              <div className="space-y-2">
-                <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between flex-wrap gap-2">
-                  <span>লোগো প্রিভিউ (কার্ড হেডারের গাঢ় পটভূমিতে)</span>
-                  <span className="text-[11px] text-[#78716C] font-normal">
-                    মূল আকৃতি, রঙ ও স্বচ্ছতা সম্পূর্ণ অক্ষুণ্ণ
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-[#1E1F23] rounded-lg p-4 flex flex-col items-center justify-center border border-[#1E1F23] min-h-[104px]">
+                  <span className="text-[10px] font-semibold text-white/80 mb-2">
+                    সামনের অংশের হেডার (Charcoal)
                   </span>
+                  <div className="py-1 flex justify-center w-full">
+                    <HomeRecipeLogo
+                      customLogoUrl={settingsForm.companyLogo}
+                      size="lg"
+                      variant="light"
+                      className="mx-auto"
+                    />
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="bg-[#3C3C3C] rounded-xl p-4 flex flex-col items-center justify-center border border-[#D6D3D1] min-h-[110px]">
-                    <span className="text-[10px] font-semibold text-white/80 mb-2">
-                      কার্ডের সামনের অংশ (হেডার)
-                    </span>
-                    <div className="py-2 flex justify-center w-full">
-                      <HomeRecipeLogo
-                        customLogoUrl={settingsForm.companyLogo}
-                        size="2xl"
-                        variant="light"
-                        className="mx-auto"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="bg-[#3C3C3C] rounded-xl p-4 flex flex-col items-center justify-center border border-[#D6D3D1] min-h-[110px]">
-                    <span className="text-[10px] font-semibold text-white/80 mb-2">
-                      কার্ডের পিছনের অংশ (হেডার)
-                    </span>
-                    <div className="py-2 flex justify-center w-full">
-                      <HomeRecipeLogo
-                        customLogoUrl={settingsForm.companyLogo}
-                        size="xl"
-                        variant="light"
-                        className="mx-auto"
-                      />
-                    </div>
+                <div className="bg-white rounded-lg p-4 flex flex-col items-center justify-center border border-[#D6D3D1] min-h-[104px]">
+                  <span className="text-[10px] font-semibold text-[#57534E] mb-2">
+                    পিছনের অংশ (White)
+                  </span>
+                  <div className="py-1 flex justify-center w-full">
+                    <HomeRecipeLogo
+                      customLogoUrl={settingsForm.companyLogo}
+                      size="md"
+                      variant="dark"
+                      className="mx-auto"
+                    />
                   </div>
                 </div>
               </div>
@@ -1292,7 +1409,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Company Name Field */}
-            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-5 space-y-4">
               <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                 <Building2 className="w-4 h-4" />
                 <span>কোম্পানির নাম (Company Name)</span>
@@ -1316,7 +1433,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* 2. Official Contact Information */}
-            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-5 space-y-4">
               <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                 <FileText className="w-4 h-4" />
                 <span>কার্ডের পিছনের অফিসিয়াল যোগাযোগের তথ্য</span>
@@ -1386,7 +1503,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* 3. Authorized Signature & Signer Config */}
-            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-5 space-y-4">
               <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                 <UserCheck className="w-4 h-4" />
                 <span>কর্তৃপক্ষের ডিজিটাল স্বাক্ষর ও অনুমোদিত ব্যক্তি</span>
@@ -1539,11 +1656,11 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* 4. Terms and Conditions */}
-            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+            <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-[#14532D] flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4" />
-                  <span>আইডি কার্ডের ৫টি শর্তাবলী</span>
+                  <span>শর্তাবলী</span>
                 </h3>
                 {canManageTemplate && (
                   <button
@@ -1612,7 +1729,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* ===================================================================== */}
       {previewEmployee && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1917]/50 no-print">
-          <div className="relative bg-white border border-[#E5E7EB] rounded-xl max-w-4xl w-full p-6 max-h-[95vh] overflow-y-auto">
+          <div className="relative bg-white border border-[#E5E7EB] rounded-lg max-w-4xl w-full p-6 max-h-[95vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4 mb-6">
               <div className="flex items-center gap-2.5">
@@ -1669,7 +1786,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             </div>
 
             {/* Modal Card Display */}
-            <div className="py-6 flex items-center justify-center bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl overflow-x-auto">
+            <div className="py-6 flex items-center justify-center bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg overflow-x-auto">
               <IdCardPreview
                 employee={previewEmployee}
                 settings={idSettings}
@@ -1715,7 +1832,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* ===================================================================== */}
       {inspectQrEmployee && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1917]/50 no-print">
-          <div className="relative bg-white border border-[#E5E7EB] rounded-xl max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto">
+          <div className="relative bg-white border border-[#E5E7EB] rounded-lg max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4 mb-5">
               <div className="flex items-center gap-3">
@@ -1725,11 +1842,8 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-bold text-[#1C1917]">
-                      ১০০% অফলাইন কিউআর কোড সিস্টেম
+                      অফলাইন কিউআর কোড
                     </h3>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]">
-                      অফলাইন ভেরিফাইড
-                    </span>
                   </div>
                   <p className="text-xs text-[#57534E]">
                     কোনো ওয়েবসাইট বা ইন্টারনেট ছাড়াই যেকোনো মোবাইল ক্যামেরা দিয়ে সরাসরি স্ক্যানযোগ্য
@@ -1747,14 +1861,14 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
             {/* Content Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
               {/* Left: The QR Code itself */}
-              <div className="flex flex-col items-center bg-[#FAF9F6] p-5 rounded-xl border border-[#E5E7EB]">
+              <div className="flex flex-col items-center bg-[#FAF9F6] p-5 rounded-lg border border-[#E5E7EB]">
                 <div className="text-xs font-bold text-[#14532D] mb-3 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#15803D]" />
                   <span>প্রিন্ট ও কার্ডে থাকা অফলাইন কিউআর</span>
                 </div>
 
                 {/* QR Code Container */}
-                <div className="p-3 bg-white rounded-xl border border-[#D6D3D1] flex items-center justify-center">
+                <div className="p-3 bg-white rounded-lg border border-[#D6D3D1] flex items-center justify-center">
                   {inspectQrDataUrl ? (
                     <img
                       src={inspectQrDataUrl}
@@ -1812,7 +1926,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   </div>
 
                   {/* Code Block displaying exact JSON */}
-                  <div className="relative bg-[#1C1917] text-[#FAF9F6] rounded-xl p-3 font-mono text-[11px] leading-relaxed max-h-56 overflow-y-auto border border-[#D6D3D1]">
+                  <div className="relative bg-[#1C1917] text-[#FAF9F6] rounded-lg p-3 font-mono text-[11px] leading-relaxed max-h-56 overflow-y-auto border border-[#D6D3D1]">
                     <pre className="whitespace-pre-wrap break-words">
                       {formatOfflineQrPayloadJson(buildOfflineIdCardData(inspectQrEmployee, idSettings))}
                     </pre>
@@ -1820,7 +1934,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                 </div>
 
                 {/* Privacy & Security Guarantee */}
-                <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-xl space-y-1.5">
+                <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#14532D]">
                     <ShieldCheck className="w-4 h-4 text-[#15803D]" />
                     <span>নিরাপত্তা ও গোপনীয়তা গ্যারান্টি</span>
@@ -1836,15 +1950,15 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
 
             {/* Offline Scanner Simulation Tool */}
             <div className="mt-5 pt-4 border-t border-[#E5E7EB]">
-              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <Smartphone className="w-5 h-5 text-[#14532D]" />
                   <div>
                     <div className="text-xs font-bold text-[#1C1917]">
-                      অফলাইন স্ক্যান টেস্ট সিমুলেশন
+                      অফলাইন স্ক্যান প্রিভিউ
                     </div>
                     <div className="text-[11px] text-[#57534E]">
-                      যেকোনো অ্যান্ড্রয়েড বা আইফোন ক্যামেরা যেভাবে ইন্টারনেট ছাড়াই এই কার্ড দেখবে
+                      ইন্টারনেট ছাড়াই ক্যামেরায় দৃশ্যমান কিউআর তথ্য
                     </div>
                   </div>
                 </div>
@@ -1854,12 +1968,12 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
                   className="px-3 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <QrCode className="w-3.5 h-3.5" />
-                  <span>{simulatorActive ? 'সিমুলেশন বন্ধ করুন' : 'স্ক্যানার ফলাফল দেখুন'}</span>
+                  <span>{simulatorActive ? 'প্রিভিউ বন্ধ করুন' : 'স্ক্যান ফলাফল দেখুন'}</span>
                 </button>
               </div>
 
               {simulatorActive && (
-                <div className="mt-3 p-4 bg-white border border-[#E5E7EB] rounded-xl space-y-3">
+                <div className="mt-3 p-4 bg-white border border-[#E5E7EB] rounded-lg space-y-3">
                   <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between border-b border-[#E5E7EB] pb-2">
                     <span className="flex items-center gap-1.5 text-[#15803D]">
                       <CheckCircle2 className="w-4 h-4" />
@@ -1947,33 +2061,24 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       {/* 2. PRINT & PDF STUDIO MODAL (CR80 DIRECT & A4 SHEET GRID EXPORT) */}
       {/* ===================================================================== */}
       {showPrintStudioModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#1C1917]/50 no-print">
-          <div className="relative bg-white border border-[#E5E7EB] rounded-xl max-w-4xl w-full p-6 max-h-[96vh] overflow-y-auto flex flex-col font-sans">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#1C1917]/55 no-print">
+          <div className="relative bg-white border border-[#E5E7EB] rounded-lg max-w-6xl w-full p-5 sm:p-6 max-h-[96vh] overflow-y-auto flex flex-col font-sans">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#E5E7EB] pb-4 mb-5 gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-[#14532D] text-white flex items-center justify-center font-bold">
-                  <Printer className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base sm:text-lg font-bold text-[#1C1917] tracking-tight">
-                      আইডি কার্ড প্রিন্ট ও পিডিএফ স্টুডিও
-                    </h2>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#F0FDF4] text-[#14532D] border border-[#BBF7D0]">
-                      Standard CR80 (54 × 85.6 mm)
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#57534E] mt-0.5">
-                    {printEmployees.length === 1
-                      ? `কর্মচারী: ${printEmployees[0].fullName} (${printEmployees[0].employeeCode})`
-                      : `মোট ${printEmployees.length} জন কর্মচারীর আইডি কার্ড নির্বাচিত`}
-                  </p>
-                </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#E5E7EB] pb-4 mb-4 gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[#1C1917] tracking-tight">
+                  আইডি কার্ড প্রিন্ট ও PDF স্টুডিও
+                </h2>
+                <p className="text-xs text-[#57534E] mt-0.5 font-mono-num">
+                  নির্বাচিত কর্মচারী: {printEmployees.length} জন · মোট পৃষ্ঠা:{' '}
+                  {printLayoutFormat === 'a4-landscape'
+                    ? `${studioTotalPages} (প্রতি পৃষ্ঠায় ৫ জন · A4 Landscape 297×210mm)`
+                    : `${printSide === 'both' ? printEmployees.length * 2 : printEmployees.length} (CR80 54×85.6mm)`}
+                </p>
               </div>
 
               <button
-                disabled={generatingPdf}
+                disabled={generatingPdf || preparingPrint}
                 onClick={() => setShowPrintStudioModal(false)}
                 className="p-2 text-[#78716C] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
               >
@@ -1981,201 +2086,189 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
               </button>
             </div>
 
-            {/* Print & PDF Configuration Options */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
-              {/* Option 1: Page Side Selection */}
-              <div className="bg-[#FAF9F6] p-4 rounded-xl border border-[#E5E7EB] space-y-2">
-                <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between">
-                  <span>১. কার্ডের পাশ নির্বাচন:</span>
-                  <span className="text-[10px] text-[#78716C] font-normal">ক্রম: Front → Back</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setPrintSide('both')}
-                    className={`py-2 px-2.5 rounded-lg border text-center transition-colors cursor-pointer ${
-                      printSide === 'both'
-                        ? 'bg-[#14532D] text-white border-[#14532D]'
-                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
-                    }`}
-                  >
-                    উভয় পাশ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintSide('front')}
-                    className={`py-2 px-2.5 rounded-lg border text-center transition-colors cursor-pointer ${
-                      printSide === 'front'
-                        ? 'bg-[#14532D] text-white border-[#14532D]'
-                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
-                    }`}
-                  >
-                    সামনের পাশ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintSide('back')}
-                    className={`py-2 px-2.5 rounded-lg border text-center transition-colors cursor-pointer ${
-                      printSide === 'back'
-                        ? 'bg-[#14532D] text-white border-[#14532D]'
-                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
-                    }`}
-                  >
-                    পিছনের পাশ
-                  </button>
-                </div>
-              </div>
-
-              {/* Option 2: Print Layout Format */}
-              <div className="bg-[#FAF9F6] p-4 rounded-xl border border-[#E5E7EB] space-y-2">
-                <div className="text-xs font-bold text-[#1C1917] flex items-center justify-between">
-                  <span>২. প্রিন্ট পেপার ও লেআউট:</span>
-                  <span className="text-[10px] text-[#78716C] font-normal">জিরো মার্জিন</span>
-                </div>
+            {/* Layout Selector */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+              <div className="bg-[#FAF9F6] p-3.5 rounded-lg border border-[#E5E7EB] space-y-2">
+                <div className="text-xs font-bold text-[#1C1917]">প্রিন্ট লেআউট নির্বাচন</div>
                 <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
                   <button
                     type="button"
+                    onClick={() => {
+                      setPrintLayoutFormat('a4-landscape');
+                      setStudioPreviewPage(1);
+                    }}
+                    className={`py-2 px-3 rounded-md border text-left transition-colors cursor-pointer ${
+                      printLayoutFormat === 'a4-landscape'
+                        ? 'bg-[#14532D] text-white border-[#14532D]'
+                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
+                    }`}
+                  >
+                    <div className="font-bold">A4 Landscape (৫ জন/পেজ)</div>
+                    <div className="text-[10px] opacity-85 mt-0.5">
+                      উপরে Back (180° উল্টো) · নিচে Front
+                    </div>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setPrintLayoutFormat('cr80')}
-                    className={`py-2 px-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                    className={`py-2 px-3 rounded-md border text-left transition-colors cursor-pointer ${
                       printLayoutFormat === 'cr80'
                         ? 'bg-[#14532D] text-white border-[#14532D]'
                         : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
                     }`}
                   >
-                    <div className="font-bold">CR80 PVC Direct</div>
-                    <div className="text-[10px] opacity-80 mt-0.5">৫৪ × ৮৫.৬ মিমি (পিভিসি প্রিন্টার)</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintLayoutFormat('a4')}
-                    className={`py-2 px-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                      printLayoutFormat === 'a4'
-                        ? 'bg-[#14532D] text-white border-[#14532D]'
-                        : 'bg-white text-[#57534E] border-[#D6D3D1] hover:border-[#14532D]/40'
-                    }`}
-                  >
-                    <div className="font-bold">A4 Sheet Grid</div>
-                    <div className="text-[10px] opacity-80 mt-0.5">৬টি কার্ড/পেজ (সাধারণ প্রিন্টার)</div>
+                    <div className="font-bold">CR80 Direct (54×85.6mm)</div>
+                    <div className="text-[10px] opacity-85 mt-0.5">PVC কার্ড প্রিন্টারের জন্য</div>
                   </button>
                 </div>
               </div>
-            </div>
 
-            {/* Collapsible Duplex Printing & Quality Guidelines */}
-            <div className="mb-5 bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl overflow-hidden text-xs">
-              <button
-                type="button"
-                onClick={() => setShowDuplexHelp((prev) => !prev)}
-                className="w-full px-4 py-2.5 flex items-center justify-between text-left font-bold text-[#14532D] hover:bg-[#F5F4EF] transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#14532D]" />
-                  <span>ডুপ্লেক্স (উভয় পাশ) প্রিন্টিং ও ১০০% নিখুঁত আউটপুট নির্দেশিকা</span>
-                </div>
-                <span className="text-[11px] font-semibold text-[#57534E]">
-                  {showDuplexHelp ? 'লুকান ▲' : 'বিস্তারিত দেখুন ▼'}
-                </span>
-              </button>
-
-              {showDuplexHelp && (
-                <div className="px-4 pb-3.5 pt-2 space-y-2 text-[#1C1917] text-[11px] leading-relaxed border-t border-[#E5E7EB]">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="p-2.5 bg-white rounded-lg border border-[#E5E7EB]">
-                      <span className="font-bold text-[#14532D] block mb-1">
-                        • পিভিসি কার্ড প্রিন্টারে (Zebra, Evolis, Magicard, Fargo):
-                      </span>
-                      <span className="text-[#57534E]">
-                        প্রিন্টার সেটিংসে Paper Size &quot;Custom 54x85.6mm&quot; এবং ডুপ্লেক্স অটো-ফ্লিপ চালু থাকলে পেজ ১ (Front) এবং পেজ ২ (Back) ক্রমানুসারে উভয় পাশে নিজে থেকেই প্রিন্ট হবে।
-                      </span>
-                    </div>
-                    <div className="p-2.5 bg-white rounded-lg border border-[#E5E7EB]">
-                      <span className="font-bold text-[#14532D] block mb-1">
-                        • সাধারণ ডেস্কটপ প্রিন্টারে দুই পাশে প্রিন্ট করতে:
-                      </span>
-                      <span className="text-[#57534E]">
-                        প্রথমে &quot;সামনের পাশ&quot; দিয়ে প্রিন্ট দিন। এরপর কাগজটি ট্রে-তে দৈর্ঘ্য বরাবর (Long Edge Flip) উল্টে রেখে &quot;পিছনের পাশ&quot; দিয়ে প্রিন্ট করুন।
-                      </span>
-                    </div>
+              {printLayoutFormat === 'cr80' ? (
+                <div className="bg-[#FAF9F6] p-3.5 rounded-lg border border-[#E5E7EB] space-y-2">
+                  <div className="text-xs font-bold text-[#1C1917]">কার্ডের পাশ (CR80)</div>
+                  <div className="grid grid-cols-3 gap-2 text-xs font-semibold">
+                    {(['both', 'front', 'back'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setPrintSide(mode)}
+                        className={`py-2 px-2 rounded-md border text-center transition-colors cursor-pointer ${
+                          printSide === mode
+                            ? 'bg-[#14532D] text-white border-[#14532D]'
+                            : 'bg-white text-[#57534E] border-[#D6D3D1]'
+                        }`}
+                      >
+                        {mode === 'both' ? 'উভয় পাশ' : mode === 'front' ? 'Front' : 'Back'}
+                      </button>
+                    ))}
                   </div>
-                  <div className="p-2 bg-[#F0FDF4] text-[#14532D] rounded-lg border border-[#BBF7D0] text-[10.5px]">
-                    <strong>প্রিন্ট ডায়ালগ সেটিংস:</strong> Margins: &quot;None&quot;, Scale: &quot;100% / Actual Size&quot;, Headers & Footers: &quot;Off&quot;, Background Graphics: &quot;On&quot;।
+                </div>
+              ) : (
+                <div className="bg-[#F0FDF4] p-3.5 rounded-lg border border-[#BBF7D0] text-[11px] text-[#14532D] leading-relaxed flex flex-col justify-center">
+                  <div className="font-bold">প্রিন্ট সেটিংস (Exact Scale):</div>
+                  <div>
+                    Paper: A4 Landscape (297×210mm) · Scale: 100% (Actual Size) · Margins: None ·
+                    Background Graphics: On · Headers/Footers: Off।
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Cards Live Preview Box */}
-            <div className="mb-5 bg-[#FAF9F6] p-4 rounded-xl border border-[#E5E7EB]">
-              <div className="text-xs font-bold text-[#1C1917] mb-3 flex items-center justify-between flex-wrap gap-2">
-                <span>লাইভ প্রিন্ট প্রিভিউ:</span>
-                <span className="text-[11px] text-[#57534E] font-normal">
-                  {printEmployees.length > 1
-                    ? `১ম কর্মচারী: ${printEmployees[0].fullName} (বাকি ${printEmployees.length - 1} জন সহ একই ক্রমে প্রিন্ট হবে)`
-                    : 'প্রিন্ট ও পিডিএফের জন্য সঠিক আউটপুট'}
+            {/* Live Exact Print Preview */}
+            <div className="mb-4 bg-[#F5F4EF] p-4 rounded-lg border border-[#D6D3D1]">
+              <div className="text-xs font-semibold text-[#1C1917] mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {printLayoutFormat === 'a4-landscape'
+                    ? `প্রিন্ট প্রিভিউ — পৃষ্ঠা ${studioPreviewPage} / ${studioTotalPages} (এই পৃষ্ঠায় ${studioPageEmployees.length} জন)`
+                    : 'CR80 প্রিন্ট প্রিভিউ'}
                 </span>
+
+                {printLayoutFormat === 'a4-landscape' && studioTotalPages > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={studioPreviewPage <= 1}
+                      onClick={() => setStudioPreviewPage((p) => Math.max(1, p - 1))}
+                      className="p-1.5 bg-white border border-[#D6D3D1] rounded-md disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="px-2 font-mono-num text-xs font-semibold text-[#1C1917]">
+                      {studioPreviewPage} / {studioTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={studioPreviewPage >= studioTotalPages}
+                      onClick={() => setStudioPreviewPage((p) => Math.min(studioTotalPages, p + 1))}
+                      className="p-1.5 bg-white border border-[#D6D3D1] rounded-md disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <div className="flex justify-center overflow-x-auto py-2">
-                <IdCardPreview
-                  employee={printEmployees[0]}
-                  settings={idSettings}
-                  side={printSide}
-                  showShadow={false}
-                  forPrintOrPdf={true}
-                  className="scale-95"
-                />
+              <div className="flex justify-center overflow-x-auto pb-2">
+                {printLayoutFormat === 'a4-landscape' ? (
+                  <A4LandscapeIdCardSheet
+                    employees={studioPageEmployees}
+                    settings={idSettings}
+                    previewMode={true}
+                    previewScale={0.78}
+                  />
+                ) : (
+                  <IdCardPreview
+                    employee={printEmployees[0]}
+                    settings={idSettings}
+                    side={printSide}
+                    showShadow={false}
+                    forPrintOrPdf={true}
+                  />
+                )}
               </div>
             </div>
 
-            {/* Action Buttons & Progress Bar */}
+            {/* Action Footer */}
             <div className="pt-3 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-[#57534E]">
                 {generatingPdf ? (
-                  <div className="flex items-center gap-2 text-[#14532D] font-bold">
+                  <div className="flex items-center gap-2 text-[#14532D] font-semibold">
                     <RefreshCw className="w-4 h-4 animate-spin" />
                     <span>
-                      পিডিএফ তৈরি হচ্ছে... {pdfProgress?.current || 1}/{pdfProgress?.total || printEmployees.length}
+                      PDF তৈরি হচ্ছে... {pdfProgress?.current || 1}/
+                      {pdfProgress?.total || printEmployees.length}
                     </span>
                   </div>
+                ) : preparingPrint ? (
+                  <div className="flex items-center gap-2 text-[#14532D] font-semibold">
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>বাংলা ফন্ট ও ছবি লোড হচ্ছে...</span>
+                  </div>
                 ) : (
-                  <span>যেকোনো ডিভাইসের প্রিন্টার ও স্ক্যানারে ১০০% সঠিক সাইজ নিশ্চিত</span>
+                  <span className="font-mono-num">
+                    Back Side PDF ও Print উভয় ক্ষেত্রেই ১৮০° উল্টো থাকবে।
+                  </span>
                 )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {/* 1. Direct In-Browser Print Button */}
                 {(printEmployees.length > 1 ? canBulkPrint : canPrintCard) && (
                   <button
-                    disabled={generatingPdf}
+                    type="button"
+                    disabled={generatingPdf || preparingPrint}
                     onClick={handleExecuteDirectPrint}
-                    className="px-4 py-2.5 bg-white hover:bg-[#F5F4EF] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                    className="px-4 py-2.5 bg-white hover:bg-[#F5F4EF] text-[#1C1917] border border-[#D6D3D1] rounded-lg text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
                   >
                     <Printer className="w-4 h-4 text-[#14532D]" />
-                    <span>সরাসরি প্রিন্ট করুন</span>
+                    <span>
+                      {printLayoutFormat === 'a4-landscape'
+                        ? 'A4 Landscape প্রিন্ট'
+                        : 'CR80 প্রিন্ট'}
+                    </span>
                   </button>
                 )}
 
-                {/* 2. CR80 PDF Download Button */}
                 {canExportPdf && (
                   <button
-                    disabled={generatingPdf}
+                    type="button"
+                    disabled={generatingPdf || preparingPrint}
+                    onClick={() => handleExecutePdfDownload('a4-landscape')}
+                    className="px-4 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>A4 Landscape PDF (৫ জন/পেজ)</span>
+                  </button>
+                )}
+
+                {canExportPdf && (
+                  <button
+                    type="button"
+                    disabled={generatingPdf || preparingPrint}
                     onClick={() => handleExecutePdfDownload('cr80')}
-                    className="px-4 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                    className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#292524] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
-                    <span>CR80 PDF (৫৪ × ৮৫.৬ মিমি)</span>
-                  </button>
-                )}
-
-                {/* 3. A4 Sheet PDF Download Button */}
-                {canExportPdf && (
-                  <button
-                    disabled={generatingPdf}
-                    onClick={() => handleExecutePdfDownload('a4')}
-                    className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#292524] text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>A4 Sheet PDF (৬টি কার্ড/পেজ)</span>
+                    <span>CR80 PDF</span>
                   </button>
                 )}
               </div>
@@ -2185,19 +2278,19 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* 3. HIDDEN OFF-SCREEN CONTAINER FOR LOSSLESS HIGH-DPI PDF CAPTURE */}
-      {/* (Rendered with forPrintOrPdf=true and showShadow=false: Zero Black Lines) */}
+      {/* 3. HIDDEN OFF-SCREEN CONTAINER FOR HIGH-DPI PDF CAPTURE               */}
+      {/* Renders at opacity: 1 far off-screen so html-to-image captures crisply */}
       {/* ===================================================================== */}
       <div
         id="id-card-export-hidden-container"
         aria-hidden="true"
         style={{
           position: 'fixed',
-          left: '-9999px',
-          top: '-9999px',
+          left: '-99999px',
+          top: '0px',
           width: '320px',
           height: 'auto',
-          opacity: 0,
+          opacity: 1,
           pointerEvents: 'none',
           zIndex: -999,
         }}
@@ -2230,78 +2323,204 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
       </div>
 
       {/* ===================================================================== */}
-      {/* 4. IN-BROWSER PRINT PORTAL (Active only during window.print()) */}
+      {/* 4. IN-BROWSER PRINT PORTAL (Mounted directly on document.body!)       */}
+      {/* Guarantees #root is hidden while printing ONLY exact card pages       */}
       {/* ===================================================================== */}
-      {isPrinting && (
-        <div id="id-card-print-portal" className="print-only">
-          {printLayoutFormat === 'cr80' ? (
-            // CR80 Direct Print: Each card on its own 54mm x 85.6mm page
-            printEmployees.map((emp) => (
-              <React.Fragment key={emp.id}>
-                {(printSide === 'both' || printSide === 'front') && (
-                  <div className="id-card-page-cr80">
-                    <IdCardPreview
-                      employee={emp}
-                      settings={idSettings}
-                      side="front"
-                      showShadow={false}
-                      forPrintOrPdf={true}
-                      printModeMm={true}
-                    />
-                  </div>
-                )}
-                {(printSide === 'both' || printSide === 'back') && (
-                  <div className="id-card-page-cr80">
-                    <IdCardPreview
-                      employee={emp}
-                      settings={idSettings}
-                      side="back"
-                      showShadow={false}
-                      forPrintOrPdf={true}
-                      printModeMm={true}
-                    />
-                  </div>
-                )}
-              </React.Fragment>
-            ))
-          ) : (
-            // A4 Sheet Grid Print: 6 cards per A4 page (2 cols x 3 rows)
-            (() => {
-              const slots: Array<{ employee: IdCardEmployeeData; side: 'front' | 'back' }> = [];
-              printEmployees.forEach((emp) => {
-                if (printSide === 'both') {
-                  slots.push({ employee: emp, side: 'front' });
-                  slots.push({ employee: emp, side: 'back' });
-                } else if (printSide === 'front') {
-                  slots.push({ employee: emp, side: 'front' });
-                } else {
-                  slots.push({ employee: emp, side: 'back' });
-                }
-              });
-
-              const pages: Array<Array<{ employee: IdCardEmployeeData; side: 'front' | 'back' }>> = [];
-              for (let i = 0; i < slots.length; i += 6) {
-                pages.push(slots.slice(i, i + 6));
-              }
-
-              return pages.map((pageCards, pIdx) => (
-                <div key={pIdx} className="id-card-sheet-a4">
-                  {pageCards.map((c, cIdx) => (
-                    <div key={cIdx} className="id-card-a4-slot">
+      {isPrinting &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div id="id-card-print-portal">
+            {printLayoutFormat === 'cr80' ? (
+              printEmployees.map((emp) => (
+                <React.Fragment key={emp.id}>
+                  {(printSide === 'both' || printSide === 'front') && (
+                    <div className="id-card-page-cr80">
                       <IdCardPreview
-                        employee={c.employee}
+                        employee={emp}
                         settings={idSettings}
-                        side={c.side}
+                        side="front"
                         showShadow={false}
                         forPrintOrPdf={true}
                         printModeMm={true}
                       />
                     </div>
-                  ))}
+                  )}
+                  {(printSide === 'both' || printSide === 'back') && (
+                    <div className="id-card-page-cr80">
+                      <IdCardPreview
+                        employee={emp}
+                        settings={idSettings}
+                        side="back"
+                        showShadow={false}
+                        forPrintOrPdf={true}
+                        printModeMm={true}
+                      />
+                    </div>
+                  )}
+                </React.Fragment>
+              ))
+            ) : (
+              (() => {
+                const pages: IdCardEmployeeData[][] = [];
+                for (let i = 0; i < printEmployees.length; i += CARDS_PER_A4_LANDSCAPE_PAGE) {
+                  pages.push(printEmployees.slice(i, i + CARDS_PER_A4_LANDSCAPE_PAGE));
+                }
+                return pages.map((pageEmps, pIdx) => (
+                  <A4LandscapeIdCardSheet
+                    key={pIdx}
+                    employees={pageEmps}
+                    settings={idSettings}
+                    previewMode={false}
+                  />
+                ));
+              })()
+            )}
+          </div>,
+          document.body
+        )}
+      {/* ===================================================================== */}
+      {/* 5. EDIT ID CARD MODAL (Safe fields matching Firestore rules allowlist) */}
+      {/* ===================================================================== */}
+      {editingEmployee && canModifyCardInfo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1917]/50 no-print">
+          <div className="relative bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full p-6 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3.5 mb-5">
+              <div>
+                <h3 className="text-base font-bold text-[#1C1917]">
+                  আইডি কার্ডের তথ্য সম্পাদনা
+                </h3>
+                <p className="text-xs text-[#57534E] mt-0.5">
+                  {editingEmployee.fullName} · {editingEmployee.employeeCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingCardEdit}
+                onClick={() => setEditingEmployee(null)}
+                className="p-1.5 text-[#78716C] hover:text-[#1C1917] hover:bg-[#F5F4EF] rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCardEdit} className="space-y-4 text-xs">
+              <OptimizedImageUploader
+                label="কর্মচারীর ছবি"
+                category="EMPLOYEE_PROFILE"
+                storageFolder="employee-photos"
+                customFileName={`emp_${editingEmployee.id}`}
+                currentImageUrl={editForm.photoUrl}
+                compact
+                aspectRatioHint="পোর্ট্রেট ছবি (চেহারা মাঝখানে রেখে)"
+                onUploadSuccess={(res) => {
+                  setEditForm((prev) => ({ ...prev, photoUrl: res.downloadUrl }));
+                }}
+                onImageRemove={() => {
+                  setEditForm((prev) => ({ ...prev, photoUrl: '' }));
+                }}
+                onError={(err) => showToast(err, 'error')}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    রক্তের গ্রুপ
+                  </label>
+                  <select
+                    value={editForm.bloodGroup}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, bloodGroup: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
+                  >
+                    <option value="">নির্বাচন করুন</option>
+                    <option value="A+">A+</option>
+                    <option value="A-">A-</option>
+                    <option value="B+">B+</option>
+                    <option value="B-">B-</option>
+                    <option value="AB+">AB+</option>
+                    <option value="AB-">AB-</option>
+                    <option value="O+">O+</option>
+                    <option value="O-">O-</option>
+                  </select>
                 </div>
-              ));
-            })()
-          )}
+
+                <div>
+                  <label className="block font-semibold text-[#1C1917] mb-1">
+                    মোবাইল নম্বর
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.mobile}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, mobile: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num bg-white text-[#1C1917]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  জরুরি যোগাযোগ
+                </label>
+                <input
+                  type="text"
+                  value={editForm.emergencyContact}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, emergencyContact: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num bg-white text-[#1C1917]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  বর্তমান ঠিকানা
+                </label>
+                <input
+                  type="text"
+                  value={editForm.currentAddress}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, currentAddress: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  স্থায়ী ঠিকানা
+                </label>
+                <input
+                  type="text"
+                  value={editForm.permanentAddress}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, permanentAddress: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg bg-white text-[#1C1917]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
+                <button
+                  type="button"
+                  disabled={savingCardEdit}
+                  onClick={() => setEditingEmployee(null)}
+                  className="px-4 py-2 bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] text-[#1C1917] rounded-lg font-medium cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCardEdit}
+                  className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {savingCardEdit ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

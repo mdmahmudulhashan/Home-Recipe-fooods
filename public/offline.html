@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14532D" />
+    <title>অফলাইন — হোম রেসিপি ফুডস্ HR</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: #FAF9F6;
+        color: #1C1917;
+        font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans Bengali', sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #FFFFFF;
+        border: 1px solid #E5E7EB;
+        border-radius: 8px;
+        padding: 28px 24px;
+        text-align: center;
+      }
+      .mark {
+        width: 52px;
+        height: 52px;
+        margin: 0 auto 16px;
+        border-radius: 8px;
+        background: #14532D;
+        color: #FFFFFF;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 18px;
+        letter-spacing: 0.5px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 19px;
+        line-height: 1.35;
+        color: #1C1917;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #57534E;
+      }
+      button {
+        border: 0;
+        background: #14532D;
+        color: #FFFFFF;
+        padding: 10px 20px;
+        border-radius: 6px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #0F3F22;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="mark">HR</div>
+      <h1>ইন্টারনেট সংযোগ নেই</h1>
+      <p>
+        এই মুহূর্তে আপনার ডিভাইসটি অফলাইন। ইন্টারনেট ছাড়া কর্মচারী, উপস্থিতি বা বেতনের কোনো তথ্য লোড বা সংরক্ষণ করা যাবে না।
+      </p>
+      <button type="button" onclick="window.location.reload()">আবার চেষ্টা করুন</button>
+    </main>
+  </body>
+</html>

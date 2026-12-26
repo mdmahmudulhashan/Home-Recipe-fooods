@@ -42,10 +42,7 @@ export const HomeRecipeLogo: React.FC<HomeRecipeLogoProps> = ({
   }[size] || { width: 165, height: 52, iconSize: 44, titleSize: 26, subSize: 13 };
 
   return (
-    <div
-      className={`inline-flex items-center justify-center gap-2 select-none ${className}`}
-      style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.25))' }}
-    >
+    <div className={`inline-flex items-center justify-center gap-2 select-none ${className}`}>
       <svg
         width={dimensions.width}
         height={dimensions.height}

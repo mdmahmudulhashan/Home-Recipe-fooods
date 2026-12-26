@@ -855,7 +855,7 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
                       {pageSlips.length}টি স্লিপ
                     </span>
                   </div>
-                  <div className="salary-slip-a4-page border border-[#D6D3D1] shadow-sm">
+                  <div className="salary-slip-a4-page border border-[#D6D3D1]">
                     {pageSlips.map((slip) => (
                       <SalarySlipCard
                         key={slip.employeeId}
@@ -877,7 +877,7 @@ export const SalarySlipPrintView: React.FC<SalarySlipPrintViewProps> = ({
       {/* Individual 3x3 inch Slip Preview Modal */}
       {previewSlip && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/55 p-4 no-print">
-          <div className="bg-white border border-[#D6D3D1] rounded-xl max-w-md w-full overflow-hidden shadow-xl">
+          <div className="bg-white border border-[#D6D3D1] rounded-lg max-w-md w-full overflow-hidden">
             <div className="px-5 py-3.5 bg-[#14532D] text-white flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold">সেলারি স্লিপ প্রিভিউ (৩×৩ ইঞ্চি)</h3>

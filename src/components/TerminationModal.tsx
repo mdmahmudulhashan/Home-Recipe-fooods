@@ -98,7 +98,7 @@ export const TerminationModal: React.FC<TerminationModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4 overflow-y-auto">
-      <div className="bg-white border border-[#E5E7EB] rounded-xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-[#FEF2F2] border-b border-[#FECACA]">
           <div className="flex items-center gap-2.5">
@@ -125,7 +125,7 @@ export const TerminationModal: React.FC<TerminationModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 text-xs">
           {/* Employee Auto Details Card */}
-          <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <span className="text-[11px] text-[#78716C]">কর্মচারীর নাম</span>
               <div className="font-bold text-[#1C1917] text-sm mt-0.5">{employee.fullName}</div>
@@ -261,7 +261,7 @@ export const TerminationModal: React.FC<TerminationModalProps> = ({
       {/* Confirmation Modal Layer */}
       {showConfirm && (
         <div className="fixed inset-0 z-60 flex items-center justify-center bg-[#1C1917]/55 p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 border border-[#FECACA] space-y-4">
+          <div className="bg-white rounded-lg max-w-md w-full p-6 border border-[#FECACA] space-y-4">
             <div className="flex items-center gap-3 text-[#B91C1C]">
               <AlertTriangle className="w-6 h-6 shrink-0" />
               <h4 className="text-base font-bold text-[#1C1917]">অব্যাহতি চূড়ান্ত নিশ্চিতকরণ</h4>

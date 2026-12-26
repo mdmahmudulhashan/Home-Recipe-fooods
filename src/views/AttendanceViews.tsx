@@ -392,7 +392,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'ছুটির রেকর্ড সম্পাদনা করুন' : 'নতুন ছুটি যোগ করুন'}
@@ -1101,7 +1101,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'অনুপস্থিতি সম্পাদনা করুন' : 'অনুপস্থিতি রেকর্ড যুক্ত করুন'}
@@ -1209,7 +1209,7 @@ export const AbsencesView: React.FC<AttendanceProps> = ({ onSelectEmployee, show
                   required
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="যেমন: অসুস্থতা বা না জানিয়ে অনুপস্থিত"
+                  placeholder="অনুপস্থিতির কারণ লিখুন"
                   className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>

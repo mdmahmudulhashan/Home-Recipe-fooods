@@ -225,7 +225,7 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'বিভাগ সম্পাদনা করুন' : 'নতুন বিভাগ যোগ করুন'}
@@ -250,7 +250,7 @@ export const DepartmentsView: React.FC<OrgProps> = ({ showToast }) => {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="যেমন: Production, Bakery, Sales"
+                  placeholder="বিভাগের নাম লিখুন"
                   className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>
@@ -531,7 +531,7 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'পদবি সম্পাদনা করুন' : 'নতুন পদবি যোগ করুন'}
@@ -553,7 +553,7 @@ export const DesignationsView: React.FC<OrgProps> = ({ showToast }) => {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="যেমন: Supervisor, Salesman, Worker"
+                  placeholder="পদবির নাম লিখুন"
                   className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg"
                 />
               </div>

@@ -26,7 +26,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/40 p-4">
-      <div className="bg-white border border-[#E5E7EB] rounded-xl max-w-md w-full p-6 shadow-md">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full p-6">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-center text-[#B91C1C] shrink-0">

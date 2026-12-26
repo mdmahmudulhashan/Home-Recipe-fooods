@@ -124,7 +124,7 @@ export const BulkFridayPolicyModal: React.FC<BulkFridayPolicyModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/50 p-4 overflow-y-auto">
-      <div className="bg-white border border-[#E5E7EB] rounded-xl max-w-3xl w-full shadow-xl overflow-hidden my-6">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-3xl w-full overflow-hidden my-6">
         <div className="flex items-center justify-between px-6 py-4 bg-[#14532D] text-white">
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="w-5 h-5" />

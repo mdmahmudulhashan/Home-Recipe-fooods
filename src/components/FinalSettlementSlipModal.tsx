@@ -87,7 +87,7 @@ export const FinalSettlementSlipModal: React.FC<FinalSettlementSlipModalProps> =
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4 overflow-y-auto no-print">
-        <div className="bg-white border border-[#E5E7EB] rounded-xl max-w-4xl w-full max-h-[94vh] flex flex-col overflow-hidden">
+        <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-4xl w-full max-h-[94vh] flex flex-col overflow-hidden">
           {/* Modal Top Bar */}
           <div className="flex items-center justify-between px-6 py-4 bg-[#14532D] text-white">
             <div>
@@ -129,13 +129,13 @@ export const FinalSettlementSlipModal: React.FC<FinalSettlementSlipModalProps> =
           {/* Printable Settlement Voucher Body */}
           <div className="p-6 sm:p-8 overflow-y-auto bg-[#FAF9F6] flex-1">
             {loading ? (
-              <div className="p-16 text-center text-sm text-[#57534E] bg-white border border-[#E5E7EB] rounded-xl">
+              <div className="p-16 text-center text-sm text-[#57534E] bg-white border border-[#E5E7EB] rounded-lg">
                 চূড়ান্ত বেতন নিষ্পত্তির বিবরণ লোড হচ্ছে...
               </div>
             ) : (
               <div
                 id="settlement-voucher-print-area"
-                className="bg-white p-8 sm:p-10 rounded-xl border border-[#D6D3D1] max-w-3xl mx-auto space-y-6 text-[#1C1917] text-xs"
+                className="bg-white p-8 sm:p-10 rounded-lg border border-[#D6D3D1] max-w-3xl mx-auto space-y-6 text-[#1C1917] text-xs"
               >
                 {/* Company Header */}
                 <div className="text-center border-b-2 border-[#1C1917] pb-5">

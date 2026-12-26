@@ -77,7 +77,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">
-              আর্থিক ও উপস্থিতি রিপোর্ট (HR & Financial Reports)
+              আর্থিক ও উপস্থিতি রিপোর্ট
             </h2>
           </div>
           {canPrintOrPdf && (
@@ -256,32 +256,40 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] font-mono-num text-xs">
-                {deptReports.map((d: any) => (
-                  <tr key={d.departmentId} className="hover:bg-[#FAF9F6]">
-                    <td className="py-3 px-4 font-sans font-semibold text-[#1C1917]">
-                      {d.departmentName}
-                    </td>
-                    <td className="py-3 px-4 text-right">{d.totalEmployees} জন</td>
-                    <td className="py-3 px-4 text-right text-[#14532D]">
-                      {formatTaka(d.totalOvertimePay)} ({d.totalOvertimeDays} দিন)
-                    </td>
-                    <td className="py-3 px-4 text-right text-[#14532D]">
-                      {formatTaka(d.totalBonus)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-semibold text-[#1C1917]">
-                      {formatTaka(d.totalGrossSalary)}
-                    </td>
-                    <td className="py-3 px-4 text-right text-[#B91C1C]">
-                      {formatTaka(d.totalAdvance)}
-                    </td>
-                    <td className="py-3 px-4 text-right text-[#B91C1C]">
-                      {formatTaka(d.totalSnack)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-bold text-[#14532D]">
-                      {formatTaka(d.totalPayableSalary)}
+                {deptReports.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-8 px-4 text-center font-sans text-xs text-[#57534E]">
+                      এই মাসের কোনো বিভাগভিত্তিক রিপোর্ট নেই।
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  deptReports.map((d: any) => (
+                    <tr key={d.departmentId} className="hover:bg-[#FAF9F6]">
+                      <td className="py-3 px-4 font-sans font-semibold text-[#1C1917]">
+                        {d.departmentName}
+                      </td>
+                      <td className="py-3 px-4 text-right">{d.totalEmployees} জন</td>
+                      <td className="py-3 px-4 text-right text-[#14532D]">
+                        {formatTaka(d.totalOvertimePay)} ({d.totalOvertimeDays} দিন)
+                      </td>
+                      <td className="py-3 px-4 text-right text-[#14532D]">
+                        {formatTaka(d.totalBonus)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-semibold text-[#1C1917]">
+                        {formatTaka(d.totalGrossSalary)}
+                      </td>
+                      <td className="py-3 px-4 text-right text-[#B91C1C]">
+                        {formatTaka(d.totalAdvance)}
+                      </td>
+                      <td className="py-3 px-4 text-right text-[#B91C1C]">
+                        {formatTaka(d.totalSnack)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-[#14532D]">
+                        {formatTaka(d.totalPayableSalary)}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -305,59 +313,67 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB] font-mono-num text-xs">
-                {empCalcs.map((c: any) => (
-                  <tr key={c.employeeId} className="hover:bg-[#FAF9F6]">
-                    <td className="py-3 px-3 font-sans">
-                      {canViewProfile ? (
-                        <button
-                          onClick={() => onSelectEmployee(c.employeeId)}
-                          className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
-                        >
-                          {c.fullName}
-                        </button>
-                      ) : (
-                        <div className="font-semibold text-[#1C1917]">{c.fullName}</div>
-                      )}
-                      <div className="text-[11px] font-mono-num text-[#57534E]">
-                        {c.officialEmployeeNumber || c.employeeCode}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-sans text-[#57534E]">{c.departmentName}</td>
-                    <td className="py-3 px-3 text-right font-semibold text-[#1C1917]">
-                      {c.totalCalendarDays ?? calendarSummary.totalCalendarDays}
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      {c.totalPresentDays ?? c.regularPresentDays ?? c.regularPaidDays}
-                    </td>
-                    <td className="py-3 px-3 text-right text-[#B91C1C]">{c.totalAbsenceDays}</td>
-                    <td className="py-3 px-3 text-right text-[#B45309]">
-                      {c.approvedPaidLeaveDays + c.approvedUnpaidLeaveDays}
-                    </td>
-                    <td className="py-3 px-3 text-right text-[#14532D]">
-                      <div>
-                        ডিউটি {c.fridayWorkedDays ?? c.fridayOvertimeDays}/{c.totalFridaysInMonth ?? calendarSummary.totalFridays} · অতিরিক্ত {c.fridayExtraPayableDays ?? c.fridayOvertimeDays}
-                      </div>
-                      <div className="text-[11px] text-[#57534E]">
-                        ({formatTaka(c.overtimePay)})
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-right text-[#14532D]">
-                      {formatTaka(c.monthlyBonus)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-semibold text-[#1C1917]">
-                      {formatTaka(c.grossSalary)}
-                    </td>
-                    <td className="py-3 px-3 text-right text-[#B91C1C]">
-                      {formatTaka(c.totalAdvance)}
-                    </td>
-                    <td className="py-3 px-3 text-right text-[#B91C1C]">
-                      {formatTaka(c.totalSnack)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-bold text-[#14532D]">
-                      {formatTaka(c.payableSalary)}
+                {empCalcs.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} className="py-8 px-4 text-center font-sans text-xs text-[#57534E]">
+                      এই ফিল্টারে কোনো কর্মচারীর রিপোর্ট নেই।
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  empCalcs.map((c: any) => (
+                    <tr key={c.employeeId} className="hover:bg-[#FAF9F6]">
+                      <td className="py-3 px-3 font-sans">
+                        {canViewProfile ? (
+                          <button
+                            onClick={() => onSelectEmployee(c.employeeId)}
+                            className="font-semibold text-[#1C1917] hover:text-[#14532D] hover:underline text-left"
+                          >
+                            {c.fullName}
+                          </button>
+                        ) : (
+                          <div className="font-semibold text-[#1C1917]">{c.fullName}</div>
+                        )}
+                        <div className="text-[11px] font-mono-num text-[#57534E]">
+                          {c.officialEmployeeNumber || c.employeeCode}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-sans text-[#57534E]">{c.departmentName}</td>
+                      <td className="py-3 px-3 text-right font-semibold text-[#1C1917]">
+                        {c.totalCalendarDays ?? calendarSummary.totalCalendarDays}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        {c.totalPresentDays ?? c.regularPresentDays ?? c.regularPaidDays}
+                      </td>
+                      <td className="py-3 px-3 text-right text-[#B91C1C]">{c.totalAbsenceDays}</td>
+                      <td className="py-3 px-3 text-right text-[#B45309]">
+                        {c.approvedPaidLeaveDays + c.approvedUnpaidLeaveDays}
+                      </td>
+                      <td className="py-3 px-3 text-right text-[#14532D]">
+                        <div>
+                          ডিউটি {c.fridayWorkedDays ?? c.fridayOvertimeDays}/{c.totalFridaysInMonth ?? calendarSummary.totalFridays} · অতিরিক্ত {c.fridayExtraPayableDays ?? c.fridayOvertimeDays}
+                        </div>
+                        <div className="text-[11px] text-[#57534E]">
+                          ({formatTaka(c.overtimePay)})
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right text-[#14532D]">
+                        {formatTaka(c.monthlyBonus)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-semibold text-[#1C1917]">
+                        {formatTaka(c.grossSalary)}
+                      </td>
+                      <td className="py-3 px-3 text-right text-[#B91C1C]">
+                        {formatTaka(c.totalAdvance)}
+                      </td>
+                      <td className="py-3 px-3 text-right text-[#B91C1C]">
+                        {formatTaka(c.totalSnack)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-bold text-[#14532D]">
+                        {formatTaka(c.payableSalary)}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

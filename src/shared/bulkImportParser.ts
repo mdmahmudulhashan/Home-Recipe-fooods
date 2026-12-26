@@ -840,14 +840,14 @@ export function downloadBulkImportTemplateXlsx(rowsToExport?: ParsedEmployeeRow[
         }))
       : [
           {
-            'নাম (Full Name)': 'উদাহরণ: আব্দুর রহমান',
-            'নং (Employee Number)': '101',
-            'বিভাগ (Department)': 'দোকান',
-            'শাখা (Branch)': '১',
-            'পদবি (Designation)': 'Salesman',
-            'মূল বেতন (Basic Salary)': 8500,
-            'চাকরির ধরন (Employment Type)': 'Full Time',
-            'অবস্থা (Status)': 'Active',
+            'নাম (Full Name)': '',
+            'নং (Employee Number)': '',
+            'বিভাগ (Department)': '',
+            'শাখা (Branch)': '',
+            'পদবি (Designation)': '',
+            'মূল বেতন (Basic Salary)': '',
+            'চাকরির ধরন (Employment Type)': '',
+            'অবস্থা (Status)': '',
             'মোবাইল (Mobile)': '',
             'যোগদানের তারিখ (Joining Date)': '',
             'বর্তমান ঠিকানা (Current Address)': '',

@@ -1,9 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Mail, Phone, MapPin, Globe } from 'lucide-react';
+import { Phone, MapPin, Send, User } from 'lucide-react';
 import { HomeRecipeLogo } from './HomeRecipeLogo.tsx';
 import {
   CloudIdCardSettings,
   DEFAULT_ID_CARD_SETTINGS,
+  DEFAULT_ID_CARD_TERMS,
 } from '../services/standaloneFirestoreEngine.ts';
 import {
   buildOfflineIdCardData,
@@ -15,6 +16,8 @@ export interface IdCardEmployeeData {
   id: number;
   employeeCode: string;
   fullName: string;
+  banglaName?: string;
+  englishName?: string;
   photoUrl?: string;
   mobile: string;
   emergencyContact?: string;
@@ -38,6 +41,84 @@ interface IdCardPreviewProps {
   containerId?: string;
   forPrintOrPdf?: boolean;
   printModeMm?: boolean;
+  /** When true, visually rotates the back side 180deg (used for A4 landscape sheet print preview & direct print). */
+  rotateBack180?: boolean;
+}
+
+// Reference Palette (sampled directly from OFFICE_ID_CARD_FRONT & OFFICE_ID_CARD_BACK)
+const CHARCOAL = '#1E1F23';
+const ORANGE = '#EF7023';
+const AMBER = '#F19D23';
+const CREAM = '#ECE6C6';
+
+/**
+ * Overlapping double-square orange bullet icon matching the original Back Side reference.
+ */
+const DoubleSquareBullet: React.FC = () => (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 14 14"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className="shrink-0 mt-[1.5px]"
+    aria-hidden="true"
+  >
+    <rect x="1.2" y="1.2" width="7.2" height="7.2" stroke={ORANGE} strokeWidth="1.4" />
+    <rect x="5.2" y="5.2" width="7.2" height="7.2" stroke={ORANGE} strokeWidth="1.4" />
+  </svg>
+);
+
+/**
+ * Crisp square Facebook icon badge in Orange (#EF7023) with Charcoal 'f' matching the reference.
+ */
+const FacebookBadgeIcon: React.FC = () => (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 16 16"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className="shrink-0"
+    aria-hidden="true"
+  >
+    <rect width="16" height="16" rx="2.5" fill={ORANGE} />
+    <path
+      d="M9.7 14V8.9H11.4L11.7 6.9H9.7V5.6C9.7 5 9.9 4.6 10.7 4.6H11.8V2.8C11.6 2.8 10.9 2.7 10.1 2.7C8.4 2.7 7.3 3.7 7.3 5.5V6.9H5.5V8.9H7.3V14H9.7Z"
+      fill={CHARCOAL}
+    />
+  </svg>
+);
+
+function splitTermRule(rule: string): { title: string; body: string } {
+  const clean = String(rule || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return { title: '', body: '' };
+  const idx = clean.indexOf('।');
+  if (idx !== -1 && idx < clean.length - 1) {
+    return {
+      title: clean.slice(0, idx + 1).trim(),
+      body: clean.slice(idx + 1).trim(),
+    };
+  }
+  const periodIdx = clean.indexOf('.');
+  if (periodIdx !== -1 && periodIdx < 55 && periodIdx < clean.length - 1) {
+    return {
+      title: clean.slice(0, periodIdx + 1).trim(),
+      body: clean.slice(periodIdx + 1).trim(),
+    };
+  }
+  return { title: clean, body: '' };
+}
+
+function splitNameHighlight(fullName: string): { first: string; rest: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) {
+    return { first: '', rest: fullName.trim() };
+  }
+  return {
+    first: parts[0],
+    rest: parts.slice(1).join(' '),
+  };
 }
 
 export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
@@ -50,26 +131,22 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
   containerId,
   forPrintOrPdf = false,
   printModeMm = false,
+  rotateBack180 = false,
 }) => {
   const currentSettings = settings || DEFAULT_ID_CARD_SETTINGS;
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
 
-  // Calculate Issue Date & Expire Date (DD/MM/YY format for card, YYYY-MM-DD for QR payload)
   const { issueDateFormatted, expireDateFormatted } = useMemo(() => {
     return calculateIdCardDates(employee.joiningDate, currentSettings.validityYears || 5);
   }, [employee.joiningDate, currentSettings.validityYears]);
 
-  // Generate 100% Offline Structured JSON QR Code
-  // Encodes employee identity data directly into the QR pattern.
-  // NO URLs, NO external websites, NO internet or server requests required on scan.
-  // Using Deep Charcoal pattern on Pure White background with ample quiet zone.
+  // 100% Offline structured JSON QR code — strictly NO external URL or internet link
   useEffect(() => {
     let active = true;
-
     const payload = buildOfflineIdCardData(employee, currentSettings);
 
     generateOfflineQrDataUrl(payload, {
-      width: 260,
+      width: 300,
       margin: 2,
       errorCorrectionLevel: 'M',
     })
@@ -85,6 +162,8 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
     };
   }, [
     employee.fullName,
+    employee.banglaName,
+    employee.englishName,
     employee.employeeCode,
     employee.id,
     employee.designationName,
@@ -97,17 +176,45 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
     currentSettings.companyName,
   ]);
 
-  // Name formatting
-  const formattedName = useMemo(() => {
-    return (employee.fullName || 'Employee Name').trim();
-  }, [employee.fullName]);
+  const primaryName = useMemo(() => {
+    return (employee.banglaName || employee.fullName || '').trim();
+  }, [employee.banglaName, employee.fullName]);
 
-  // Standard CR80 Card Dimensions: 54mm x 85.6mm (Ratio ~ 0.63:1)
-  // Scaled for crisp display: 320px x 508px
+  const nameParts = useMemo(() => splitNameHighlight(primaryName), [primaryName]);
+
+  const nameFontSize = useMemo(() => {
+    const len = primaryName.length;
+    if (len > 26) return 17;
+    if (len > 20) return 19.5;
+    if (len > 15) return 22;
+    return 25;
+  }, [primaryName]);
+
+  const employeeAddress = (employee.currentAddress || employee.permanentAddress || '').trim();
+  const employeePhone = (employee.mobile || '').trim();
+  const employeeEmail = (employee.email || '').trim();
+  const employeeBlood = (employee.bloodGroup || '').trim();
+  const employeeCode = (employee.employeeCode || '').trim();
+  const employeeDesignation = (employee.designationName || '').trim();
+
+  const companyEmail = (currentSettings.companyEmail || '').trim();
+  const companyPhone = (currentSettings.companyPhone || '').trim();
+  const companySocial = (currentSettings.facebookPage || '').trim();
+  const officeAddress = (currentSettings.officeAddress || '').trim();
+
+  const termsList = useMemo(() => {
+    const configured = (currentSettings.termsAndConditions || [])
+      .map((t) => String(t || '').trim())
+      .filter(Boolean);
+    const source = configured.length > 0 ? configured : DEFAULT_ID_CARD_TERMS;
+    return source.slice(0, 5).map(splitTermRule);
+  }, [currentSettings.termsAndConditions]);
+
+  // Exact CR80 ratio: 54mm × 85.6mm (screen preview base: 320px × 508px)
   const baseWidth = 320;
   const baseHeight = 508;
 
-  const cardStyle: React.CSSProperties = {
+  const baseCardStyle: React.CSSProperties = {
     width: printModeMm ? '54mm' : `${baseWidth}px`,
     height: printModeMm ? '85.6mm' : `${baseHeight}px`,
     minWidth: printModeMm ? '54mm' : `${baseWidth}px`,
@@ -117,451 +224,637 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
     boxSizing: 'border-box',
     transform: !printModeMm && scale !== 1 ? `scale(${scale})` : undefined,
     transformOrigin: 'top left',
-    boxShadow: forPrintOrPdf ? 'none' : undefined,
-    border: 'none',
+    boxShadow: 'none',
     outline: 'none',
+    fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
   };
 
-  const cardContainerClass = `relative overflow-hidden bg-gradient-to-b from-[#FFFFFF] via-[#FAFBFA] to-[#F2F4F3] select-none text-[#222222] ${
-    printModeMm ? 'rounded-[3.18mm]' : 'rounded-[14px]'
-  } flex flex-col justify-between font-sans ${
-    !forPrintOrPdf && showShadow
-      ? 'shadow-2xl ring-1 ring-black/10'
-      : 'shadow-none ring-0 border-0 outline-none'
+  const backCardStyle: React.CSSProperties = rotateBack180
+    ? {
+        ...baseCardStyle,
+        transform:
+          !printModeMm && scale !== 1
+            ? `scale(${scale}) rotate(180deg)`
+            : 'rotate(180deg)',
+        transformOrigin: !printModeMm && scale !== 1 ? 'top left' : 'center center',
+      }
+    : baseCardStyle;
+
+  const cardContainerClass = `relative overflow-hidden bg-white select-none text-[#1E1F23] ${
+    forPrintOrPdf
+      ? 'rounded-none border-0'
+      : showShadow
+      ? 'rounded-[6px] border border-[#D4D4D8]'
+      : 'rounded-[6px] border border-[#E5E7EB]'
   }`;
 
-  // =========================================================================
-  // FRONT SIDE — Modern & Professional Business Vector Style
-  // Top: Dark Charcoal Grey Header (#464646) with Vibrant Orange Polygon (#F3841D) & Wave Crest
-  // Mid: Pure White (#FFFFFF) with Centered Circular Photo, Name, Designation & Aligned Details
-  // Bottom: Dark Charcoal Wave (#464646) with Vibrant Orange Accent Ribbon (#F3841D)
-  // =========================================================================
-  const renderFrontSide = () => (
-    <div
-      id={containerId ? `${containerId}-front` : undefined}
-      style={cardStyle}
-      className={cardContainerClass}
-    >
-      {/* Luxury PVC Card Corner Sheen */}
-      <div className="absolute top-0 right-0 w-36 h-36 bg-gradient-to-bl from-white/12 via-white/5 to-transparent pointer-events-none z-30" />
-
-      {/* Background SVG Artwork: Header Charcoal + Orange Triangle, Wave Divider & Bottom Wave */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <svg viewBox="0 0 320 508" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
-          <defs>
-            <linearGradient id="charcoalGrad" x1="0" y1="0" x2="320" y2="200" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#4A4A4A" />
-              <stop offset="100%" stopColor="#3C3C3C" />
-            </linearGradient>
-
-            <linearGradient id="orangeAccentGrad" x1="85" y1="0" x2="320" y2="180" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FB923C" />
-              <stop offset="60%" stopColor="#F3841D" />
-              <stop offset="100%" stopColor="#EA7611" />
-            </linearGradient>
-
-            <linearGradient id="bottomCharcoalGrad" x1="0" y1="460" x2="320" y2="508" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#464646" />
-              <stop offset="100%" stopColor="#383838" />
-            </linearGradient>
-
-            {/* Premium Satin Pearl Tone for White Body */}
-            <linearGradient id="frontBodyToneGrad" x1="160" y1="120" x2="160" y2="470" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-              <stop offset="40%" stopColor="#FAFBFB" stopOpacity="0.94" />
-              <stop offset="80%" stopColor="#F5F7F6" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#EFF2F0" stopOpacity="0.97" />
-            </linearGradient>
-
-            {/* Premium Micro-Guilloche Dual-Tone Security Mesh for White Body */}
-            <pattern id="frontPremiumMesh" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path d="M0 10 Q5 0 10 10 T20 10" fill="none" stroke="#F3841D" strokeWidth="0.35" strokeOpacity="0.05" />
-              <path d="M10 0 Q15 10 20 0 T30 0" fill="none" stroke="#464646" strokeWidth="0.25" strokeOpacity="0.035" />
-              <circle cx="10" cy="10" r="1.2" fill="#F3841D" fillOpacity="0.04" />
-            </pattern>
-            <radialGradient id="frontSecurityGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#F3841D" stopOpacity="0.045" />
-              <stop offset="60%" stopColor="#F3841D" stopOpacity="0.015" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* Base Satin Tone & Security Mesh rendered FIRST (behind wave paths) */}
-          <rect x="0" y="0" width="320" height="508" fill="url(#frontBodyToneGrad)" />
-          <rect x="0" y="0" width="320" height="508" fill="url(#frontPremiumMesh)" />
-          <circle cx="160" cy="320" r="115" fill="url(#frontSecurityGlow)" />
-          <circle cx="160" cy="320" r="75" fill="none" stroke="#F3841D" strokeWidth="0.4" strokeDasharray="3 3" strokeOpacity="0.07" />
-          <circle cx="160" cy="320" r="50" fill="none" stroke="#464646" strokeWidth="0.3" strokeOpacity="0.05" />
-
-          {/* 1. Base Dark Charcoal Header Shape — Dynamic undulating wave */}
-          <path
-            d="M0 0 L320 0 L320 185 C240 225, 175 195, 120 170 C65 145, 25 160, 0 185 Z"
-            fill="url(#charcoalGrad)"
-          />
-
-          {/* 2. Top-Right Orange Diagonal Wave Shape — Vibrant orange wave swoop */}
-          <path
-            d="M90 0 L320 0 L320 185 C250 220, 190 190, 145 148 L90 0 Z"
-            fill="url(#orangeAccentGrad)"
-          />
-
-          {/* 3. Orange Dividing Wave Ribbon beneath Header */}
-          <path
-            d="M0 185 C25 160, 65 145, 120 170 C175 195, 240 225, 320 185"
-            stroke="#F3841D"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-          />
-
-          {/* 4. Bottom Dark Charcoal Wave Shape */}
-          <path
-            d="M0 465 C85 435, 200 495, 320 460 L320 508 L0 508 Z"
-            fill="url(#bottomCharcoalGrad)"
-          />
-
-          {/* 5. Bottom Orange Accent Wave Ribbon */}
-          <path
-            d="M0 465 C85 435, 200 495, 320 460"
-            stroke="#F3841D"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-          />
-        </svg>
+  const renderScaledMmCard = (
+    content: React.ReactNode,
+    wrapperId: string | undefined,
+    isRotatedBack = false
+  ) => {
+    const mmScale = 54 / (baseWidth * (25.4 / 96));
+    return (
+      <div
+        id={wrapperId}
+        style={{
+          width: '54mm',
+          height: '85.6mm',
+          minWidth: '54mm',
+          minHeight: '85.6mm',
+          maxWidth: '54mm',
+          maxHeight: '85.6mm',
+          overflow: 'hidden',
+          position: 'relative',
+          boxSizing: 'border-box',
+          backgroundColor: '#FFFFFF',
+          transform: isRotatedBack ? 'rotate(180deg)' : undefined,
+          transformOrigin: 'center center',
+        }}
+      >
+        <div
+          style={{
+            width: `${baseWidth}px`,
+            height: `${baseHeight}px`,
+            transform: `scale(${mmScale})`,
+            transformOrigin: 'top left',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+          }}
+        >
+          {content}
+        </div>
       </div>
+    );
+  };
 
-      {/* Top Header: Company Logo Centered & Significantly Larger on Dark Charcoal */}
-      <div className="relative z-10 w-full pt-3 px-3 flex flex-col items-center justify-center text-center">
-        <HomeRecipeLogo
-          size="2xl"
-          customLogoUrl={currentSettings.companyLogo}
-          variant="light"
-          className="mx-auto"
+  // =========================================================================
+  // FRONT SIDE — Exact Reference Match (Orange, Amber, Cream, Charcoal, White)
+  // Top Charcoal + Diagonal Wave Ribbons + Center Circular Photo (Orange ring)
+  // + Bold Name (First word Orange) + Designation + Right-Aligned Info Block
+  // + Bottom-Left Corner Layered Wave
+  // =========================================================================
+  const frontCardInner = (styleOverride: React.CSSProperties, domId?: string) => (
+    <div id={domId} style={styleOverride} className={cardContainerClass}>
+      {/* Background SVG Artwork matching OFFICE_ID_CARD_FRONT pixel-accurately */}
+      <svg
+        width="320"
+        height="508"
+        viewBox="0 0 320 508"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+        aria-hidden="true"
+      >
+        {/* Pure White Canvas */}
+        <rect width="320" height="508" fill="#FFFFFF" />
+
+        {/* 1. Soft Cream lower diagonal ribbon lobe (left side sweeping down-right) */}
+        <path
+          d="M0 96 L320 269 L320 330 C235 305 150 282 125 276 C96 286 68 272 44 252 L0 218 Z"
+          fill={CREAM}
         />
-      </div>
 
-      {/* Circular Employee Photo: Enlarged (114px) and Moved Further DOWNWARD (mt-6) */}
-      <div className="relative z-20 flex justify-center mt-6">
-        <div className="p-[3.5px] rounded-full bg-gradient-to-tr from-[#EA7611] via-[#F3841D] to-[#FDBA74] shadow-[0_14px_32px_rgba(0,0,0,0.24)] flex items-center justify-center">
-          <div className="p-[3.5px] rounded-full bg-white flex items-center justify-center">
-            <div className="w-[114px] h-[114px] rounded-full overflow-hidden bg-slate-100 flex items-center justify-center ring-1 ring-black/5">
-              {employee.photoUrl ? (
-                <img
-                  src={employee.photoUrl}
-                  alt={employee.fullName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full rounded-full object-cover object-top block"
-                />
+        {/* 2. Golden Amber middle ribbon curving nicely into a rounded lobe under the photo */}
+        <path
+          d="M0 94 L320 260 L320 315 C262 296 232 294 218 299 C185 313 158 300 120 272 L0 186 Z"
+          fill={AMBER}
+        />
+
+        {/* 3. Bold Brand Orange diagonal sweeping band (top-left down to right edge) */}
+        <path
+          d="M0 96 L18 110 C22 146 36 172 72 198 L244 316 C272 335 298 352 320 364 L320 250 L0 86 Z"
+          fill={ORANGE}
+        />
+
+        {/* 4. Dark Charcoal Top Header with smooth diagonal curve & right valley */}
+        <path
+          d="M0 0 H320 V268 C295 286 268 286 238 265 L0 96 Z"
+          fill={CHARCOAL}
+        />
+
+        {/* Bottom-Left Corner Layered Wave Accent */}
+        <path
+          d="M0 440 L48 470 C60 478 68 492 78 508 H0 Z"
+          fill={AMBER}
+        />
+        <path
+          d="M0 456 L36 479 C48 487 55 496 62 508 H0 Z"
+          fill={ORANGE}
+        />
+        <path
+          d="M0 470 L24 484 C34 490 40 498 46 508 H0 Z"
+          fill={CHARCOAL}
+        />
+      </svg>
+
+      {/* Foreground Content Layer */}
+      <div className="relative z-10 w-full h-full flex flex-col">
+        {/* Top Company Logo centered inside Dark Charcoal header (enlarged without altering header design) */}
+        <div
+          className="flex items-center justify-center shrink-0"
+          style={{ paddingTop: '18px', height: '90px' }}
+        >
+          <HomeRecipeLogo
+            size="lg"
+            customLogoUrl={currentSettings.companyLogo}
+            variant="light"
+            className="mx-auto"
+          />
+        </div>
+
+        {/* Center Large Circular Employee Photo with Orange Border & outer Cream hairline ring */}
+        <div
+          className="flex justify-center items-center shrink-0"
+          style={{ marginTop: '6px' }}
+        >
+          <div
+            className="rounded-full flex items-center justify-center"
+            style={{
+              width: '182px',
+              height: '182px',
+              border: `1.2px solid ${CREAM}`,
+              padding: '5px',
+              boxSizing: 'border-box',
+            }}
+          >
+            <div
+              className="w-full h-full rounded-full overflow-hidden flex items-center justify-center bg-white"
+              style={{
+                border: `3.5px solid ${ORANGE}`,
+                padding: '2px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <div className="w-full h-full rounded-full overflow-hidden bg-[#F1F2F4] flex items-center justify-center">
+                {employee.photoUrl ? (
+                  <img
+                    src={employee.photoUrl}
+                    alt={primaryName || 'Employee Photo'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover object-top block"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-[#9CA3AF] bg-[#F3F4F6]">
+                    <User className="w-14 h-14 stroke-[1.5]" />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Spacer below circular photo to keep Employee Name & Designation in exact position with zero overlap */}
+        <div style={{ height: '40px' }} className="shrink-0" />
+
+        {/* Employee Name (Bold Hind Siliguri; first word Orange, rest Charcoal) */}
+        <div className="px-5 text-center shrink-0">
+          {primaryName && (
+            <h2
+              className="font-bold leading-[1.18] tracking-tight break-words"
+              style={{
+                fontSize: `${nameFontSize}px`,
+                fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+                color: CHARCOAL,
+              }}
+            >
+              {nameParts.first ? (
+                <>
+                  <span style={{ color: ORANGE }}>{nameParts.first}</span>{' '}
+                  <span>{nameParts.rest}</span>
+                </>
               ) : (
-                <div className="w-full h-full rounded-full bg-slate-200 flex items-center justify-center text-[#464646] font-black text-3xl">
-                  {employee.fullName ? employee.fullName.charAt(0).toUpperCase() : 'HR'}
-                </div>
+                <span>{nameParts.rest}</span>
               )}
+            </h2>
+          )}
+
+          {/* Designation in English flanked by horizontal lines */}
+          {employeeDesignation && (
+            <div className="flex items-center justify-center gap-2 mt-1">
+              <span
+                className="block shrink-0"
+                style={{ width: '16px', height: '1.4px', backgroundColor: CHARCOAL }}
+              />
+              <span
+                className="text-[11px] font-medium leading-tight truncate max-w-[205px]"
+                style={{
+                  color: CHARCOAL,
+                  fontFamily: '"Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif',
+                }}
+              >
+                {employeeDesignation}
+              </span>
+              <span
+                className="block shrink-0"
+                style={{ width: '16px', height: '1.4px', backgroundColor: CHARCOAL }}
+              />
             </div>
+          )}
+        </div>
+
+        {/* Clean Aligned Info Section — Always displays all 5 required labels; empty value if missing */}
+        <div
+          className="mt-2.5 ml-[54px] mr-[36px] space-y-[3.5px] text-[10.2px] leading-[1.28]"
+          style={{
+            color: CHARCOAL,
+            fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+          }}
+        >
+          <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
+            <span
+              className="font-medium"
+              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+            >
+              ID
+            </span>
+            <span className="text-center font-semibold">:</span>
+            <span
+              className="text-right font-semibold tabular-nums truncate"
+              style={{ fontFamily: '"Inter", sans-serif' }}
+            >
+              {employeeCode}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
+            <span
+              className="font-medium whitespace-nowrap"
+              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+            >
+              Blood Group
+            </span>
+            <span className="text-center font-semibold">:</span>
+            <span
+              className="text-right font-semibold truncate"
+              style={{ fontFamily: '"Inter", sans-serif' }}
+            >
+              {employeeBlood}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
+            <span
+              className="font-medium"
+              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+            >
+              Phone
+            </span>
+            <span className="text-center font-semibold">:</span>
+            <span
+              className="text-right font-medium tabular-nums truncate"
+              style={{ fontFamily: '"Inter", sans-serif' }}
+            >
+              {employeePhone}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
+            <span
+              className="font-medium"
+              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+            >
+              Email
+            </span>
+            <span className="text-center font-semibold">:</span>
+            <span
+              className="text-right font-medium truncate"
+              style={{ fontFamily: '"Inter", sans-serif', fontSize: '9.5px' }}
+            >
+              {employeeEmail}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-[68px_10px_1fr] items-start min-h-[13px]">
+            <span
+              className="font-medium"
+              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+            >
+              Address
+            </span>
+            <span className="text-center font-semibold">:</span>
+            <span className="text-right font-medium leading-[1.24] line-clamp-2 break-words text-[9.5px]">
+              {employeeAddress}
+            </span>
           </div>
         </div>
       </div>
-
-      {/* Mid-Body: Name & Job Position — 100% Inside Pure White Section */}
-      <div className="relative z-10 text-center px-4 mt-2">
-        <h2 className="text-[17px] font-black tracking-tight text-[#0F172A] uppercase leading-tight font-sans">
-          {formattedName}
-        </h2>
-        <p className="text-[10px] font-extrabold text-[#EA7611] uppercase tracking-[0.18em] mt-0.5">
-          {employee.designationName || 'Job Position'}
-        </p>
-        <div className="w-12 h-[2px] bg-gradient-to-r from-transparent via-[#F3841D] to-transparent mx-auto mt-1" />
-      </div>
-
-      {/* Employee Details List (ID, Blood Group, Phone, Email, Address) — 100% Inside Pure White Section */}
-      <div className="relative z-10 px-5 mt-2 flex-1 flex flex-col justify-start">
-        <div className="space-y-1.5 text-[10px] font-medium text-[#1E293B] w-full bg-white/70 backdrop-blur-xs rounded-xl p-2.5 border border-slate-100 shadow-2xs">
-          {/* ID Row */}
-          <div className="grid grid-cols-[68px_10px_1fr] items-center">
-            <span className="font-bold text-slate-600 text-[10.5px]">ID</span>
-            <span className="font-bold text-[#F3841D]">:</span>
-            <div>
-              <span className="font-mono-num font-black text-[#0F172A] tracking-wider text-[11px] bg-slate-100 border border-slate-200/90 px-2 py-0.5 rounded shadow-2xs inline-block">
-                {employee.employeeCode || '-'}
-              </span>
-            </div>
-          </div>
-
-          {/* Blood Group Row */}
-          <div className="grid grid-cols-[68px_10px_1fr] items-center">
-            <span className="font-bold text-slate-600 text-[10.5px]">Blood Group</span>
-            <span className="font-bold text-[#F3841D]">:</span>
-            <div>
-              <span className="inline-block px-2.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-orange-100 to-amber-100 text-[#C25E09] border border-[#F3841D]/50 shadow-2xs">
-                {employee.bloodGroup || '-'}
-              </span>
-            </div>
-          </div>
-
-          {/* Phone Row */}
-          <div className="grid grid-cols-[68px_10px_1fr] items-center">
-            <span className="font-bold text-slate-600 text-[10.5px]">Phone</span>
-            <span className="font-bold text-[#F3841D]">:</span>
-            <span className="font-mono-num font-bold text-[#0F172A]">
-              {employee.mobile || '-'}
-            </span>
-          </div>
-
-          {/* Email Row */}
-          <div className="grid grid-cols-[68px_10px_1fr] items-center">
-            <span className="font-bold text-slate-600 text-[10.5px]">Email</span>
-            <span className="font-bold text-[#F3841D]">:</span>
-            <span className="font-medium text-slate-700 truncate text-[9.5px]">
-              {employee.email || '-'}
-            </span>
-          </div>
-
-          {/* Address Row */}
-          <div className="grid grid-cols-[68px_10px_1fr] items-start">
-            <span className="font-bold text-slate-600 text-[10.5px] pt-0.5">Address</span>
-            <span className="font-bold text-[#F3841D] pt-0.5">:</span>
-            <span className="text-[9px] leading-tight font-medium text-slate-700 line-clamp-2 break-words">
-              {employee.currentAddress || '-'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Spacer for Wave Margin */}
-      <div className="relative z-10 h-7" />
     </div>
   );
 
   // =========================================================================
-  // BACK SIDE — Modern & Professional Business Vector Style
-  // Top: Dark Charcoal Header (#464646) with Elegant Wave & Vibrant Orange Accent Crest
-  // Mid: Pure White (#FFFFFF) with "Terms & Conditions" Orange Dots, Joined/Expiry Dates, Contacts, QR & Signature
-  // Bottom: Dark Charcoal Wave (#464646) with Vibrant Orange Accent Ribbon (#F3841D)
+  // BACK SIDE — Exact Reference Match (OFFICE_ID_CARD_BACK)
+  // Top White + Pill 'Terms And Conditions' + 5 Double-Square Orange Bullets
+  // + Issue/Expire Dates + Logo + Rising Orange/Amber/Cream Wave
+  // + Dark Charcoal Bottom Base + White Pill 'Information' + Orange Icons + QR
   // =========================================================================
-  const renderBackSide = () => (
-    <div
-      id={containerId ? `${containerId}-back` : undefined}
-      style={cardStyle}
-      className={cardContainerClass}
-    >
-      {/* Luxury PVC Card Corner Sheen */}
-      <div className="absolute top-0 right-0 w-36 h-36 bg-gradient-to-bl from-white/12 via-white/5 to-transparent pointer-events-none z-30" />
+  const backCardInner = (styleOverride: React.CSSProperties, domId?: string) => (
+    <div id={domId} style={styleOverride} className={cardContainerClass}>
+      {/* Background SVG Artwork matching OFFICE_ID_CARD_BACK pixel-accurately */}
+      <svg
+        width="320"
+        height="508"
+        viewBox="0 0 320 508"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+        aria-hidden="true"
+      >
+        {/* Pure White Canvas */}
+        <rect width="320" height="508" fill="#FFFFFF" />
 
-      {/* Background SVG Artwork: Header Charcoal Wave with Orange Accent & Bottom Wave */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <svg viewBox="0 0 320 508" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
-          <defs>
-            <linearGradient id="backCharcoalGrad" x1="0" y1="0" x2="320" y2="90" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#4A4A4A" />
-              <stop offset="100%" stopColor="#3C3C3C" />
-            </linearGradient>
-
-            <linearGradient id="backBottomCharcoalGrad" x1="0" y1="460" x2="320" y2="508" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#464646" />
-              <stop offset="100%" stopColor="#383838" />
-            </linearGradient>
-
-            {/* Premium Satin Pearl Tone for Back White Body */}
-            <linearGradient id="backBodyToneGrad" x1="160" y1="90" x2="160" y2="470" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-              <stop offset="40%" stopColor="#FAFBFB" stopOpacity="0.94" />
-              <stop offset="80%" stopColor="#F5F7F6" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#EFF2F0" stopOpacity="0.97" />
-            </linearGradient>
-
-            {/* Premium Micro-Guilloche Dual-Tone Security Mesh for Back White Body */}
-            <pattern id="backPremiumMesh" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path d="M0 10 Q5 0 10 10 T20 10" fill="none" stroke="#F3841D" strokeWidth="0.35" strokeOpacity="0.05" />
-              <path d="M10 0 Q15 10 20 0 T30 0" fill="none" stroke="#464646" strokeWidth="0.25" strokeOpacity="0.035" />
-              <circle cx="10" cy="10" r="1.2" fill="#F3841D" fillOpacity="0.04" />
-            </pattern>
-            <radialGradient id="backSecurityGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#F3841D" stopOpacity="0.045" />
-              <stop offset="60%" stopColor="#F3841D" stopOpacity="0.015" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* Base Satin Tone & Security Mesh rendered FIRST (behind wave paths) */}
-          <rect x="0" y="0" width="320" height="508" fill="url(#backBodyToneGrad)" />
-          <rect x="0" y="0" width="320" height="508" fill="url(#backPremiumMesh)" />
-          <circle cx="160" cy="280" r="110" fill="url(#backSecurityGlow)" />
-          <circle cx="160" cy="280" r="68" fill="none" stroke="#F3841D" strokeWidth="0.4" strokeDasharray="3 3" strokeOpacity="0.07" />
-          <circle cx="160" cy="280" r="45" fill="none" stroke="#464646" strokeWidth="0.3" strokeOpacity="0.05" />
-
-          {/* 1. Top Charcoal Header Wave — Raised contour so all text sits 100% in pure white */}
-          <path
-            d="M0 0 L320 0 L320 74 C215 58, 115 96, 0 75 Z"
-            fill="url(#backCharcoalGrad)"
-          />
-
-          {/* 2. Top Orange Accent Wave Crest Line */}
-          <path
-            d="M0 75 C115 96, 215 58, 320 74"
-            stroke="#F3841D"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-          />
-
-          {/* 3. Bottom Dark Charcoal Wave Shape */}
-          <path
-            d="M0 465 C85 435, 200 495, 320 460 L320 508 L0 508 Z"
-            fill="url(#backBottomCharcoalGrad)"
-          />
-
-          {/* 4. Bottom Orange Accent Wave Ribbon */}
-          <path
-            d="M0 465 C85 435, 200 495, 320 460"
-            stroke="#F3841D"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-
-      {/* Top Header: Centered Company Logo on Charcoal Background */}
-      <div className="relative z-10 w-full pt-2 px-4 h-[76px] flex flex-col items-center justify-center text-center">
-        <HomeRecipeLogo
-          size="md"
-          customLogoUrl={currentSettings.companyLogo}
-          variant="light"
-          className="mx-auto"
+        {/* 1. Soft Cream lower-right lobe */}
+        <path
+          d="M165 368 C215 328 268 284 320 248 V340 L165 395 Z"
+          fill={CREAM}
         />
-        <div className="text-[7.2px] font-black text-slate-200 uppercase tracking-widest mt-0.5">
-          {currentSettings.companyName || 'Home Recipe Foods'}
-        </div>
-      </div>
 
-      {/* Middle Section: Terms & Conditions with Solid Orange Bullet Dots — 100% Inside Pure White */}
-      <div className="relative z-10 px-5 pt-6 pb-1 flex-1 flex flex-col justify-start space-y-2">
-        <h3 className="text-center font-black text-xs text-[#0F172A] tracking-wider uppercase mb-0.5">
-          Terms & Conditions
-        </h3>
+        {/* 2. Golden Amber middle wave rising cleanly underneath orange */}
+        <path
+          d="M78 382 C142 332 232 262 320 192 V256 C262 306 196 356 124 398 Z"
+          fill={AMBER}
+        />
 
-        {/* Bulleted Terms matching the vector image's orange circular dots */}
-        <div className="space-y-1.5 text-left">
-          {(currentSettings.termsAndConditions || []).slice(0, 4).map((term, index) => {
-            const parts = term.split('।');
-            const title = parts[0] ? `${parts[0]}।` : term;
-            const desc = parts.slice(1).join('।').trim();
+        {/* 3. Bold Brand Orange main wave sweeping left-to-right */}
+        <path
+          d="M0 335 C34 362 72 360 120 330 C186 288 252 226 320 163 V206 C244 274 166 340 88 388 L0 434 Z"
+          fill={ORANGE}
+        />
 
-            return (
-              <div key={index} className="flex items-start gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#F3841D] shrink-0 mt-0.5 shadow-2xs" />
-                <div className="text-[7.8px] leading-[11px] text-slate-700 flex-1">
-                  <span className="font-bold text-[#111827] mr-1">{title}</span>
-                  {desc && <span className="text-slate-600 font-normal">{desc}</span>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        {/* 4. Dark Charcoal Bottom Base */}
+        <path
+          d="M0 431 C68 395 130 362 184 338 C196 333 203 337 212 343 C236 358 268 342 320 296 V508 H0 Z"
+          fill={CHARCOAL}
+        />
+      </svg>
 
-        {/* Joined Date & Expiry Date row matching the vector card layout */}
-        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[8.5px] font-semibold text-slate-700 px-1">
-          <div className="flex items-center gap-1">
-            <span className="font-bold text-slate-800">Joined Date</span>
-            <span className="font-bold text-[#F3841D]">:</span>
-            <span className="font-mono-num font-bold text-[#111827]">{issueDateFormatted}</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <span className="font-bold text-slate-800">Expiry Date</span>
-            <span className="font-bold text-[#F3841D]">:</span>
-            <span className="font-mono-num font-bold text-[#111827]">{expireDateFormatted}</span>
-          </div>
-        </div>
-
-        {/* Contacts, Offline QR & Signature Section */}
-        <div className="pt-2 border-t border-slate-100 grid grid-cols-[1fr_96px] gap-2 items-center">
-          {/* Company Contacts with Orange Icons */}
-          <div className="space-y-1 text-[7.8px] text-slate-700">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[#F3841D] shrink-0">
-                <Mail className="w-3 h-3" />
-              </span>
-              <span className="truncate">{currentSettings.companyEmail || 'homerecipefoods.official@gmail.com'}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[#F3841D] shrink-0">
-                <Phone className="w-3 h-3" />
-              </span>
-              <span className="font-mono-num font-semibold">{currentSettings.companyPhone || '01743-890178'}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[#F3841D] shrink-0">
-                <Globe className="w-3 h-3" />
-              </span>
-              <span className="truncate">{currentSettings.facebookPage || 'HOME RECIPE FOODS'}</span>
-            </div>
-
-            <div className="flex items-start gap-1.5">
-              <span className="text-[#F3841D] shrink-0 mt-0.5">
-                <MapPin className="w-3 h-3" />
-              </span>
-              <span className="text-[7.2px] leading-snug line-clamp-2">
-                {currentSettings.officeAddress || '15/149, Shah Garibullah H/S, Khulshi, Chittagong'}
-              </span>
+      {/* Foreground Content Layer */}
+      <div className="relative z-10 w-full h-full flex flex-col justify-between">
+        {/* Top White Section */}
+        <div className="px-[22px] pt-[30px]">
+          {/* Pill Heading: Terms And Conditions */}
+          <div className="flex justify-center mb-[11px]">
+            <div
+              className="px-4 py-[4px] rounded-full bg-white text-[12px] font-semibold tracking-[0.02em] leading-none"
+              style={{
+                border: `1.6px solid ${ORANGE}`,
+                color: CHARCOAL,
+                fontFamily: '"Inter", "Hind Siliguri", sans-serif',
+              }}
+            >
+              Terms And Conditions
             </div>
           </div>
 
-          {/* Right Column: Signature & QR Code */}
-          <div className="flex flex-col items-center justify-center">
-            {/* Signature Block: Always renders Authorized Person's Name & Designation */}
-            {currentSettings.signatureVisibility && (
-              <div className="mb-1 text-center w-full">
-                <div className="min-h-[22px] flex items-center justify-center px-1">
-                  {currentSettings.authorizedSignatureUrl ? (
-                    <img
-                      src={currentSettings.authorizedSignatureUrl}
-                      alt="Authorized Signature"
-                      referrerPolicy="no-referrer"
-                      className="max-h-6 max-w-[90px] object-contain block mx-auto"
-                    />
-                  ) : (
-                    <div className="font-serif italic font-bold text-[9.5px] text-slate-800 leading-none">
-                      {currentSettings.authorizedPersonName || 'মোঃ মাহমুদুল হাসান'}
+          {/* 5 Bengali Rules with overlapping double-square orange bullet icon */}
+          <ul className="space-y-[5.5px] pl-[18px] pr-[6px]">
+            {termsList.map((rule, index) => (
+              <li key={index} className="flex items-start gap-[7px]">
+                <DoubleSquareBullet />
+                <div
+                  className="flex-1 min-w-0"
+                  style={{
+                    fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+                  }}
+                >
+                  <div
+                    className="text-[9.3px] font-semibold leading-[1.18]"
+                    style={{ color: CHARCOAL }}
+                  >
+                    {rule.title}
+                  </div>
+                  {rule.body && (
+                    <div
+                      className="text-[6.8px] font-normal leading-[1.24] mt-[1px]"
+                      style={{ color: '#2B2C30' }}
+                    >
+                      {rule.body}
                     </div>
                   )}
                 </div>
+              </li>
+            ))}
+          </ul>
 
-                {/* Signature Underline */}
-                <div className="w-full border-t border-slate-300 mt-0.5 mb-0.5" />
-
-                {/* Authorized Person's Name */}
-                <div className="text-[7.5px] font-black text-[#111827] leading-tight truncate">
-                  {currentSettings.authorizedPersonName || 'মোঃ মাহমুদুল হাসান'}
-                </div>
-
-                {/* Authorized Person's Designation */}
-                <div className="text-[6.5px] font-semibold text-slate-600 leading-tight truncate">
-                  {currentSettings.authorizedPersonDesignation || 'Managing Director / Chairman'}
-                </div>
+          {/* Issue / Expire Dates & Company Logo + Authorized Signature (left, below logo) in safe white area */}
+          <div className="mt-[8px] flex items-start justify-between gap-2 pl-[4px]">
+            {/* Left: Company Logo + Authorized Signature directly underneath in clean white space */}
+            <div className="w-[112px] pt-[2px] shrink-0 flex flex-col items-center">
+              <div className="flex items-center justify-center w-full">
+                <HomeRecipeLogo
+                  size="sm"
+                  customLogoUrl={currentSettings.companyLogo}
+                  variant="dark"
+                />
               </div>
-            )}
 
-            {/* Dedicated Pure White Square for 100% Offline QR Code */}
-            <div className="p-1 bg-white rounded-lg shadow-xs border-2 border-[#F3841D] flex items-center justify-center">
+              {currentSettings.signatureVisibility !== false && (
+                <div className="mt-[10px] w-full text-center">
+                  <div className="h-[24px] flex items-end justify-center pb-[2px]">
+                    {currentSettings.authorizedSignatureUrl ? (
+                      <img
+                        src={currentSettings.authorizedSignatureUrl}
+                        alt="Authorized Signature"
+                        referrerPolicy="no-referrer"
+                        className="max-h-[22px] max-w-[100px] object-contain block mx-auto"
+                      />
+                    ) : (
+                      <div
+                        className="text-[9px] font-serif italic font-semibold leading-none truncate max-w-full"
+                        style={{ color: CHARCOAL }}
+                      >
+                        {currentSettings.authorizedPersonName || 'Authorized'}
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    className="w-full mb-[2px]"
+                    style={{ borderTop: `0.9px solid ${CHARCOAL}` }}
+                  />
+                  {currentSettings.authorizedPersonName && (
+                    <div
+                      className="text-[7px] font-semibold leading-[1.2] truncate"
+                      style={{
+                        color: CHARCOAL,
+                        fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+                      }}
+                    >
+                      {currentSettings.authorizedPersonName}
+                    </div>
+                  )}
+                  <div
+                    className="text-[6px] leading-[1.2] truncate text-[#4B4D52]"
+                    style={{
+                      fontFamily: '"Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif',
+                    }}
+                  >
+                    {currentSettings.authorizedPersonDesignation || 'Authorized Signature'}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right-center: Issue/Expire Dates (unchanged position) */}
+            <div className="flex-1 min-w-0 pr-[28px] pt-[4px]">
+              {(issueDateFormatted || expireDateFormatted) && (
+                <div
+                  className="text-[9px] leading-[1.45] tabular-nums"
+                  style={{
+                    color: CHARCOAL,
+                    fontFamily: '"Inter", "Hind Siliguri", sans-serif',
+                  }}
+                >
+                  {issueDateFormatted && (
+                    <div>
+                      <span className="font-medium">Issue Date</span>{' '}
+                      <span className="font-semibold ml-1">{issueDateFormatted}</span>
+                    </div>
+                  )}
+                  {expireDateFormatted && (
+                    <div>
+                      <span className="font-medium">Expire Date</span>{' '}
+                      <span className="font-semibold ml-1">{expireDateFormatted}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Dark Charcoal Information Area */}
+        <div className="px-[22px] pb-[20px] pt-[6px]">
+          {/* White-outlined pill heading: Information */}
+          <div className="flex justify-center mb-[11px]">
+            <div
+              className="px-5 py-[4px] rounded-full text-[12px] font-semibold text-white tracking-[0.03em] leading-none"
+              style={{
+                border: '1.6px solid #FFFFFF',
+                backgroundColor: CHARCOAL,
+                fontFamily: '"Inter", "Hind Siliguri", sans-serif',
+              }}
+            >
+              Information
+            </div>
+          </div>
+
+          <div className="flex items-end justify-between gap-2.5">
+            {/* Left Contact List with Orange Icons */}
+            <div className="space-y-[5.5px] flex-1 min-w-0 text-white text-[8.8px] leading-[1.28]">
+              {companyEmail && (
+                <div className="flex items-center gap-[7px] min-w-0">
+                  <Send className="w-[11px] h-[11px] shrink-0" style={{ color: ORANGE }} />
+                  <span
+                    className="truncate"
+                    style={{ fontFamily: '"Inter", sans-serif' }}
+                  >
+                    {companyEmail}
+                  </span>
+                </div>
+              )}
+
+              {companyPhone && (
+                <div className="flex items-center gap-[7px]">
+                  <Phone className="w-[11px] h-[11px] shrink-0" style={{ color: ORANGE }} />
+                  <span
+                    className="tabular-nums truncate"
+                    style={{ fontFamily: '"Inter", sans-serif' }}
+                  >
+                    {companyPhone}
+                  </span>
+                </div>
+              )}
+
+              {companySocial && (
+                <div className="flex items-center gap-[7px]">
+                  <FacebookBadgeIcon />
+                  <span
+                    className="uppercase tracking-[0.02em] truncate text-[8.3px]"
+                    style={{ fontFamily: '"Inter", sans-serif' }}
+                  >
+                    {companySocial}
+                  </span>
+                </div>
+              )}
+
+              {officeAddress && (
+                <div className="flex items-start gap-[7px]">
+                  <MapPin
+                    className="w-[12px] h-[12px] shrink-0 mt-[1px]"
+                    style={{ color: ORANGE }}
+                  />
+                  <span
+                    className="leading-[1.24] line-clamp-2 break-words text-[8.1px]"
+                    style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+                  >
+                    {officeAddress}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Right: Crisp Offline QR Code in Pure White Square Box */}
+            <div className="bg-white p-[4px] shrink-0 flex items-center justify-center">
               {qrCodeDataUrl ? (
                 <img
                   src={qrCodeDataUrl}
-                  alt="Employee Offline Identity QR Code"
+                  alt="Offline Employee Identity QR"
                   className="w-[54px] h-[54px] block object-contain"
                 />
               ) : (
-                <div className="w-[54px] h-[54px] bg-white flex items-center justify-center text-[7px] text-[#222222] font-mono">
-                  Offline QR
+                <div className="w-[54px] h-[54px] bg-white flex items-center justify-center text-[7px] text-[#57534E]">
+                  QR
                 </div>
               )}
             </div>
           </div>
         </div>
       </div>
-
-      {/* Bottom Spacer for Wave Margin */}
-      <div className="relative z-10 h-7" />
     </div>
   );
+
+  const renderFrontSide = () => {
+    if (printModeMm) {
+      return renderScaledMmCard(
+        frontCardInner(
+          {
+            width: `${baseWidth}px`,
+            height: `${baseHeight}px`,
+            boxSizing: 'border-box',
+            boxShadow: 'none',
+            outline: 'none',
+            fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+          },
+          undefined
+        ),
+        containerId ? `${containerId}-front` : undefined,
+        false
+      );
+    }
+    return frontCardInner(baseCardStyle, containerId ? `${containerId}-front` : undefined);
+  };
+
+  const renderBackSide = () => {
+    if (printModeMm) {
+      return renderScaledMmCard(
+        backCardInner(
+          {
+            width: `${baseWidth}px`,
+            height: `${baseHeight}px`,
+            boxSizing: 'border-box',
+            boxShadow: 'none',
+            outline: 'none',
+            fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+          },
+          undefined
+        ),
+        containerId ? `${containerId}-back` : undefined,
+        rotateBack180
+      );
+    }
+    return backCardInner(backCardStyle, containerId ? `${containerId}-back` : undefined);
+  };
 
   if (side === 'front') {
     return <div className={`inline-block ${className}`}>{renderFrontSide()}</div>;
@@ -574,14 +867,14 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
   return (
     <div className={`flex flex-wrap items-center justify-center gap-6 ${className}`}>
       <div className="flex flex-col items-center gap-2">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-          সামনের অংশ (Front Side)
+        <span className="text-[11px] font-semibold text-[#57534E] tracking-wide">
+          সামনের অংশ (Front)
         </span>
         {renderFrontSide()}
       </div>
       <div className="flex flex-col items-center gap-2">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-          পিছনের অংশ (Back Side)
+        <span className="text-[11px] font-semibold text-[#57534E] tracking-wide">
+          পিছনের অংশ (Back)
         </span>
         {renderBackSide()}
       </div>

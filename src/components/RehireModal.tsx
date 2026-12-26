@@ -53,7 +53,7 @@ export const RehireModal: React.FC<RehireModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4 overflow-y-auto">
-      <div className="bg-white border border-[#E5E7EB] rounded-xl max-w-lg w-full overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-lg w-full overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-[#F0FDF4] border-b border-[#BBF7D0]">
           <div className="flex items-center gap-2.5">

@@ -999,9 +999,9 @@ async function fetchFirestoreSettings() {
       return {
         id: 1,
         companyName: d.companyName || 'হোম রেসিপি ফুডস্',
-        companyAddress: d.companyAddress || 'চট্টগ্রাম, বাংলাদেশ',
-        companyPhone: d.companyPhone || '+880 1819-345678',
-        companyEmail: d.companyEmail || 'hr@homerecipefoods.com',
+        companyAddress: d.companyAddress || '15/149, Shah Garibullah H/S, Khulshi, Chittagong',
+        companyPhone: d.companyPhone || '01743-890178',
+        companyEmail: d.companyEmail || 'homerecipefoods.official@gmail.com',
         standardMonthDays: Number(d.standardMonthDays || 30),
         fridayOvertimeEnabled: d.fridayOvertimeEnabled !== false,
       };
@@ -1012,9 +1012,9 @@ async function fetchFirestoreSettings() {
   return {
     id: 1,
     companyName: 'হোম রেসিপি ফুডস্',
-    companyAddress: 'চট্টগ্রাম, বাংলাদেশ',
-    companyPhone: '+880 1819-345678',
-    companyEmail: 'hr@homerecipefoods.com',
+    companyAddress: '15/149, Shah Garibullah H/S, Khulshi, Chittagong',
+    companyPhone: '01743-890178',
+    companyEmail: 'homerecipefoods.official@gmail.com',
     standardMonthDays: 30,
     fridayOvertimeEnabled: true,
   };

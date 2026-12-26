@@ -67,7 +67,7 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({
       {/* Main Verification Card */}
       <main className="max-w-md w-full mx-auto my-auto py-8">
         {loading ? (
-          <div className="bg-white border border-[#E5E7EB] rounded-xl p-8 text-center space-y-4">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg p-8 text-center space-y-4">
             <div className="w-10 h-10 rounded-lg border-3 border-[#14532D] border-t-transparent animate-spin mx-auto" />
             <div className="text-sm font-bold text-[#1C1917]">
               কর্মচারী তথ্য যাচাই করা হচ্ছে...
@@ -77,7 +77,7 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({
             </div>
           </div>
         ) : error || !data ? (
-          <div className="bg-white border border-[#FECACA] rounded-xl p-8 text-center space-y-4">
+          <div className="bg-white border border-[#FECACA] rounded-lg p-8 text-center space-y-4">
             <div className="w-12 h-12 rounded-lg bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-center mx-auto text-[#B91C1C]">
               <XCircle className="w-7 h-7" />
             </div>
@@ -94,7 +94,7 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({
             </div>
           </div>
         ) : (
-          <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
             {/* Verification Status Banner */}
             <div
               className={`px-6 py-4 flex items-center justify-between border-b ${
@@ -134,7 +134,7 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({
               {/* Photo & Name */}
               <div className="flex items-center gap-4">
                 <div className="relative shrink-0">
-                  <div className="w-20 h-20 rounded-xl border border-[#E5E7EB] bg-[#FAF9F6] overflow-hidden">
+                  <div className="w-20 h-20 rounded-lg border border-[#E5E7EB] bg-[#FAF9F6] overflow-hidden">
                     {data.photoUrl ? (
                       <img
                         src={data.photoUrl}
@@ -169,7 +169,7 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({
               </div>
 
               {/* Data Verification Table (Strictly Non-Sensitive Data) */}
-              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-4 divide-y divide-[#E5E7EB] text-xs">
+              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 divide-y divide-[#E5E7EB] text-xs">
                 <div className="py-2 flex items-center justify-between">
                   <span className="text-[#57534E] font-semibold">কর্মচারী আইডি (ID No)</span>
                   <span className="font-mono font-bold text-[#1C1917] tracking-wider text-sm">
@@ -207,7 +207,7 @@ export const PublicVerificationView: React.FC<PublicVerificationViewProps> = ({
               </div>
 
               {/* Privacy and Security Seal Note */}
-              <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E5E7EB] text-[11px] text-[#57534E] leading-relaxed">
+              <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-[#FAF9F6] border border-[#E5E7EB] text-[11px] text-[#57534E] leading-relaxed">
                 <Lock className="w-4 h-4 text-[#14532D] shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold text-[#1C1917]">নিরাপত্তা ও গোপনীয়তা নিশ্চিত: </span>

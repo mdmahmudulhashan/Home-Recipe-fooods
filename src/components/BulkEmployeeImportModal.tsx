@@ -356,7 +356,7 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white border border-[#E5E7EB] rounded-xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-[#E5E7EB] rounded-lg w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E7EB] bg-[#FAF9F6] shrink-0">
           <div>
@@ -424,7 +424,7 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
           {step === 'UPLOAD' && (
             <div className="space-y-5">
               {/* Quick 1-click November 2026 Sheet Loader */}
-              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold text-[#1C1917]">
                     নভেম্বর ২০২৬ বেতন শিট (১২৫ জন কর্মচারী)
@@ -446,8 +446,8 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* File Upload Zone */}
-                <div className="border border-dashed border-[#D6D3D1] rounded-xl p-6 flex flex-col items-center justify-center text-center space-y-3 bg-white">
-                  <div className="w-12 h-12 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center text-[#14532D]">
+                <div className="border border-dashed border-[#D6D3D1] rounded-lg p-6 flex flex-col items-center justify-center text-center space-y-3 bg-white">
+                  <div className="w-12 h-12 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] flex items-center justify-center text-[#14532D]">
                     <FileSpreadsheet className="w-6 h-6" />
                   </div>
                   <div>
@@ -481,13 +481,13 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
                       className="px-3.5 py-2 text-xs font-medium text-[#1C1917] bg-[#F5F4EF] border border-[#D6D3D1] hover:bg-[#E5E7EB] rounded-lg flex items-center gap-1.5 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>নমুনা .xlsx টেমপ্লেট</span>
+                      <span>ফাঁকা .xlsx টেমপ্লেট</span>
                     </button>
                   </div>
                 </div>
 
                 {/* Paste Text Area */}
-                <div className="border border-[#E5E7EB] rounded-xl p-4 space-y-3 bg-white">
+                <div className="border border-[#E5E7EB] rounded-lg p-4 space-y-3 bg-white">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-[#1C1917]">
                       অথবা সরাসরি টেক্সট / বেতন শিট পেস্ট করুন
@@ -506,7 +506,7 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
                     value={rawText}
                     onChange={(e) => setRawText(e.target.value)}
                     rows={7}
-                    placeholder="এখানে বিভাগ ও কর্মচারীর তালিকা পেস্ট করুন (যেমন: বিভাগ: দোকান ... 1. মহশীন -১ (নং 3) ...)"
+                    placeholder="এখানে বিভাগ ও কর্মচারীর তালিকা পেস্ট করুন..."
                     className="w-full px-3 py-2 text-xs font-mono border border-[#D6D3D1] rounded-lg text-[#1C1917] focus:outline-none focus:ring-1 focus:ring-[#14532D]"
                   />
                   <div className="flex justify-end">
@@ -525,7 +525,7 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
               </div>
 
               {/* Import Policy Settings */}
-              <div className="border border-[#E5E7EB] rounded-xl p-4 bg-[#FAF9F6] space-y-3">
+              <div className="border border-[#E5E7EB] rounded-lg p-4 bg-[#FAF9F6] space-y-3">
                 <h4 className="text-xs font-bold text-[#1C1917]">
                   ইমপোর্ট ও পে-রোল নিরাপত্তা সেটিংস (Payroll Protection)
                 </h4>
@@ -579,7 +579,7 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
           {step === 'PREVIEW' && (
             <div className="space-y-4">
               {/* Department Summary Strip */}
-              <div className="border border-[#E5E7EB] rounded-xl p-4 bg-[#FAF9F6]">
+              <div className="border border-[#E5E7EB] rounded-lg p-4 bg-[#FAF9F6]">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div className="text-xs font-bold text-[#1C1917]">
                     বিভাগ অনুযায়ী পার্সকৃত কর্মচারী ({summary.totalRows} জন)
@@ -669,7 +669,7 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
               </div>
 
               {/* Inline Editable Preview Table */}
-              <div className="border border-[#E5E7EB] rounded-xl overflow-hidden">
+              <div className="border border-[#E5E7EB] rounded-lg overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#FAF9F6] border-b border-[#E5E7EB] text-[#57534E]">

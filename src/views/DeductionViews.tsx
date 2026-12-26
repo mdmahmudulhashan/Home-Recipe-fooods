@@ -439,7 +439,7 @@ export const SnacksView: React.FC<DeductionProps> = ({ onSelectEmployee, showToa
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'নাস্তা ক্রয় সম্পাদনা করুন' : 'নতুন নাস্তা ক্রয় যুক্ত করুন'}
@@ -1040,7 +1040,7 @@ export const AdvancesView: React.FC<DeductionProps> = ({ onSelectEmployee, showT
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-lg">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'অগ্রিম টাকা সম্পাদনা করুন' : 'অগ্রিম টাকা প্রদান রেকর্ড করুন'}

@@ -56,7 +56,7 @@ export const LoginView: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] flex flex-col justify-center items-center p-4">
-      <div className="w-full max-w-md bg-white border border-[#E5E7EB] rounded-xl shadow-sm overflow-hidden">
+      <div className="w-full max-w-md bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
         {/* Header */}
         <div className="bg-[#14532D] px-7 py-6 text-white border-b border-[#0F3F22]">
           <div className="flex items-center gap-3.5">
@@ -76,16 +76,17 @@ export const LoginView: React.FC = () => {
         <form onSubmit={handleSubmit} className="p-7 space-y-5">
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">
-              {mode === 'login' && 'অ্যাকাউন্টে লগইন করুন'}
-              {mode === 'forgot' && 'পাসওয়ার্ড রিসেট করুন'}
-              {mode === 'super_admin_setup' && 'সুপার অ্যাডমিন প্রথমবার সেটআপ'}
+              {mode === 'login' && 'লগইন করুন'}
+              {mode === 'forgot' && 'পাসওয়ার্ড রিসেট'}
+              {mode === 'super_admin_setup' && 'সুপার অ্যাডমিন সেটআপ'}
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              {mode === 'login' && 'অনুমোদিত ইমেইল এবং পাসওয়ার্ড ব্যবহার করে প্রবেশ করুন'}
-              {mode === 'forgot' && 'আপনার অনুমোদিত ইমেইল দিলে পাসওয়ার্ড রিসেট লিংক পাঠানো হবে'}
-              {mode === 'super_admin_setup' &&
-                'নির্ধারিত সুপার অ্যাডমিন ইমেইল প্রথমবার নিবন্ধন না থাকলে পাসওয়ার্ড সেট করুন'}
-            </p>
+            {mode !== 'login' && (
+              <p className="text-xs text-[#57534E] mt-0.5">
+                {mode === 'forgot' && 'আপনার অনুমোদিত ইমেইলে রিসেট লিংক পাঠানো হবে'}
+                {mode === 'super_admin_setup' &&
+                  'প্রথমবার সুপার অ্যাডমিন অ্যাকাউন্টের পাসওয়ার্ড নির্ধারণ করুন'}
+              </p>
+            )}
           </div>
 
           {error && (

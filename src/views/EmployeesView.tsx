@@ -1023,7 +1023,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       {/* Add / Edit Employee Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4 overflow-y-auto">
-          <div className="bg-white border border-[#E5E7EB] rounded-xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-md overflow-hidden">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] bg-[#FAF9F6]">
               <h3 className="text-base font-bold text-[#1C1917]">
                 {editingId ? 'কর্মচারীর তথ্য সম্পাদনা করুন' : 'নতুন কর্মচারী যোগ করুন'}
@@ -1066,7 +1066,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     type="text"
                     disabled={!formData.hasOfficialEmployeeNumber}
                     value={formData.hasOfficialEmployeeNumber ? formData.officialEmployeeNumber : ''}
-                    placeholder={formData.hasOfficialEmployeeNumber ? 'যেমন: 3 বা 101' : 'নম্বর নেই'}
+                    placeholder={formData.hasOfficialEmployeeNumber ? 'নম্বর লিখুন' : 'নম্বর নেই'}
                     onChange={(e) =>
                       setFormData({
                         ...formData,
@@ -1193,7 +1193,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   <input
                     type="text"
                     value={formData.branchName}
-                    placeholder="যেমন: ১, ২, S, C.B, H.S"
+                    placeholder="শাখার নাম বা নম্বর"
                     onChange={(e) =>
                       setFormData({ ...formData, branchName: e.target.value })
                     }
@@ -1451,7 +1451,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 </div>
 
                 {/* Future Biometric Attendance Preparation Fields */}
-                <div className="sm:col-span-3 border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
+                <div className="sm:col-span-3 border border-slate-200 rounded-lg p-4 bg-slate-50/70 space-y-3">
                   <div>
                     <div className="font-bold text-slate-800">
                       বায়োমেট্রিক হাজিরা প্রস্তুতি (ঐচ্ছিক)
@@ -1493,7 +1493,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       <input
                         type="text"
                         value={formData.assignedAttendanceLocation}
-                        placeholder="যেমন: মূল কারখানা / দোকান-১"
+                        placeholder="কর্মস্থলের নাম লিখুন"
                         onChange={(e) =>
                           setFormData({
                             ...formData,

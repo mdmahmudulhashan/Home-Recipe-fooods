@@ -154,7 +154,7 @@ export const OptimizedImageUploader: React.FC<OptimizedImageUploaderProps> = ({
 
       {/* Upload Zone */}
       <div
-        className={`relative border-2 border-dashed rounded-xl transition-all duration-200 ${
+        className={`relative border-2 border-dashed rounded-lg transition-all duration-200 ${
           disabled || isProcessing
             ? 'opacity-60 bg-slate-50 border-slate-300 pointer-events-none'
             : 'border-slate-300 hover:border-amber-500 bg-white hover:bg-amber-50/20'

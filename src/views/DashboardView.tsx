@@ -86,7 +86,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-[#E5E7EB] rounded-lg p-5">
         <div>
           <h2 className="text-lg font-bold text-[#1C1917]">
-            আজকের সার্বিক উপস্থিতির সারসংক্ষেপ ({data.todayDate})
+            আজকের উপস্থিতি ({data.todayDate})
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -120,7 +120,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-2xl font-bold font-mono-num text-[#1C1917] mt-2">
             {data.totalEmployees}
           </div>
-          <div className="text-xs text-[#57534E] mt-1">সকল নিবন্ধিত কর্মী</div>
         </div>
 
         <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
@@ -131,7 +130,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-2xl font-bold font-mono-num text-[#14532D] mt-2">
             {data.presentToday}
           </div>
-          <div className="text-xs text-[#15803D] mt-1">স্বয়ংক্রিয় উপস্থিত</div>
         </div>
 
         <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
@@ -142,7 +140,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-2xl font-bold font-mono-num text-[#B91C1C] mt-2">
             {data.absentToday}
           </div>
-          <div className="text-xs text-[#B91C1C] mt-1">আজকের অনুপস্থিতি</div>
         </div>
 
         <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
@@ -153,7 +150,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-2xl font-bold font-mono-num text-[#B45309] mt-2">
             {data.onLeaveToday}
           </div>
-          <div className="text-xs text-[#B45309] mt-1">অনুমোদিত ছুটি</div>
         </div>
 
         <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
@@ -164,7 +160,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-2xl font-bold font-mono-num text-[#1C1917] mt-2">
             {data.activeEmployees}
           </div>
-          <div className="text-xs text-[#57534E] mt-1">নিয়মিত কর্মরত</div>
         </div>
 
         <div className="bg-white border border-[#E5E7EB] rounded-lg p-4">
@@ -175,7 +170,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-2xl font-bold font-mono-num text-[#57534E] mt-2">
             {data.inactiveEmployees}
           </div>
-          <div className="text-xs text-[#57534E] mt-1">অব্যাহতিপ্রাপ্ত / পদত্যাগ</div>
         </div>
       </div>
 
@@ -198,35 +192,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <tr>
                 <th className="py-3 px-6">বিভাগের নাম</th>
                 <th className="py-3 px-6 text-right">মোট কর্মচারী</th>
-                <th className="py-3 px-6 text-right">সক্রিয় (Active)</th>
+                <th className="py-3 px-6 text-right">সক্রিয়</th>
                 <th className="py-3 px-6 text-right">আজ উপস্থিত</th>
                 <th className="py-3 px-6 text-right">আজ অনুপস্থিত</th>
                 <th className="py-3 px-6 text-right">আজ ছুটিতে</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB]">
-              {data.departmentSummary?.map((dept: any) => (
-                <tr key={dept.departmentId} className="hover:bg-[#FAF9F6]">
-                  <td className="py-3 px-6 font-medium text-[#1C1917]">
-                    {dept.departmentName}
-                  </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-[#1C1917]">
-                    {dept.totalEmployees} জন
-                  </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-[#57534E]">
-                    {dept.activeEmployees} জন
-                  </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-[#15803D] font-semibold">
-                    {dept.presentToday} জন
-                  </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-[#B91C1C] font-semibold">
-                    {dept.absentToday} জন
-                  </td>
-                  <td className="py-3 px-6 text-right font-mono-num text-[#B45309] font-semibold">
-                    {dept.onLeaveToday} জন
+              {(!data.departmentSummary || data.departmentSummary.length === 0) ? (
+                <tr>
+                  <td colSpan={6} className="py-8 px-6 text-center text-xs text-[#57534E]">
+                    কোনো বিভাগের তথ্য নেই।
                   </td>
                 </tr>
-              ))}
+              ) : (
+                data.departmentSummary.map((dept: any) => (
+                  <tr key={dept.departmentId} className="hover:bg-[#FAF9F6]">
+                    <td className="py-3 px-6 font-medium text-[#1C1917]">
+                      {dept.departmentName}
+                    </td>
+                    <td className="py-3 px-6 text-right font-mono-num text-[#1C1917]">
+                      {dept.totalEmployees} জন
+                    </td>
+                    <td className="py-3 px-6 text-right font-mono-num text-[#57534E]">
+                      {dept.activeEmployees} জন
+                    </td>
+                    <td className="py-3 px-6 text-right font-mono-num text-[#15803D] font-semibold">
+                      {dept.presentToday} জন
+                    </td>
+                    <td className="py-3 px-6 text-right font-mono-num text-[#B91C1C] font-semibold">
+                      {dept.absentToday} জন
+                    </td>
+                    <td className="py-3 px-6 text-right font-mono-num text-[#B45309] font-semibold">
+                      {dept.onLeaveToday} জন
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

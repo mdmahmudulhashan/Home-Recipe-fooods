@@ -31,6 +31,7 @@ import {
 } from '../services/firebaseServices.ts';
 import { SUPER_ADMIN_EMAIL } from '../services/standaloneFirestoreEngine.ts';
 import { OptimizedImageUploader } from '../components/OptimizedImageUploader.tsx';
+import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
 import { getDhakaDateYMDFromTimestamp } from '../shared/dhakaCalendar.ts';
 import {
   PERMISSION_MODULES,
@@ -603,7 +604,7 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/45 p-4">
-          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-xl">
+          <div className="bg-white border border-[#E5E7EB] rounded-lg max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
               <div>
                 <h3 className="text-base font-bold text-[#1C1917]">
@@ -786,7 +787,7 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                       type="text"
                       value={permSearch}
                       onChange={(e) => setPermSearch(e.target.value)}
-                      placeholder="মডিউল খুঁজুন (যেমন: কর্মচারী, সেলারি, আইডি কার্ড, নথিপত্র)..."
+                      placeholder="মডিউল খুঁজুন..."
                       className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#D6D3D1] rounded-lg bg-white"
                     />
                   </div>
@@ -1139,6 +1140,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
   const canViewCompanySettings =
     hasPermission(user, 'settings', 'view') || hasPermission(user, 'settings', 'edit');
   const canEditCompanySettings = hasPermission(user, 'settings', 'edit');
+  const canManageCompanyLogo = hasPermission(user, 'id_card', 'template_manage');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -1247,7 +1249,9 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div className="space-y-6">
+      <PWAInstallButton variant="settings" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Password Change Card */}
       <div className="bg-white border border-[#E5E7EB] rounded-lg p-6">
         <div className="flex items-center gap-2 pb-4 border-b border-[#E5E7EB]">
@@ -1329,7 +1333,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
           <form onSubmit={handleSaveCompanySettings} className="space-y-4 mt-5 text-xs">
             {/* Company Logo Upload & Global Optimization */}
-            {canEditCompanySettings && (
+            {canEditCompanySettings && canManageCompanyLogo && (
               <div className="p-4 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg space-y-2">
                 <OptimizedImageUploader
                   label="কোম্পানি লোগো (Company Logo — সর্বোচ্চ ২০ MB)"
@@ -1459,6 +1463,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
           </form>
         </div>
       )}
+      </div>
     </div>
   );
 };

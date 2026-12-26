@@ -60,14 +60,12 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
     >
       {/* Top Row: Selected Month/Year & Asia/Dhaka Gregorian/Bengali Reference */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E5E7EB]">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg text-[#14532D]">
-            <Calendar className="w-4 h-4" />
-          </div>
+        <div className="flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-[#14532D] shrink-0" />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold text-[#1C1917]">
-                ডাইনামিক মাসিক ক্যালেন্ডার — {getMonthLabel(calendar.month)} {calendar.year}
+                মাসিক ক্যালেন্ডার — {getMonthLabel(calendar.month)} {calendar.year}
               </h3>
               {calendar.month === 2 && calendar.isLeapYear && (
                 <span className="text-[11px] font-semibold text-[#15803D]">
@@ -94,21 +92,19 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
           <div className="text-lg font-bold font-mono-num text-[#1C1917] mt-0.5">
             {calendar.totalCalendarDays} দিন
           </div>
-          <div className="text-[11px] text-[#57534E] mt-0.5">
-            {calendar.month === 2
-              ? calendar.isLeapYear
-                ? 'ফেব্রুয়ারি (২৯ দিন)'
-                : 'ফেব্রুয়ারি (২৮ দিন)'
-              : 'প্রকৃত মাসের দিন'}
-          </div>
+          {calendar.month === 2 && (
+            <div className="text-[11px] text-[#57534E] mt-0.5">
+              {calendar.isLeapYear ? 'অধিবর্ষ (২৯ দিন)' : 'ফেব্রুয়ারি (২৮ দিন)'}
+            </div>
+          )}
         </div>
 
-        <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg">
-          <div className="text-[11px] text-[#B45309] font-medium">মোট শুক্রবার</div>
+        <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
+          <div className="text-[11px] text-[#57534E] font-medium">মোট শুক্রবার</div>
           <div className="text-lg font-bold font-mono-num text-[#1C1917] mt-0.5">
             {calendar.totalFridays} টি
           </div>
-          <div className="text-[11px] text-[#B45309] font-mono-num mt-0.5 truncate" title={calendar.fridays.join(', ')}>
+          <div className="text-[11px] text-[#57534E] font-mono-num mt-0.5 truncate" title={calendar.fridays.join(', ')}>
             তারিখ: {fridayDayNumbers}
           </div>
         </div>
@@ -118,7 +114,6 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
           <div className="text-lg font-bold font-mono-num text-[#1C1917] mt-0.5">
             {calendar.totalWorkingDays} দিন
           </div>
-          <div className="text-[11px] text-[#57534E] mt-0.5">সপ্তাহের ৭ দিন (শুক্রবারসহ)</div>
         </div>
 
         <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
@@ -133,12 +128,12 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
           </div>
         </div>
 
-        <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg">
+        <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
           <div className="text-[11px] text-[#14532D] font-medium">শুক্রবারের উপস্থিতি</div>
           <div className="text-lg font-bold font-mono-num text-[#14532D] mt-0.5">
             {employeeCount > 0 ? `${totalFridayWorkedSum} দিন` : `${calendar.totalFridays} টি`}
           </div>
-          <div className="text-[11px] text-[#15803D] font-mono-num mt-0.5">
+          <div className="text-[11px] text-[#57534E] font-mono-num mt-0.5">
             {employeeCount > 0
               ? `সর্বোচ্চ ${employeeCount * calendar.totalFridays} ডিউটি (${employeeCount} জন)`
               : `মাসে ${calendar.totalFridays}টি শুক্রবার`}
@@ -146,14 +141,14 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
         </div>
 
         {showOvertimePay && (
-          <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg">
+          <div className="p-3 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg">
             <div className="text-[11px] text-[#14532D] font-medium">
               শুক্রবারের অতিরিক্ত বেতন
             </div>
             <div className="text-lg font-bold font-mono-num text-[#14532D] mt-0.5">
               {formatTaka(totalOvertimePaySum)}
             </div>
-            <div className="text-[11px] text-[#15803D] font-mono-num mt-0.5">
+            <div className="text-[11px] text-[#57534E] font-mono-num mt-0.5">
               অতিরিক্ত বেতনযোগ্য: {totalFridayExtraDaysSum} দিন
             </div>
           </div>
