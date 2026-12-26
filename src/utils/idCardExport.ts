@@ -31,18 +31,18 @@ export async function ensurePrintFontsAndImagesReady(
 ): Promise<void> {
   if (typeof document !== 'undefined' && document.fonts) {
     try {
+      const bnSample = 'হোম রেসিপি ফুডস্ যুক্তাক্ষর কখগঘ';
       await Promise.allSettled([
-        document.fonts.load('400 14px "Hind Siliguri"'),
-        document.fonts.load('500 14px "Hind Siliguri"'),
-        document.fonts.load('600 14px "Hind Siliguri"'),
-        document.fonts.load('700 16px "Hind Siliguri"'),
-        document.fonts.load('400 14px "Noto Sans Bengali"'),
-        document.fonts.load('600 14px "Noto Sans Bengali"'),
-        document.fonts.load('700 16px "Noto Sans Bengali"'),
-        document.fonts.load('400 12px "Inter"'),
-        document.fonts.load('500 12px "Inter"'),
-        document.fonts.load('600 12px "Inter"'),
-        document.fonts.load('700 12px "Inter"'),
+        document.fonts.load('400 14px "Noto Serif Bengali"', bnSample),
+        document.fonts.load('500 14px "Noto Serif Bengali"', bnSample),
+        document.fonts.load('600 14px "Noto Serif Bengali"', bnSample),
+        document.fonts.load('700 16px "Noto Serif Bengali"', bnSample),
+        document.fonts.load('400 14px "Noto Sans Bengali"', bnSample),
+        document.fonts.load('600 14px "Noto Sans Bengali"', bnSample),
+        document.fonts.load('700 16px "Noto Sans Bengali"', bnSample),
+        document.fonts.load('400 14px "Hind Siliguri"', bnSample),
+        document.fonts.load('600 14px "Hind Siliguri"', bnSample),
+        document.fonts.load('700 16px "Hind Siliguri"', bnSample),
       ]);
       await document.fonts.ready;
     } catch {

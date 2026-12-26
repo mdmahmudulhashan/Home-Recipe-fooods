@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Plus, Edit2, Trash2, X, Calendar } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 import { BENGALI_MONTHS, formatTaka, getLeaveTypeLabel } from '../utils/formatters.ts';
 import { calculateLeaveDaysCount, getDatesBetween, isFridayDate } from '../shared/salaryEngine.ts';
@@ -26,6 +27,7 @@ interface AttendanceProps {
 
 export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showToast }) => {
   const { apiFetch, user } = useAuth();
+  const { language } = useLanguage();
   const canAddLeave = hasAnyPermission(user, [
     ['leaves', 'add'],
     ['attendance', 'add'],
@@ -320,7 +322,7 @@ export const LeavesView: React.FC<AttendanceProps> = ({ onSelectEmployee, showTo
                     </td>
                     <td className="py-3 px-4 text-[#57534E] text-xs">{lv.departmentName}</td>
                     <td className="py-3 px-4 text-xs">
-                      <div className="text-[#1C1917] font-medium">{getLeaveTypeLabel(lv.leaveType)}</div>
+                      <div className="text-[#1C1917] font-medium">{getLeaveTypeLabel(lv.leaveType, language)}</div>
                       <div className="text-[11px] text-[#78716C]">
                         {lv.isPaid ? 'সবেতন ছুটি (Paid)' : 'বিনা বেতনে (Unpaid)'}
                       </div>

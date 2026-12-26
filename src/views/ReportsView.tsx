@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { BENGALI_MONTHS, formatTaka, getMonthLabel } from '../utils/formatters.ts';
 import {
   getDhakaNowParts,
@@ -21,6 +22,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   showToast,
 }) => {
   const { apiFetch, user } = useAuth();
+  const { language } = useLanguage();
   const canPrintOrPdf =
     hasPermission(user, 'reports', 'print') || hasPermission(user, 'reports', 'pdf_export');
   const canViewProfile = hasPermission(user, 'employee_profile', 'view');
@@ -233,7 +235,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 : 'কর্মচারীভিত্তিক বিস্তারিত প্রতিবেদন'}
             </h3>
             <p className="text-xs text-[#57534E]">
-              মাস: {getMonthLabel(month)} {year} · চট্টগ্রাম, বাংলাদেশ
+              মাস: {getMonthLabel(month, language)} {year} · চট্টগ্রাম, বাংলাদেশ
             </p>
           </div>
         </div>

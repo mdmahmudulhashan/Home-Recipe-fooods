@@ -9,6 +9,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { getLeaveTypeLabel } from '../utils/formatters.ts';
 import { reportService } from '../services/firebaseServices.ts';
 import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
@@ -23,6 +24,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
 }) => {
   const { apiFetch, user } = useAuth();
+  const { language } = useLanguage();
   const canAddAbsence = hasAnyPermission(user, [
     ['absences', 'add'],
     ['attendance', 'add'],
@@ -323,7 +325,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="text-sm font-semibold text-[#1C1917]">{lv.employeeName}</div>
                       )}
                       <p className="text-xs text-[#57534E]">
-                        {lv.departmentName} · {getLeaveTypeLabel(lv.leaveType)}
+                        {lv.departmentName} · {getLeaveTypeLabel(lv.leaveType, language)}
                       </p>
                     </div>
                     <div className="text-right shrink-0">

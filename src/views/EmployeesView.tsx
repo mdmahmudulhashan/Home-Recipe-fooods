@@ -14,6 +14,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import {
   hasPermission,
   hasAnyPermission,
@@ -81,6 +82,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   showToast,
 }) => {
   const { apiFetch, user } = useAuth();
+  const { language } = useLanguage();
   const isSuperAdmin = isSuperAdminUser(user);
   const canAddEmployee = hasPermission(user, 'employees', 'add');
   const canEditEmployee = hasPermission(user, 'employees', 'edit');
@@ -881,7 +883,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                                 : 'text-[#57534E]'
                             }
                           >
-                            {getEmploymentStatusLabel(emp.employmentStatus)}
+                            {getEmploymentStatusLabel(emp.employmentStatus, language)}
                           </span>
                         )}
                       </td>

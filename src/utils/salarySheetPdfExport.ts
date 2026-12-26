@@ -51,20 +51,20 @@ export interface SalaryPdfExportInput {
  * Ensures Hind Siliguri, Noto Sans Bengali, and Inter fonts are fully loaded
  * before opening the print dialog or generating Legal Landscape PDF.
  */
-export async function ensureBengaliPrintFontsLoaded(timeoutMs = 2500): Promise<void> {
+export async function ensureBengaliPrintFontsLoaded(timeoutMs = 3500): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) return;
   try {
+    const bnSample = 'হোম রেসিপি ফুডস্ মাসিক সেলারি শিট যুক্তাক্ষর';
     const fontLoads = Promise.allSettled([
-      document.fonts.load('400 12px "Hind Siliguri"'),
-      document.fonts.load('500 12px "Hind Siliguri"'),
-      document.fonts.load('600 12px "Hind Siliguri"'),
-      document.fonts.load('700 16px "Hind Siliguri"'),
-      document.fonts.load('400 12px "Noto Sans Bengali"'),
-      document.fonts.load('600 12px "Noto Sans Bengali"'),
-      document.fonts.load('400 12px "Inter"'),
-      document.fonts.load('500 12px "Inter"'),
-      document.fonts.load('600 12px "Inter"'),
-      document.fonts.load('700 12px "Inter"'),
+      document.fonts.load('400 12px "Noto Serif Bengali"', bnSample),
+      document.fonts.load('500 12px "Noto Serif Bengali"', bnSample),
+      document.fonts.load('600 12px "Noto Serif Bengali"', bnSample),
+      document.fonts.load('700 16px "Noto Serif Bengali"', bnSample),
+      document.fonts.load('400 12px "Noto Sans Bengali"', bnSample),
+      document.fonts.load('600 12px "Noto Sans Bengali"', bnSample),
+      document.fonts.load('400 12px "Hind Siliguri"', bnSample),
+      document.fonts.load('600 12px "Hind Siliguri"', bnSample),
+      document.fonts.load('700 16px "Hind Siliguri"', bnSample),
       document.fonts.ready,
     ]);
     await Promise.race([
@@ -240,7 +240,7 @@ function buildRowHtml(
   const displayEmpCode = r.officialEmployeeNumber || r.employeeCode || '';
   const rowBg = r.isTerminated ? '#FFFBEB' : '#FFFFFF';
   const tdBase = `border:1px solid #44403C;padding:5px 6px;vertical-align:middle;background:${rowBg};color:#1C1917;line-height:1.28;`;
-  const numFont = 'font-family:"Inter","Hind Siliguri","Noto Sans Bengali",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;';
+  const numFont = 'font-family:"Times New Roman","Georgia","Noto Serif Bengali","Noto Sans Bengali","Hind Siliguri",serif;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;';
   const rawPhotoUrl = String(r.photoUrl || '').trim();
   const preparedPhotoSrc = rawPhotoUrl ? photoDataMap[rawPhotoUrl] : '';
 
@@ -283,7 +283,7 @@ function buildRowHtml(
 function buildTfootHtml(input: SalaryPdfExportInput): string {
   const tfBase =
     'background:#F5F4EF;border:1px solid #1C1917;border-top:2px solid #1C1917;padding:7px 6px;font-weight:700;color:#1C1917;vertical-align:middle;';
-  const numFont = 'font-family:"Inter","Hind Siliguri","Noto Sans Bengali",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;';
+  const numFont = 'font-family:"Times New Roman","Georgia","Noto Serif Bengali","Noto Sans Bengali","Hind Siliguri",serif;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;';
   return `
     <tfoot>
       <tr>
@@ -357,7 +357,7 @@ export async function exportSalarySheetToLegalLandscapePdf(
     width: ${STAGE_WIDTH_PX}px;
     background: #ffffff;
     color: #1C1917;
-    font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif;
+    font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
     z-index: -1;
     pointer-events: none;
     box-sizing: border-box;
@@ -472,7 +472,7 @@ export async function exportSalarySheetToLegalLandscapePdf(
       const hasTable = spec.rowIndices.length > 0 || spec.includeTotals;
 
       stage.innerHTML = `
-        <div id="pdf-page-canvas" style="width:${STAGE_WIDTH_PX}px;min-height:738px;display:flex;flex-direction:column;justify-content:space-between;background:#ffffff;color:#1C1917;font-family:'Hind Siliguri','Noto Sans Bengali','Inter',sans-serif;box-sizing:border-box;">
+        <div id="pdf-page-canvas" style="width:${STAGE_WIDTH_PX}px;min-height:738px;display:flex;flex-direction:column;justify-content:space-between;background:#ffffff;color:#1C1917;font-family:'Times New Roman','Georgia','Noto Serif Bengali','Noto Sans Bengali','Hind Siliguri',serif;box-sizing:border-box;">
           <div>
             ${buildHeaderHtml(input, spec.compactHeader)}
             ${

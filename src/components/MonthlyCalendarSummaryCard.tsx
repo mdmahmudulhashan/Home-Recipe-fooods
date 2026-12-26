@@ -6,6 +6,7 @@ import {
   getMonthCalendarSummary,
 } from '../shared/dhakaCalendar.ts';
 import { formatTaka, getMonthLabel } from '../utils/formatters.ts';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 interface MonthlyCalendarSummaryCardProps {
   year: number;
@@ -22,6 +23,7 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
   showOvertimePay = true,
   className = '',
 }) => {
+  const { language } = useLanguage();
   const calendar = getMonthCalendarSummary(year, month);
   const todayDhakaYMD = getDhakaTodayYMD();
   const todayBangla = formatBanglaDisplayDate(todayDhakaYMD);
@@ -65,7 +67,7 @@ export const MonthlyCalendarSummaryCard: React.FC<MonthlyCalendarSummaryCardProp
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold text-[#1C1917]">
-                মাসিক ক্যালেন্ডার — {getMonthLabel(calendar.month)} {calendar.year}
+                মাসিক ক্যালেন্ডার — {getMonthLabel(calendar.month, language)} {calendar.year}
               </h3>
               {calendar.month === 2 && calendar.isLeapYear && (
                 <span className="text-[11px] font-semibold text-[#15803D]">

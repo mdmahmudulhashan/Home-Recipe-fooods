@@ -2,8 +2,10 @@
 
 @layer base {
   :root {
-    --font-sans: "Hind Siliguri", "Noto Sans Bengali", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: "Inter", "Hind Siliguri", "Noto Sans Bengali", monospace;
+    --font-serif-classic: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+    --font-sans: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+    --font-serif: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+    --font-mono: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
 
     --hr-canvas: #FAF9F6;
     --hr-surface: #FFFFFF;
@@ -16,10 +18,33 @@
     --hr-border: #E5E7EB;
   }
 
+  html[data-lang="bn"] {
+    --font-sans: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+    --font-serif: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+    --font-mono: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+  }
+
+  html[data-lang="en"] {
+    --font-sans: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+    --font-serif: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+    --font-mono: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--hr-canvas);
     color: var(--hr-text);
+    line-height: 1.5;
+    letter-spacing: normal;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: var(--font-sans);
   }
 
   input:focus,
@@ -32,13 +57,13 @@
 }
 
 .font-mono-num {
-  font-family: "Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif;
-  font-variant-numeric: tabular-nums;
+  font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .font-salary-num {
-  font-family: "Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif;
-  font-variant-numeric: tabular-nums;
+  font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* Custom crisp scrollbars */
@@ -67,13 +92,13 @@
     margin: 8mm 9mm 11mm 9mm;
     @bottom-right {
       content: "পৃষ্ঠা " counter(page) " / " counter(pages);
-      font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif;
+      font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
       font-size: 8pt;
       color: #57534E;
     }
     @bottom-left {
       content: "হোম রেসিপি ফুডস্ · মাসিক সেলারি শিট";
-      font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif;
+      font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif;
       font-size: 8pt;
       color: #57534E;
     }
@@ -87,7 +112,7 @@
     padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
-    font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif !important;
+    font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -161,9 +186,9 @@
     width: 100% !important;
     min-width: 0 !important;
     border-collapse: collapse !important;
-    font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif !important;
+    font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif !important;
     font-size: 8.5pt !important;
-    line-height: 1.28 !important;
+    line-height: 1.32 !important;
   }
 
   .print-table thead {
@@ -334,7 +359,8 @@
     box-sizing: border-box !important;
     letter-spacing: normal !important;
     text-transform: none !important;
-    font-family: "Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif !important;
+    font-family: "Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif !important;
+    font-variant-numeric: lining-nums;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }

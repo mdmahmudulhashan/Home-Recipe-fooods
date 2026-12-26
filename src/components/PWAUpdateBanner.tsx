@@ -1,15 +1,16 @@
 import React, { useEffect } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { RefreshCw, X } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 export const PWAUpdateBanner: React.FC = () => {
+  const { language, t } = useLanguage();
   const {
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW(_swUrl, registration) {
       if (!registration) return;
-      // Check for new versions safely once per hour while open
       window.setInterval(() => {
         if (navigator.onLine) {
           registration.update().catch(() => {});
@@ -45,9 +46,9 @@ export const PWAUpdateBanner: React.FC = () => {
     >
       <RefreshCw className="w-4 h-4 text-[#14532D] shrink-0" />
       <div className="flex-1 min-w-0">
-        <div className="font-semibold text-[#1C1917]">নতুন সংস্করণ প্রস্তুত</div>
+        <div className="font-semibold text-[#1C1917]">{t.pwa.updateAvailable}</div>
         <div className="text-[11px] text-[#57534E]">
-          আপডেট করতে রিফ্রেশ করুন।
+          {language === 'en' ? 'Refresh to apply the update.' : 'আপডেট করতে রিফ্রেশ করুন।'}
         </div>
       </div>
       <button
@@ -55,12 +56,12 @@ export const PWAUpdateBanner: React.FC = () => {
         onClick={() => updateServiceWorker(true)}
         className="px-3 py-1.5 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-md whitespace-nowrap cursor-pointer"
       >
-        আপডেট
+        {t.pwa.updateNow}
       </button>
       <button
         type="button"
         onClick={() => setNeedRefresh(false)}
-        aria-label="বন্ধ করুন"
+        aria-label={t.common.close}
         className="p-1 text-[#78716C] hover:text-[#1C1917] cursor-pointer"
       >
         <X className="w-4 h-4" />

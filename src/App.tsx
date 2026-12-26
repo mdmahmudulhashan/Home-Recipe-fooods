@@ -22,6 +22,7 @@ import {
   Receipt,
 } from 'lucide-react';
 import { AuthProvider, useAuth, AuthUser } from './context/AuthContext.tsx';
+import { LanguageProvider, useLanguage } from './context/LanguageContext.tsx';
 import { LoginView } from './views/LoginView.tsx';
 import { DashboardView } from './views/DashboardView.tsx';
 import { EmployeesView } from './views/EmployeesView.tsx';
@@ -44,11 +45,12 @@ import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner.tsx';
 import { getRoleLabel } from './utils/formatters.ts';
 import { hasPermission, hasAnyPermission } from './shared/permissions.ts';
+import { TranslationDict } from './i18n/translations.ts';
 
 interface NavModule {
   id: string;
   path: string;
-  label: string;
+  labelKey: keyof TranslationDict['nav'];
   icon: React.FC<{ className?: string }>;
   canAccess: (u: AuthUser) => boolean;
 }
@@ -57,21 +59,21 @@ const NAV_MODULES: NavModule[] = [
   {
     id: 'dashboard',
     path: '/dashboard',
-    label: 'ড্যাশবোর্ড',
+    labelKey: 'dashboard',
     icon: LayoutDashboard,
     canAccess: (u) => hasPermission(u, 'dashboard', 'view'),
   },
   {
     id: 'employees',
     path: '/employees',
-    label: 'কর্মচারীগণ',
+    labelKey: 'employees',
     icon: Users,
     canAccess: (u) => hasPermission(u, 'employees', 'view'),
   },
   {
     id: 'id-card',
     path: '/id-card',
-    label: 'আইডি কার্ড',
+    labelKey: 'idCard',
     icon: CreditCard,
     canAccess: (u) =>
       hasAnyPermission(u, [
@@ -88,21 +90,21 @@ const NAV_MODULES: NavModule[] = [
   {
     id: 'departments',
     path: '/departments',
-    label: 'বিভাগ',
+    labelKey: 'departments',
     icon: Building2,
     canAccess: (u) => hasPermission(u, 'departments', 'view'),
   },
   {
     id: 'designations',
     path: '/designations',
-    label: 'পদবি',
+    labelKey: 'designations',
     icon: Briefcase,
     canAccess: (u) => hasPermission(u, 'designations', 'view'),
   },
   {
     id: 'leaves',
     path: '/leaves',
-    label: 'ছুটি',
+    labelKey: 'leaves',
     icon: CalendarOff,
     canAccess: (u) =>
       hasAnyPermission(u, [
@@ -113,7 +115,7 @@ const NAV_MODULES: NavModule[] = [
   {
     id: 'absences',
     path: '/absences',
-    label: 'অনুপস্থিত',
+    labelKey: 'absences',
     icon: UserX,
     canAccess: (u) =>
       hasAnyPermission(u, [
@@ -124,21 +126,21 @@ const NAV_MODULES: NavModule[] = [
   {
     id: 'snacks',
     path: '/snacks',
-    label: 'নাস্তা ক্রয়',
+    labelKey: 'snacks',
     icon: Coffee,
     canAccess: (u) => hasPermission(u, 'snacks', 'view'),
   },
   {
     id: 'advances',
     path: '/advances',
-    label: 'অগ্রিম টাকা',
+    labelKey: 'advances',
     icon: Wallet,
     canAccess: (u) => hasPermission(u, 'advances', 'view'),
   },
   {
     id: 'salary',
     path: '/salary',
-    label: 'সেলারি শিট',
+    labelKey: 'salarySheet',
     icon: FileSpreadsheet,
     canAccess: (u) =>
       hasAnyPermission(u, [
@@ -150,35 +152,35 @@ const NAV_MODULES: NavModule[] = [
   {
     id: 'salary-slips',
     path: '/salary-slips',
-    label: 'সেলারি স্লিপ প্রিন্ট',
+    labelKey: 'salarySlips',
     icon: Receipt,
     canAccess: (u) => hasPermission(u, 'salary_slip', 'view'),
   },
   {
     id: 'reports',
     path: '/reports',
-    label: 'রিপোর্ট',
+    labelKey: 'reports',
     icon: BarChart3,
     canAccess: (u) => hasPermission(u, 'reports', 'view'),
   },
   {
     id: 'users',
     path: '/users',
-    label: 'ইউজার পারমিশন',
+    labelKey: 'users',
     icon: ShieldCheck,
     canAccess: (u) => hasPermission(u, 'users', 'view'),
   },
   {
     id: 'activity-logs',
     path: '/activity-logs',
-    label: 'অ্যাক্টিভিটি লগ',
+    labelKey: 'activityLogs',
     icon: Activity,
     canAccess: (u) => hasPermission(u, 'activity_logs', 'view'),
   },
   {
     id: 'settings',
     path: '/settings',
-    label: 'সেটিংস',
+    labelKey: 'settings',
     icon: Settings,
     canAccess: () => true,
   },
@@ -192,6 +194,7 @@ function resolveModuleFromPath(pathname: string): string {
 
 const MainAppShell: React.FC = () => {
   const { user, loading, logout } = useAuth();
+  const { language, t } = useLanguage();
   const [activeModule, setActiveModule] = useState<string>(() =>
     resolveModuleFromPath(window.location.pathname)
   );
@@ -231,7 +234,7 @@ const MainAppShell: React.FC = () => {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6] text-[#57534E] text-sm">
-        হোম রেসিপি ফুডস্ এইচআর সিস্টেম লোড হচ্ছে...
+        {t.brand.loadingSystem}
       </div>
     );
   }
@@ -250,12 +253,14 @@ const MainAppShell: React.FC = () => {
     if (hasPermission(user, 'employee_profile', 'view')) {
       setSelectedEmployeeId(id);
     } else {
-      showToast('আপনার কর্মচারীর প্রোফাইল দেখার অনুমতি নেই।', 'error');
+      showToast(t.common.noProfilePermission, 'error');
     }
   };
 
   const fallbackModuleId = permittedModules[0]?.id || 'settings';
-  const fallbackModuleLabel = permittedModules[0]?.label || 'সেটিংস';
+  const fallbackModuleLabel = permittedModules[0]
+    ? t.nav[permittedModules[0].labelKey]
+    : t.nav.settings;
 
   return (
     <div className="min-h-screen flex bg-[#FAF9F6] text-[#1C1917] app-print-root">
@@ -268,10 +273,10 @@ const MainAppShell: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="text-base font-bold text-white tracking-tight truncate">
-                হোম রেসিপি ফুডস্
+                {t.brand.name}
               </div>
               <div className="text-[11px] text-emerald-100/80 truncate">
-                চট্টগ্রাম · HR & Payroll
+                {t.brand.shortLocation}
               </div>
             </div>
           </div>
@@ -292,7 +297,7 @@ const MainAppShell: React.FC = () => {
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{mod.label}</span>
+                <span>{t.nav[mod.labelKey]}</span>
               </button>
             );
           })}
@@ -301,7 +306,7 @@ const MainAppShell: React.FC = () => {
         <div className="p-4 border-t border-white/15 bg-[#0F3F22]/70">
           <div className="text-xs font-semibold text-white truncate">{user.name}</div>
           <div className="text-[11px] text-emerald-100/75 truncate mt-0.5">
-            {getRoleLabel(user.role)}
+            {getRoleLabel(user.role, language)}
           </div>
           <div className="mt-3 space-y-2">
             <PWAInstallButton variant="sidebar" />
@@ -310,7 +315,7 @@ const MainAppShell: React.FC = () => {
               className="w-full py-2 px-3 bg-white/10 hover:bg-[#B91C1C] text-white rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 border border-white/15 hover:border-transparent"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>লগআউট</span>
+              <span>{t.nav.logout}</span>
             </button>
           </div>
         </div>
@@ -325,7 +330,7 @@ const MainAppShell: React.FC = () => {
           />
           <aside className="relative w-64 max-w-[80vw] bg-[#14532D] text-white flex flex-col z-10 border-r border-[#0F3F22]">
             <div className="px-5 py-4 border-b border-white/15 flex items-center justify-between">
-              <span className="text-base font-bold text-white">হোম রেসিপি ফুডস্</span>
+              <span className="text-base font-bold text-white">{t.brand.name}</span>
               <button
                 onClick={() => setMobileMenuOpen(false)}
                 className="p-1 text-emerald-100 hover:text-white rounded-md"
@@ -348,7 +353,7 @@ const MainAppShell: React.FC = () => {
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
-                    <span>{mod.label}</span>
+                    <span>{t.nav[mod.labelKey]}</span>
                   </button>
                 );
               })}
@@ -360,7 +365,7 @@ const MainAppShell: React.FC = () => {
                 className="w-full py-2 px-3 bg-[#B91C1C] text-white rounded-lg text-xs font-medium flex items-center justify-center gap-2"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>লগআউট</span>
+                <span>{t.nav.logout}</span>
               </button>
             </div>
           </aside>
@@ -381,7 +386,7 @@ const MainAppShell: React.FC = () => {
             </button>
             <div className="min-w-0">
               <span className="text-base font-bold text-[#1C1917] truncate block">
-                {currentModConfig?.label || 'ড্যাশবোর্ড'}
+                {currentModConfig ? t.nav[currentModConfig.labelKey] : t.nav.dashboard}
               </span>
             </div>
           </div>
@@ -395,7 +400,7 @@ const MainAppShell: React.FC = () => {
                   activeModule === 'dashboard' ? 'text-[#14532D] font-semibold' : ''
                 }`}
               >
-                ড্যাশবোর্ড
+                {t.nav.dashboard}
               </button>
             )}
             {hasPermission(user, 'employees', 'view') && (
@@ -405,7 +410,7 @@ const MainAppShell: React.FC = () => {
                   activeModule === 'employees' ? 'text-[#14532D] font-semibold' : ''
                 }`}
               >
-                কর্মচারীগণ
+                {t.nav.employees}
               </button>
             )}
             {hasAnyPermission(user, [
@@ -424,7 +429,7 @@ const MainAppShell: React.FC = () => {
                   activeModule === 'id-card' ? 'text-[#14532D] font-semibold' : ''
                 }`}
               >
-                আইডি কার্ড
+                {t.nav.idCard}
               </button>
             )}
             {hasAnyPermission(user, [
@@ -437,7 +442,7 @@ const MainAppShell: React.FC = () => {
                   activeModule === 'absences' ? 'text-[#14532D] font-semibold' : ''
                 }`}
               >
-                অনুপস্থিত
+                {t.nav.absences}
               </button>
             )}
             {hasAnyPermission(user, [
@@ -451,7 +456,7 @@ const MainAppShell: React.FC = () => {
                   activeModule === 'salary' ? 'text-[#14532D] font-semibold' : ''
                 }`}
               >
-                সেলারি শিট
+                {t.nav.salarySheet}
               </button>
             )}
           </nav>
@@ -460,13 +465,16 @@ const MainAppShell: React.FC = () => {
           <div className="flex items-center gap-2.5">
             <PWAInstallButton variant="topbar" />
             <span className="hidden sm:inline text-xs text-[#57534E]">
-              {user.name} · <span className="text-[#1C1917] font-medium">{getRoleLabel(user.role)}</span>
+              {user.name} ·{' '}
+              <span className="text-[#1C1917] font-medium">
+                {getRoleLabel(user.role, language)}
+              </span>
             </span>
             <button
               onClick={() => navigateTo('settings')}
               className="px-3 py-1.5 text-xs font-medium text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg transition-colors whitespace-nowrap"
             >
-              সেটিংস
+              {t.nav.settings}
             </button>
           </div>
         </header>
@@ -488,16 +496,16 @@ const MainAppShell: React.FC = () => {
           {!isAuthorizedForCurrent ? (
             <div className="bg-white border border-red-200 rounded-lg p-8 text-center space-y-3">
               <h3 className="text-base font-bold text-[#B91C1C]">
-                অনুমতি নেই (Access Denied)
+                {t.common.accessDeniedTitle}
               </h3>
-              <p className="text-xs text-[#57534E]">
-                এই মডিউলে প্রবেশ করার জন্য আপনার অ্যাকাউন্টে প্রয়োজনীয় পারমিশন নির্ধারিত নেই।
-              </p>
+              <p className="text-xs text-[#57534E]">{t.common.accessDeniedDesc}</p>
               <button
                 onClick={() => navigateTo(fallbackModuleId)}
                 className="px-4 py-2 bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-semibold rounded-lg"
               >
-                {fallbackModuleLabel} পেজে ফিরে যান
+                {language === 'en'
+                  ? `${t.common.backToPage} ${fallbackModuleLabel}`
+                  : `${fallbackModuleLabel} পেজে ${t.common.backToPage}`}
               </button>
             </div>
           ) : (
@@ -614,9 +622,11 @@ export default function App() {
 
   return (
     <AuthProvider>
-      <MainAppShell />
-      <OfflineIndicator />
-      <PWAUpdateBanner />
+      <LanguageProvider>
+        <MainAppShell />
+        <OfflineIndicator />
+        <PWAUpdateBanner />
+      </LanguageProvider>
     </AuthProvider>
   );
 }

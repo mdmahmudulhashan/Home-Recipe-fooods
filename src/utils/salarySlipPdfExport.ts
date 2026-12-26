@@ -165,7 +165,7 @@ function buildSlipHtml(
       display:flex;
       flex-direction:column;
       justify-content:space-between;
-      font-family:'Hind Siliguri','Noto Sans Bengali','Inter',sans-serif;
+      font-family:'Times New Roman','Georgia','Noto Serif Bengali','Noto Sans Bengali','Hind Siliguri',serif;
       overflow:hidden;
       position:relative;
     ">
@@ -264,8 +264,8 @@ function buildSlipHtml(
                   line-height:1.38;
                   color:#4B5563;
                   margin-top:${mm(0.55)}px;
-                  font-family:'Inter','Hind Siliguri','Noto Sans Bengali',sans-serif;
-                  font-variant-numeric:tabular-nums;
+                  font-family:'Times New Roman','Georgia','Noto Serif Bengali','Noto Sans Bengali','Hind Siliguri',serif;
+                  font-variant-numeric:tabular-nums lining-nums;
                   white-space:normal;
                   overflow-wrap:break-word;
                   overflow:visible;
@@ -302,7 +302,7 @@ function buildSlipHtml(
             overflow:visible;
           ">
             <span style="color:#374151;font-weight:500;white-space:nowrap;overflow:visible;">${r.label}:</span>
-            <span style="color:#111827;font-weight:${r.bold ? 700 : 600};font-family:'Inter','Hind Siliguri','Noto Sans Bengali',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:visible;">${escapeHtml(r.value)}</span>
+            <span style="color:#111827;font-weight:${r.bold ? 700 : 600};font-family:'Times New Roman','Georgia','Noto Serif Bengali','Noto Sans Bengali','Hind Siliguri',serif;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;overflow:visible;">${escapeHtml(r.value)}</span>
           </div>`
           )
           .join('')}
@@ -326,7 +326,7 @@ function buildSlipHtml(
         overflow:visible;
       ">
         <span style="font-size:${pt(8.2)}px;font-weight:700;color:#111827;line-height:1.35;white-space:nowrap;overflow:visible;">পাওনা টাকা:</span>
-        <span style="font-size:${netValueFontPx}px;font-weight:700;color:#111827;line-height:1.35;font-family:'Inter','Hind Siliguri','Noto Sans Bengali',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:visible;">${escapeHtml(payableFormatted)}</span>
+        <span style="font-size:${netValueFontPx}px;font-weight:700;color:#111827;line-height:1.35;font-family:'Times New Roman','Georgia','Noto Serif Bengali','Noto Sans Bengali','Hind Siliguri',serif;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;overflow:visible;">${escapeHtml(payableFormatted)}</span>
       </div>
     </div>
   `;
@@ -471,7 +471,7 @@ export async function exportSalarySlipsToA4Pdf(opts: SalarySlipPdfOptions): Prom
           row-gap:${gapY.toFixed(2)}px;
           justify-content:center;
           align-content:center;
-          font-family:'Hind Siliguri','Noto Sans Bengali','Inter',sans-serif;
+          font-family:'Times New Roman','Georgia','Noto Serif Bengali','Noto Sans Bengali','Hind Siliguri',serif;
         ">
           ${cardsHtml}
         </div>

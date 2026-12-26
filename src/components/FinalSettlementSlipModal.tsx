@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Printer, CheckCircle, Clock, FileText } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { employeeService } from '../services/firebaseServices.ts';
 import { formatTaka, getMonthLabel } from '../utils/formatters.ts';
 import { getDhakaTodayYMD } from '../shared/dhakaCalendar.ts';
@@ -22,6 +23,7 @@ export const FinalSettlementSlipModal: React.FC<FinalSettlementSlipModalProps> =
   showToast,
 }) => {
   const { apiFetch } = useAuth();
+  const { language } = useLanguage();
   const [profileData, setProfileData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [settling, setSettling] = useState(false);
@@ -226,7 +228,7 @@ export const FinalSettlementSlipModal: React.FC<FinalSettlementSlipModalProps> =
                     <span>চূড়ান্ত বেতন হিসাব বিবরণী (Final Salary Breakdown)</span>
                     {calc && (
                       <span className="text-[11px] font-normal text-[#57534E] font-mono-num">
-                        মাস: {getMonthLabel(calc.month)} {calc.year}
+                        মাস: {getMonthLabel(calc.month, language)} {calc.year}
                       </span>
                     )}
                   </div>

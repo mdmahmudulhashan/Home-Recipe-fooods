@@ -26,7 +26,7 @@ export default defineConfig(() => {
           short_name: 'HR',
           description:
             'হোম রেসিপি ফুডস্ (চট্টগ্রাম, বাংলাদেশ)-এর জন্য পূর্ণাঙ্গ এইচআর, উপস্থিতি, সেলারি শিট ও আইডি কার্ড ব্যবস্থাপনা সিস্টেম।',
-          lang: 'bn',
+          lang: 'en',
           theme_color: '#14532D',
           background_color: '#FAF9F6',
           display: 'standalone',
@@ -58,7 +58,7 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
           cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, Mail, LogIn, ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { authService } from '../services/firebaseServices.ts';
 import { SUPER_ADMIN_EMAIL } from '../services/standaloneFirestoreEngine.ts';
 
@@ -8,6 +9,7 @@ type AuthScreenMode = 'login' | 'forgot' | 'super_admin_setup';
 
 export const LoginView: React.FC = () => {
   const { loginWithCredentials, setupSuperAdminFirstTime } = useAuth();
+  const { t } = useLanguage();
   const [mode, setMode] = useState<AuthScreenMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,15 +42,15 @@ export const LoginView: React.FC = () => {
         setSuccessMsg(res.message);
       } else if (mode === 'super_admin_setup') {
         if (password.trim().length < 6) {
-          throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+          throw new Error(t.auth.passwordMinLength);
         }
         if (password !== confirmPassword) {
-          throw new Error('পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।');
+          throw new Error(t.auth.passwordMismatch);
         }
         await setupSuperAdminFirstTime(email, password);
       }
     } catch (err: any) {
-      setError(err?.message || 'অনুরোধ সম্পন্ন করা যায়নি।');
+      setError(err?.message || t.auth.requestFailed);
     } finally {
       setLoading(false);
     }
@@ -64,9 +66,9 @@ export const LoginView: React.FC = () => {
               HR
             </div>
             <div>
-              <h1 className="text-xl font-bold tracking-tight">হোম রেসিপি ফুডস্</h1>
+              <h1 className="text-xl font-bold tracking-tight">{t.brand.name}</h1>
               <p className="text-xs text-emerald-100/85 mt-0.5">
-                চট্টগ্রাম, বাংলাদেশ · এইচআর ও পেরোল সিস্টেম
+                {t.brand.fullSubtitle}
               </p>
             </div>
           </div>
@@ -76,15 +78,14 @@ export const LoginView: React.FC = () => {
         <form onSubmit={handleSubmit} className="p-7 space-y-5">
           <div>
             <h2 className="text-lg font-bold text-[#1C1917]">
-              {mode === 'login' && 'লগইন করুন'}
-              {mode === 'forgot' && 'পাসওয়ার্ড রিসেট'}
-              {mode === 'super_admin_setup' && 'সুপার অ্যাডমিন সেটআপ'}
+              {mode === 'login' && t.auth.loginTitle}
+              {mode === 'forgot' && t.auth.forgotTitle}
+              {mode === 'super_admin_setup' && t.auth.setupTitle}
             </h2>
             {mode !== 'login' && (
               <p className="text-xs text-[#57534E] mt-0.5">
-                {mode === 'forgot' && 'আপনার অনুমোদিত ইমেইলে রিসেট লিংক পাঠানো হবে'}
-                {mode === 'super_admin_setup' &&
-                  'প্রথমবার সুপার অ্যাডমিন অ্যাকাউন্টের পাসওয়ার্ড নির্ধারণ করুন'}
+                {mode === 'forgot' && t.auth.forgotSubtitle}
+                {mode === 'super_admin_setup' && t.auth.setupSubtitle}
               </p>
             )}
           </div>
@@ -103,7 +104,7 @@ export const LoginView: React.FC = () => {
 
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[#1C1917]">
-              ইমেইল (Email)
+              {t.auth.emailLabel}
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-[#57534E] absolute left-3.5 top-3" />
@@ -113,7 +114,7 @@ export const LoginView: React.FC = () => {
                 readOnly={mode === 'super_admin_setup'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="আপনার ইমেইল লিখুন"
+                placeholder={t.auth.emailPlaceholder}
                 className={`w-full pl-10 pr-4 py-2.5 text-sm border border-[#D6D3D1] rounded-lg text-[#1C1917] ${
                   mode === 'super_admin_setup' ? 'bg-[#FAF9F6] text-[#57534E]' : 'bg-white'
                 }`}
@@ -125,7 +126,7 @@ export const LoginView: React.FC = () => {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-semibold text-[#1C1917]">
-                  পাসওয়ার্ড (Password)
+                  {t.auth.passwordLabel}
                 </label>
                 {mode === 'login' && (
                   <button
@@ -133,7 +134,7 @@ export const LoginView: React.FC = () => {
                     onClick={() => switchMode('forgot')}
                     className="text-xs font-medium text-[#14532D] hover:underline"
                   >
-                    পাসওয়ার্ড ভুলে গেছেন?
+                    {t.auth.forgotPasswordLink}
                   </button>
                 )}
               </div>
@@ -155,7 +156,7 @@ export const LoginView: React.FC = () => {
           {mode === 'super_admin_setup' && (
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-[#1C1917]">
-                পাসওয়ার্ড নিশ্চিত করুন (Confirm Password)
+                {t.auth.confirmPasswordLabel}
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-[#57534E] absolute left-3.5 top-3" />
@@ -182,12 +183,12 @@ export const LoginView: React.FC = () => {
             {mode === 'super_admin_setup' && <ShieldCheck className="w-4 h-4" />}
             <span>
               {loading
-                ? 'যাচাই করা হচ্ছে...'
+                ? t.auth.verifying
                 : mode === 'login'
-                ? 'লগইন করুন'
+                ? t.auth.loginButton
                 : mode === 'forgot'
-                ? 'রিসেট লিংক পাঠান'
-                : 'সুপার অ্যাডমিন অ্যাকাউন্ট তৈরি করুন'}
+                ? t.auth.sendResetButton
+                : t.auth.createSuperAdminButton}
             </span>
           </button>
 
@@ -199,7 +200,7 @@ export const LoginView: React.FC = () => {
                 className="text-xs font-medium text-[#57534E] hover:text-[#1C1917] flex items-center justify-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>লগইনে ফিরে যান</span>
+                <span>{t.auth.backToLogin}</span>
               </button>
               {mode === 'forgot' && (
                 <button
@@ -207,7 +208,7 @@ export const LoginView: React.FC = () => {
                   onClick={() => switchMode('super_admin_setup')}
                   className="text-[11px] font-medium text-[#14532D] hover:underline text-center"
                 >
-                  সুপার অ্যাডমিন অ্যাকাউন্ট প্রথমবার সেটআপ করুন
+                  {t.auth.firstTimeSetupLink}
                 </button>
               )}
             </div>
@@ -217,4 +218,3 @@ export const LoginView: React.FC = () => {
     </div>
   );
 };
-

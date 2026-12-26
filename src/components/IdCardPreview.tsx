@@ -226,7 +226,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
     transformOrigin: 'top left',
     boxShadow: 'none',
     outline: 'none',
-    fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+    fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
   };
 
   const backCardStyle: React.CSSProperties = rotateBack180
@@ -412,10 +412,10 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
         <div className="px-5 text-center shrink-0">
           {primaryName && (
             <h2
-              className="font-bold leading-[1.18] tracking-tight break-words"
+              className="font-bold leading-[1.22] break-words"
               style={{
                 fontSize: `${nameFontSize}px`,
-                fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+                fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
                 color: CHARCOAL,
               }}
             >
@@ -441,7 +441,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                 className="text-[11px] font-medium leading-tight truncate max-w-[205px]"
                 style={{
                   color: CHARCOAL,
-                  fontFamily: '"Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif',
+                  fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
                 }}
               >
                 {employeeDesignation}
@@ -459,20 +459,20 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
           className="mt-2.5 ml-[54px] mr-[36px] space-y-[3.5px] text-[10.2px] leading-[1.28]"
           style={{
             color: CHARCOAL,
-            fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+            fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
           }}
         >
           <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
             <span
               className="font-medium"
-              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
             >
               ID
             </span>
             <span className="text-center font-semibold">:</span>
             <span
               className="text-right font-semibold tabular-nums truncate"
-              style={{ fontFamily: '"Inter", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif', fontVariantNumeric: 'tabular-nums lining-nums' }}
             >
               {employeeCode}
             </span>
@@ -481,14 +481,14 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
           <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
             <span
               className="font-medium whitespace-nowrap"
-              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
             >
               Blood Group
             </span>
             <span className="text-center font-semibold">:</span>
             <span
               className="text-right font-semibold truncate"
-              style={{ fontFamily: '"Inter", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
             >
               {employeeBlood}
             </span>
@@ -497,14 +497,14 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
           <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
             <span
               className="font-medium"
-              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
             >
               Phone
             </span>
             <span className="text-center font-semibold">:</span>
             <span
               className="text-right font-medium tabular-nums truncate"
-              style={{ fontFamily: '"Inter", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif', fontVariantNumeric: 'tabular-nums lining-nums' }}
             >
               {employeePhone}
             </span>
@@ -513,14 +513,14 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
           <div className="grid grid-cols-[68px_10px_1fr] items-baseline min-h-[13px]">
             <span
               className="font-medium"
-              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
             >
               Email
             </span>
             <span className="text-center font-semibold">:</span>
             <span
               className="text-right font-medium truncate"
-              style={{ fontFamily: '"Inter", sans-serif', fontSize: '9.5px' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif', fontSize: '9.5px' }}
             >
               {employeeEmail}
             </span>
@@ -529,7 +529,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
           <div className="grid grid-cols-[68px_10px_1fr] items-start min-h-[13px]">
             <span
               className="font-medium"
-              style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+              style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
             >
               Address
             </span>
@@ -600,7 +600,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
               style={{
                 border: `1.6px solid ${ORANGE}`,
                 color: CHARCOAL,
-                fontFamily: '"Inter", "Hind Siliguri", sans-serif',
+                fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
               }}
             >
               Terms And Conditions
@@ -615,7 +615,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                 <div
                   className="flex-1 min-w-0"
                   style={{
-                    fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+                    fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
                   }}
                 >
                   <div
@@ -637,10 +637,10 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             ))}
           </ul>
 
-          {/* Issue / Expire Dates & Company Logo + Authorized Signature (left, below logo) in safe white area */}
-          <div className="mt-[8px] flex items-start justify-between gap-2 pl-[4px]">
-            {/* Left: Company Logo + Authorized Signature directly underneath in clean white space */}
-            <div className="w-[112px] pt-[2px] shrink-0 flex flex-col items-center">
+          {/* Issue / Expire Dates (Side-by-side Boxes) & Company Logo + Enlarged Authorized Signature (left, below logo) */}
+          <div className="mt-[6px] flex items-start justify-between gap-[6px] pl-[2px]">
+            {/* Left: Company Logo + Enlarged Authorized Signature directly underneath in clean white space */}
+            <div className="w-[114px] pt-[1px] shrink-0 flex flex-col items-center">
               <div className="flex items-center justify-center w-full">
                 <HomeRecipeLogo
                   size="sm"
@@ -650,18 +650,18 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
               </div>
 
               {currentSettings.signatureVisibility !== false && (
-                <div className="mt-[10px] w-full text-center">
-                  <div className="h-[24px] flex items-end justify-center pb-[2px]">
+                <div className="mt-[6px] w-full text-center">
+                  <div className="h-[34px] flex items-end justify-center pb-[2px]">
                     {currentSettings.authorizedSignatureUrl ? (
                       <img
                         src={currentSettings.authorizedSignatureUrl}
                         alt="Authorized Signature"
                         referrerPolicy="no-referrer"
-                        className="max-h-[22px] max-w-[100px] object-contain block mx-auto"
+                        className="max-h-[32px] max-w-[110px] w-auto h-auto object-contain block mx-auto"
                       />
                     ) : (
                       <div
-                        className="text-[9px] font-serif italic font-semibold leading-none truncate max-w-full"
+                        className="text-[11px] font-serif italic font-semibold leading-none truncate max-w-full"
                         style={{ color: CHARCOAL }}
                       >
                         {currentSettings.authorizedPersonName || 'Authorized'}
@@ -670,23 +670,23 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                   </div>
                   <div
                     className="w-full mb-[2px]"
-                    style={{ borderTop: `0.9px solid ${CHARCOAL}` }}
+                    style={{ borderTop: `1px solid ${CHARCOAL}` }}
                   />
                   {currentSettings.authorizedPersonName && (
                     <div
-                      className="text-[7px] font-semibold leading-[1.2] truncate"
+                      className="text-[7.5px] font-semibold leading-[1.2] truncate"
                       style={{
                         color: CHARCOAL,
-                        fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+                        fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
                       }}
                     >
                       {currentSettings.authorizedPersonName}
                     </div>
                   )}
                   <div
-                    className="text-[6px] leading-[1.2] truncate text-[#4B4D52]"
+                    className="text-[6.4px] leading-[1.2] truncate text-[#4B4D52]"
                     style={{
-                      fontFamily: '"Inter", "Hind Siliguri", "Noto Sans Bengali", sans-serif',
+                      fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
                     }}
                   >
                     {currentSettings.authorizedPersonDesignation || 'Authorized Signature'}
@@ -695,30 +695,59 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
               )}
             </div>
 
-            {/* Right-center: Issue/Expire Dates (unchanged position) */}
-            <div className="flex-1 min-w-0 pr-[28px] pt-[4px]">
-              {(issueDateFormatted || expireDateFormatted) && (
+            {/* Right: Side-by-side Equal-Height Issue Date & Expiry Date Boxes */}
+            <div className="w-[126px] shrink-0 pt-[2px]">
+              <div className="grid grid-cols-2 gap-[4px]">
                 <div
-                  className="text-[9px] leading-[1.45] tabular-nums"
+                  className="bg-white rounded-[4px] px-[4px] py-[5px] text-center flex flex-col justify-center min-h-[36px]"
                   style={{
-                    color: CHARCOAL,
-                    fontFamily: '"Inter", "Hind Siliguri", sans-serif',
+                    border: '1px solid #D6D3D1',
+                    borderTop: `2px solid ${ORANGE}`,
                   }}
                 >
-                  {issueDateFormatted && (
-                    <div>
-                      <span className="font-medium">Issue Date</span>{' '}
-                      <span className="font-semibold ml-1">{issueDateFormatted}</span>
-                    </div>
-                  )}
-                  {expireDateFormatted && (
-                    <div>
-                      <span className="font-medium">Expire Date</span>{' '}
-                      <span className="font-semibold ml-1">{expireDateFormatted}</span>
-                    </div>
-                  )}
+                  <span
+                    className="text-[6.3px] font-semibold uppercase tracking-[0.03em] leading-none text-[#57534E]"
+                    style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
+                  >
+                    Issue Date
+                  </span>
+                  <span
+                    className="text-[8.6px] font-bold tabular-nums leading-tight mt-[3px] min-h-[10px]"
+                    style={{
+                      color: CHARCOAL,
+                      fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
+                      fontVariantNumeric: 'tabular-nums lining-nums',
+                    }}
+                  >
+                    {issueDateFormatted || ''}
+                  </span>
                 </div>
-              )}
+
+                <div
+                  className="bg-white rounded-[4px] px-[4px] py-[5px] text-center flex flex-col justify-center min-h-[36px]"
+                  style={{
+                    border: '1px solid #D6D3D1',
+                    borderTop: `2px solid ${ORANGE}`,
+                  }}
+                >
+                  <span
+                    className="text-[6.3px] font-semibold uppercase tracking-[0.03em] leading-none text-[#57534E]"
+                    style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
+                  >
+                    Expiry Date
+                  </span>
+                  <span
+                    className="text-[8.6px] font-bold tabular-nums leading-tight mt-[3px] min-h-[10px]"
+                    style={{
+                      color: CHARCOAL,
+                      fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
+                      fontVariantNumeric: 'tabular-nums lining-nums',
+                    }}
+                  >
+                    {expireDateFormatted || ''}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -732,7 +761,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
               style={{
                 border: '1.6px solid #FFFFFF',
                 backgroundColor: CHARCOAL,
-                fontFamily: '"Inter", "Hind Siliguri", sans-serif',
+                fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
               }}
             >
               Information
@@ -747,7 +776,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                   <Send className="w-[11px] h-[11px] shrink-0" style={{ color: ORANGE }} />
                   <span
                     className="truncate"
-                    style={{ fontFamily: '"Inter", sans-serif' }}
+                    style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
                   >
                     {companyEmail}
                   </span>
@@ -759,7 +788,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                   <Phone className="w-[11px] h-[11px] shrink-0" style={{ color: ORANGE }} />
                   <span
                     className="tabular-nums truncate"
-                    style={{ fontFamily: '"Inter", sans-serif' }}
+                    style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif', fontVariantNumeric: 'tabular-nums lining-nums' }}
                   >
                     {companyPhone}
                   </span>
@@ -771,7 +800,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                   <FacebookBadgeIcon />
                   <span
                     className="uppercase tracking-[0.02em] truncate text-[8.3px]"
-                    style={{ fontFamily: '"Inter", sans-serif' }}
+                    style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
                   >
                     {companySocial}
                   </span>
@@ -786,7 +815,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                   />
                   <span
                     className="leading-[1.24] line-clamp-2 break-words text-[8.1px]"
-                    style={{ fontFamily: '"Inter", "Hind Siliguri", sans-serif' }}
+                    style={{ fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif' }}
                   >
                     {officeAddress}
                   </span>
@@ -824,7 +853,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             boxSizing: 'border-box',
             boxShadow: 'none',
             outline: 'none',
-            fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+            fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
           },
           undefined
         ),
@@ -845,7 +874,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             boxSizing: 'border-box',
             boxShadow: 'none',
             outline: 'none',
-            fontFamily: '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+            fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
           },
           undefined
         ),
@@ -857,15 +886,26 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
   };
 
   if (side === 'front') {
-    return <div className={`inline-block ${className}`}>{renderFrontSide()}</div>;
+    return (
+      <div data-no-translate="true" className={`inline-block ${className}`}>
+        {renderFrontSide()}
+      </div>
+    );
   }
 
   if (side === 'back') {
-    return <div className={`inline-block ${className}`}>{renderBackSide()}</div>;
+    return (
+      <div data-no-translate="true" className={`inline-block ${className}`}>
+        {renderBackSide()}
+      </div>
+    );
   }
 
   return (
-    <div className={`flex flex-wrap items-center justify-center gap-6 ${className}`}>
+    <div
+      data-no-translate="true"
+      className={`flex flex-wrap items-center justify-center gap-6 ${className}`}
+    >
       <div className="flex flex-col items-center gap-2">
         <span className="text-[11px] font-semibold text-[#57534E] tracking-wide">
           সামনের অংশ (Front)

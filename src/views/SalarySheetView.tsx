@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 import { BENGALI_MONTHS, getMonthLabel } from '../utils/formatters.ts';
 import {
@@ -39,6 +40,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
   showToast,
 }) => {
   const { apiFetch, user } = useAuth();
+  const { language } = useLanguage();
   const canFinalize = hasPermission(user, 'salary_finalize', 'finalize');
   const canPrint = hasPermission(user, 'salary_sheet', 'print');
   const canExportPdf = hasPermission(user, 'salary_sheet', 'pdf_export');
@@ -984,14 +986,14 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
             {sheetData?.companyAddress || 'চট্টগ্রাম, বাংলাদেশ'}
           </p>
           <div className="mt-2 inline-block px-4 py-1 border border-[#1C1917] rounded text-xs font-semibold text-[#1C1917] print-sheet-badge">
-            মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month)} {year} · বিভাগ:{' '}
+            মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month, language)} {year} · বিভাগ:{' '}
             {isSyncedWithSelection ? sheetData?.departmentName || 'সকল বিভাগ' : 'সকল বিভাগ'}
           </div>
         </div>
 
         {loading || !isSyncedWithSelection ? (
           <div className="py-12 text-center text-sm text-[#57534E]">
-            {getMonthLabel(month)} {year}-এর সেলারি শিট প্রস্তুত করা হচ্ছে...
+            {getMonthLabel(month, language)} {year}-এর সেলারি শিট প্রস্তুত করা হচ্ছে...
           </div>
         ) : rows.length === 0 ? (
           <div className="py-12 text-center text-sm text-[#57534E]">
@@ -1059,7 +1061,7 @@ export const SalarySheetView: React.FC<SalarySheetViewProps> = ({
                     {sheetData?.companyAddress || 'চট্টগ্রাম, বাংলাদেশ'}
                   </p>
                   <div className="inline-block mt-1.5 px-3.5 py-0.5 border border-[#1C1917] rounded text-xs font-semibold text-[#1C1917]">
-                    মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month)} {year} · বিভাগ:{' '}
+                    মাসিক বেতন শিট (Salary Sheet) — {getMonthLabel(month, language)} {year} · বিভাগ:{' '}
                     {sheetData?.departmentName || 'সকল বিভাগ'}
                   </div>
                 </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -14,15 +15,21 @@ interface ConfirmDialogProps {
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   open,
-  title = 'নিশ্চিতকরণ বার্তা',
-  message = 'আপনি কি নিশ্চিতভাবে এই তথ্যটি মুছে ফেলতে চান?',
-  confirmLabel = 'হ্যাঁ, মুছে ফেলুন',
-  cancelLabel = 'বাতিল করুন',
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
   onConfirm,
   onCancel,
   loading = false,
 }) => {
+  const { language, t } = useLanguage();
   if (!open) return null;
+
+  const resolvedTitle = title || (language === 'en' ? 'Confirmation' : 'নিশ্চিতকরণ বার্তা');
+  const resolvedConfirm = confirmLabel || (language === 'en' ? 'Yes, Delete' : 'হ্যাঁ, মুছে ফেলুন');
+  const resolvedCancel = cancelLabel || t.common.cancel;
+  const processingLabel = language === 'en' ? 'Processing...' : 'প্রক্রিয়াধীন...';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/40 p-4">
@@ -33,7 +40,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-[#1C1917]">{title}</h3>
+              <h3 className="text-base font-semibold text-[#1C1917]">{resolvedTitle}</h3>
               <p className="text-sm text-[#57534E] mt-1">{message}</p>
             </div>
           </div>
@@ -52,7 +59,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             disabled={loading}
             className="px-4 py-2 text-sm font-medium text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#E5E7EB] rounded-lg transition-colors whitespace-nowrap"
           >
-            {cancelLabel}
+            {resolvedCancel}
           </button>
           <button
             type="button"
@@ -60,7 +67,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             disabled={loading}
             className="px-4 py-2 text-sm font-medium text-white bg-[#B91C1C] hover:bg-[#991B1B] rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
           >
-            {loading ? 'প্রক্রিয়াধীন...' : confirmLabel}
+            {loading ? processingLabel : resolvedConfirm}
           </button>
         </div>
       </div>

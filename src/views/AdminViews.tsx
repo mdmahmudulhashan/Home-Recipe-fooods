@@ -17,8 +17,10 @@ import {
   Square,
   Power,
   Search,
+  Globe,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { getRoleLabel } from '../utils/formatters.ts';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import {
@@ -61,6 +63,7 @@ interface AdminViewProps {
 // ============================================================================
 export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => {
   const { apiFetch, user: currentUser } = useAuth();
+  const { language } = useLanguage();
   const [usersList, setUsersList] = useState<any[]>([]);
   const [departmentsList, setDepartmentsList] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -465,7 +468,7 @@ export const UsersPermissionView: React.FC<AdminViewProps> = ({ showToast }) => 
                           {u.email}
                         </td>
                         <td className="py-3.5 px-5 text-xs font-semibold text-[#1C1917]">
-                          {getRoleLabel(u.role)}
+                          {getRoleLabel(u.role, language)}
                         </td>
                         <td className="py-3.5 px-5 text-xs text-[#57534E]">
                           {u.role === 'MANAGER'
@@ -1137,6 +1140,7 @@ export const ActivityLogsView: React.FC<AdminViewProps> = ({ showToast }) => {
 // ============================================================================
 export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
   const { apiFetch, user } = useAuth();
+  const { language, setLanguage, t } = useLanguage();
   const canViewCompanySettings =
     hasPermission(user, 'settings', 'view') || hasPermission(user, 'settings', 'edit');
   const canEditCompanySettings = hasPermission(user, 'settings', 'edit');
@@ -1250,6 +1254,63 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
   return (
     <div className="space-y-6">
+      {/* User-wise Language Preference Switcher */}
+      <div className="bg-white border border-[#E5E7EB] rounded-lg p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#14532D] shrink-0">
+              <Globe className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-[#1C1917]">
+                {t.settings.languageTitle}
+              </h3>
+              <p className="text-xs text-[#57534E] mt-0.5">
+                {t.settings.languageSubtitle}
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="inline-flex items-center bg-[#F5F4EF] border border-[#E5E7EB] p-1 rounded-lg text-xs font-semibold shrink-0 self-start sm:self-auto"
+            role="group"
+            aria-label={t.settings.languageTitle}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setLanguage('en');
+                showToast(t.settings.languageChangedEn, 'success');
+              }}
+              className={`px-4 py-2 rounded-md transition-colors cursor-pointer ${
+                language === 'en'
+                  ? 'bg-[#14532D] text-white'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
+              }`}
+            >
+              {t.settings.languageEnglish}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLanguage('bn');
+                showToast(t.settings.languageChangedBn, 'success');
+              }}
+              className={`px-4 py-2 rounded-md transition-colors cursor-pointer ${
+                language === 'bn'
+                  ? 'bg-[#14532D] text-white'
+                  : 'text-[#57534E] hover:text-[#1C1917]'
+              }`}
+            >
+              {t.settings.languageBangla}
+            </button>
+          </div>
+        </div>
+        <p className="text-[11px] text-[#78716C] mt-3 pt-3 border-t border-[#E5E7EB]">
+          {t.settings.languageSavedNote}
+        </p>
+      </div>
+
       <PWAInstallButton variant="settings" />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Password Change Card */}
@@ -1257,15 +1318,15 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
         <div className="flex items-center gap-2 pb-4 border-b border-[#E5E7EB]">
           <KeyRound className="w-5 h-5 text-[#14532D]" />
           <div>
-            <h3 className="text-base font-bold text-[#1C1917]">পাসওয়ার্ড পরিবর্তন করুন</h3>
-            <p className="text-xs text-[#57534E]">আপনার অ্যাকাউন্টের নিরাপত্তা নিশ্চিত করুন</p>
+            <h3 className="text-base font-bold text-[#1C1917]">{t.settings.passwordTitle}</h3>
+            <p className="text-xs text-[#57534E]">{t.settings.passwordSubtitle}</p>
           </div>
         </div>
 
         <form onSubmit={handlePasswordChange} className="space-y-4 mt-5 text-xs">
           <div>
             <label className="block font-semibold text-[#1C1917] mb-1">
-              বর্তমান পাসওয়ার্ড (Current Password) *
+              {t.settings.currentPassword}
             </label>
             <input
               type="password"
@@ -1278,7 +1339,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
           <div>
             <label className="block font-semibold text-[#1C1917] mb-1">
-              নতুন পাসওয়ার্ড (New Password) *
+              {t.settings.newPassword}
             </label>
             <input
               type="password"
@@ -1292,7 +1353,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
           <div>
             <label className="block font-semibold text-[#1C1917] mb-1">
-              নতুন পাসওয়ার্ড নিশ্চিত করুন (Confirm New Password) *
+              {t.settings.confirmNewPassword}
             </label>
             <input
               type="password"
@@ -1309,7 +1370,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
             disabled={changingPass}
             className="px-5 py-2.5 bg-[#14532D] hover:bg-[#0F3F22] text-white font-semibold rounded-lg transition-colors"
           >
-            {changingPass ? 'পরিবর্তন হচ্ছে...' : 'পাসওয়ার্ড আপডেট করুন'}
+            {changingPass ? t.settings.updatingPassword : t.settings.updatePassword}
           </button>
         </form>
       </div>
@@ -1321,12 +1382,12 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
             <Shield className="w-5 h-5 text-[#14532D]" />
             <div>
               <h3 className="text-base font-bold text-[#1C1917]">
-                প্রতিষ্ঠান ও বেতন ক্যালকুলেশন সেটিংস
+                {t.settings.companyTitle}
               </h3>
               <p className="text-xs text-[#57534E]">
                 {canEditCompanySettings
-                  ? 'সেলারি শিট এবং প্রিন্ট হেডারের জন্য প্রতিষ্ঠানের তথ্য'
-                  : 'আপনার শুধুমাত্র দেখার অনুমতি রয়েছে'}
+                  ? t.settings.companySubtitleEdit
+                  : t.settings.companySubtitleView}
               </p>
             </div>
           </div>
@@ -1336,7 +1397,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
             {canEditCompanySettings && canManageCompanyLogo && (
               <div className="p-4 bg-[#FAF9F6] border border-[#E5E7EB] rounded-lg space-y-2">
                 <OptimizedImageUploader
-                  label="কোম্পানি লোগো (Company Logo — সর্বোচ্চ ২০ MB)"
+                  label={t.settings.companyLogoLabel}
                   category="COMPANY_LOGO"
                   storageFolder="company-assets"
                   customFileName="company_logo"
@@ -1370,7 +1431,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
             <div>
               <label className="block font-semibold text-[#1C1917] mb-1">
-                প্রতিষ্ঠানের নাম (Company Name)
+                {t.settings.companyName}
               </label>
               <input
                 type="text"
@@ -1384,7 +1445,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
             <div>
               <label className="block font-semibold text-[#1C1917] mb-1">
-                প্রতিষ্ঠানের ঠিকানা (Company Address)
+                {t.settings.companyAddress}
               </label>
               <input
                 type="text"
@@ -1398,7 +1459,9 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-[#1C1917] mb-1">ফোন নম্বর</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  {t.settings.phoneNumber}
+                </label>
                 <input
                   type="text"
                   disabled={!canEditCompanySettings}
@@ -1408,7 +1471,9 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-[#1C1917] mb-1">Email</label>
+                <label className="block font-semibold text-[#1C1917] mb-1">
+                  {t.settings.email}
+                </label>
                 <input
                   type="email"
                   disabled={!canEditCompanySettings}
@@ -1422,7 +1487,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-[#1C1917] mb-1">
-                  মাসিক বেতন গণনার আদর্শ দিন (Default 30)
+                  {t.settings.standardMonthDays}
                 </label>
                 <input
                   type="number"
@@ -1444,7 +1509,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
                     className="rounded border-[#D6D3D1] text-[#14532D]"
                   />
                   <span className="font-semibold text-[#1C1917]">
-                    শুক্রবার স্বয়ংক্রিয় ওভারটাইম সক্রিয়
+                    {t.settings.fridayOvertimeEnabled}
                   </span>
                 </label>
               </div>
@@ -1457,7 +1522,7 @@ export const SettingsView: React.FC<AdminViewProps> = ({ showToast }) => {
                 className="px-5 py-2.5 bg-[#1C1917] hover:bg-[#292524] text-white font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
-                <span>{savingSettings ? 'সংরক্ষণ হচ্ছে...' : 'সেটিংস সংরক্ষণ করুন'}</span>
+                <span>{savingSettings ? t.common.saving : t.settings.saveSettings}</span>
               </button>
             )}
           </form>

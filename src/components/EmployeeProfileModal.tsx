@@ -26,6 +26,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 import { hasPermission, hasAnyPermission } from '../shared/permissions.ts';
 import {
   departmentService,
@@ -65,6 +66,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
   onUpdated,
 }) => {
   const { apiFetch, user } = useAuth();
+  const { language } = useLanguage();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [data, setData] = useState<any>(null);
@@ -659,7 +661,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           {emp.branchName ? ` · শাখা: ${emp.branchName}` : ''}
                         </p>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[#57534E] mt-1">
-                          <span>{getEmploymentStatusLabel(emp.employmentStatus)}</span>
+                          <span>{getEmploymentStatusLabel(emp.employmentStatus, language)}</span>
                           <span>·</span>
                           <span>{emp.employmentType}</span>
                           <span>·</span>
@@ -1662,7 +1664,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           {data.leaves.map((lv: any) => (
                             <tr key={lv.id} className="hover:bg-slate-50">
                               <td className="py-2.5 px-4 font-medium">
-                                {getLeaveTypeLabel(lv.leaveType)}
+                                {getLeaveTypeLabel(lv.leaveType, language)}
                               </td>
                               <td className="py-2.5 px-4 font-mono-num">{lv.startDate}</td>
                               <td className="py-2.5 px-4 font-mono-num">{lv.endDate}</td>
@@ -1796,7 +1798,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="text-sm font-bold text-[#1C1917]">
-                            মাসিক বেতন, ক্যালেন্ডার ও শুক্রবার ওভারটাইম হিসাব ({getMonthLabel(calc.month)}{' '}
+                            মাসিক বেতন, ক্যালেন্ডার ও শুক্রবার ওভারটাইম হিসাব ({getMonthLabel(calc.month, language)}{' '}
                             {calc.year})
                           </h4>
                           <span
@@ -2107,7 +2109,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                             {data.salaryHistory.map((sr: any) => (
                               <tr key={sr.id} className="hover:bg-[#FAF9F6]">
                                 <td className="py-2 px-3">
-                                  {getMonthLabel(sr.month)} {sr.year}
+                                  {getMonthLabel(sr.month, language)} {sr.year}
                                 </td>
                                 <td className="py-2 px-3 text-right">{sr.totalDays}</td>
                                 <td className="py-2 px-3 text-right">{sr.fridayOvertimeDays}</td>
@@ -2172,7 +2174,7 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                           {data.historicalPayrollRecords.map((hr: any) => (
                             <tr key={hr.id} className="hover:bg-slate-50">
                               <td className="py-2.5 px-3 font-sans font-medium text-slate-900">
-                                {hr.monthLabel || `${getMonthLabel(hr.month)} ${hr.year}`}
+                                {hr.monthLabel || `${getMonthLabel(hr.month, language)} ${hr.year}`}
                               </td>
                               <td className="py-2.5 px-3 font-sans text-slate-600">
                                 {hr.departmentRawName || emp.departmentName}
