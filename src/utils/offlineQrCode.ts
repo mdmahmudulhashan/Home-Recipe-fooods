@@ -99,12 +99,70 @@ export function formatOfflineQrPayloadJson(payload: OfflineIdCardQrData): string
   return JSON.stringify(payload, null, 2);
 }
 
+export interface OfflineQrVectorMatrix {
+  viewBoxSize: number;
+  moduleCount: number;
+  margin: number;
+  pathData: string;
+}
+
 /**
- * Generates high-resolution DataURL for the offline QR Code.
+ * Synchronously builds a crisp, print-ready vector QR matrix using the exact
+ * existing JSON encoding format (`formatOfflineQrPayloadJson`).
+ * - Merged horizontal filled path runs eliminate anti-aliasing gaps between modules
+ * - Pure #000000 foreground on #FFFFFF background (maximum 21:1 print contrast)
+ * - Default ISO/IEC 18004 4-module white quiet zone (`margin: 4`)
+ * - Zero async race conditions during direct Print or bulk A4 PDF export
+ */
+export function buildOfflineQrVectorMatrix(
+  payload: OfflineIdCardQrData | string,
+  options: {
+    margin?: number;
+    errorCorrectionLevel?: 'L' | 'M' | 'Q' | 'H';
+  } = {}
+): OfflineQrVectorMatrix {
+  const content = typeof payload === 'string' ? payload : formatOfflineQrPayloadJson(payload);
+  const margin = options.margin ?? 4;
+  const errorCorrectionLevel = options.errorCorrectionLevel || 'M';
+
+  const qr = QRCode.create(content, { errorCorrectionLevel });
+  const moduleCount = qr.modules.size;
+  const data = qr.modules.data;
+  const viewBoxSize = moduleCount + margin * 2;
+
+  const segments: string[] = [];
+  for (let row = 0; row < moduleCount; row++) {
+    const rowOffset = row * moduleCount;
+    let col = 0;
+    while (col < moduleCount) {
+      if (data[rowOffset + col]) {
+        let runEnd = col + 1;
+        while (runEnd < moduleCount && data[rowOffset + runEnd]) {
+          runEnd++;
+        }
+        const runLen = runEnd - col;
+        segments.push(`M${col + margin} ${row + margin}h${runLen}v1h-${runLen}Z`);
+        col = runEnd;
+      } else {
+        col++;
+      }
+    }
+  }
+
+  return {
+    viewBoxSize,
+    moduleCount,
+    margin,
+    pathData: segments.join(''),
+  };
+}
+
+/**
+ * Generates ultra-sharp high-resolution DataURL for the offline QR Code.
  * - Background: Pure White (#FFFFFF)
- * - Pattern: Dark Coffee Brown (#38251D)
- * - Margin / Quiet Zone: 2 (ample white quiet zone for error-free scanning)
- * - Width: 260px (crisp rendering, scannable even at small physical card size)
+ * - Pattern: Pure Black (#000000) for maximum print/camera contrast
+ * - Margin / Quiet Zone: 4 (ISO/IEC 18004 standard quiet zone)
+ * - Width: 1024px (zero blur when scaled or printed)
  * - 100% Client-side local JavaScript execution (no internet or server requests)
  */
 export async function generateOfflineQrDataUrl(
@@ -118,11 +176,11 @@ export async function generateOfflineQrDataUrl(
   const content = typeof payload === 'string' ? payload : formatOfflineQrPayloadJson(payload);
 
   return QRCode.toDataURL(content, {
-    width: options.width || 260,
-    margin: options.margin ?? 2,
+    width: options.width || 1024,
+    margin: options.margin ?? 4,
     errorCorrectionLevel: options.errorCorrectionLevel || 'M',
     color: {
-      dark: '#222222', // Deep Charcoal pattern with maximum contrast on pure white
+      dark: '#000000', // Pure Black for maximum print contrast & camera detection
       light: '#FFFFFF', // Pure White quiet zone & background
     },
   });

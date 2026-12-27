@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Phone, MapPin, Send, User } from 'lucide-react';
 import { HomeRecipeLogo } from './HomeRecipeLogo.tsx';
 import {
@@ -8,7 +8,7 @@ import {
 } from '../services/standaloneFirestoreEngine.ts';
 import {
   buildOfflineIdCardData,
-  generateOfflineQrDataUrl,
+  buildOfflineQrVectorMatrix,
   calculateIdCardDates,
 } from '../utils/offlineQrCode.ts';
 
@@ -134,32 +134,23 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
   rotateBack180 = false,
 }) => {
   const currentSettings = settings || DEFAULT_ID_CARD_SETTINGS;
-  const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
 
   const { issueDateFormatted, expireDateFormatted } = useMemo(() => {
     return calculateIdCardDates(employee.joiningDate, currentSettings.validityYears || 5);
   }, [employee.joiningDate, currentSettings.validityYears]);
 
-  // 100% Offline structured JSON QR code — strictly NO external URL or internet link
-  useEffect(() => {
-    let active = true;
-    const payload = buildOfflineIdCardData(employee, currentSettings);
-
-    generateOfflineQrDataUrl(payload, {
-      width: 300,
-      margin: 2,
-      errorCorrectionLevel: 'M',
-    })
-      .then((url) => {
-        if (active) setQrCodeDataUrl(url);
-      })
-      .catch((err) => {
-        console.error('Failed to generate offline QR Code:', err);
+  // 100% Offline structured JSON QR code — synchronous vector SVG (crisp at any print DPI)
+  const qrVector = useMemo(() => {
+    try {
+      const payload = buildOfflineIdCardData(employee, currentSettings);
+      return buildOfflineQrVectorMatrix(payload, {
+        margin: 4,
+        errorCorrectionLevel: 'M',
       });
-
-    return () => {
-      active = false;
-    };
+    } catch (err) {
+      console.error('Failed to generate offline QR Code:', err);
+      return null;
+    }
   }, [
     employee.fullName,
     employee.banglaName,
@@ -759,9 +750,9 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
         </div>
 
         {/* Bottom Dark Charcoal Information Area */}
-        <div className="px-[22px] pb-[20px] pt-[6px]">
-          {/* White-outlined pill heading: Information */}
-          <div className="flex justify-center mb-[11px]">
+        <div className="pl-[20px] pr-[12px] pb-[11px] pt-[6px]">
+          {/* White-outlined pill heading: Information (kept centered on the 320px card) */}
+          <div className="flex justify-center mb-[5px] pr-[8px]">
             <div
               className="px-5 py-[4px] rounded-full text-[12px] font-semibold text-white tracking-[0.03em] leading-none"
               style={{
@@ -774,7 +765,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-end justify-between gap-2.5">
+          <div className="flex items-end justify-between gap-2">
             {/* Left Contact List with Orange Icons */}
             <div className="space-y-[5.5px] flex-1 min-w-0 text-white text-[8.8px] leading-[1.28]">
               {companyEmail && (
@@ -829,16 +820,49 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
               )}
             </div>
 
-            {/* Right: Crisp Offline QR Code in Pure White Square Box */}
-            <div className="bg-white p-[4px] shrink-0 flex items-center justify-center">
-              {qrCodeDataUrl ? (
-                <img
-                  src={qrCodeDataUrl}
-                  alt="Offline Employee Identity QR"
-                  className="w-[54px] h-[54px] block object-contain"
-                />
+            {/* Right: High-Contrast Print-Ready Vector Offline QR Code (98px ≈ 16.5mm, ISO 4-module quiet zone) */}
+            <div
+              className="id-card-qr-box shrink-0 flex items-center justify-center aspect-square w-[98px] h-[98px]"
+              style={{
+                backgroundColor: '#FFFFFF',
+                padding: 0,
+                borderRadius: 0,
+                border: 'none',
+                boxShadow: 'none',
+              }}
+            >
+              {qrVector ? (
+                <svg
+                  viewBox={`0 0 ${qrVector.viewBoxSize} ${qrVector.viewBoxSize}`}
+                  width={98}
+                  height={98}
+                  shapeRendering="crispEdges"
+                  xmlns="http://www.w3.org/2000/svg"
+                  role="img"
+                  aria-label="Offline Employee Identity QR"
+                  className="block w-[98px] h-[98px]"
+                  style={{
+                    display: 'block',
+                    shapeRendering: 'crispEdges',
+                    imageRendering: 'pixelated',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                >
+                  <rect
+                    x={0}
+                    y={0}
+                    width={qrVector.viewBoxSize}
+                    height={qrVector.viewBoxSize}
+                    fill="#FFFFFF"
+                  />
+                  <path
+                    d={qrVector.pathData}
+                    fill="#000000"
+                    shapeRendering="crispEdges"
+                  />
+                </svg>
               ) : (
-                <div className="w-[54px] h-[54px] bg-white flex items-center justify-center text-[7px] text-[#57534E]">
+                <div className="w-full h-full bg-white flex items-center justify-center text-[8px] text-[#57534E]">
                   QR
                 </div>
               )}

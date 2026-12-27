@@ -85,7 +85,7 @@ export async function ensurePrintFontsAndImagesReady(
  */
 export async function captureElementToImageData(element: HTMLElement): Promise<string> {
   const baseOptions = {
-    pixelRatio: 3, // High-resolution 3x DPI for razor-sharp print & PDF text/QR
+    pixelRatio: 4, // High-resolution 4x DPI (~600 DPI on CR80 card) for razor-sharp print & PDF text/QR
     backgroundColor: '#FFFFFF',
     cacheBust: false,
     imagePlaceholder:
@@ -125,6 +125,7 @@ export async function rotateImageDataUrl180(dataUrl: string): Promise<string> {
       }
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = false;
       ctx.translate(canvas.width, canvas.height);
       ctx.rotate(Math.PI);
       ctx.drawImage(img, 0, 0);
@@ -411,6 +412,19 @@ export function injectIdCardPrintStyles(format: 'a4-landscape' | 'cr80'): void {
           break-after: auto !important;
           page-break-after: auto !important;
         }
+        .id-card-qr-box,
+        .id-card-qr-box svg,
+        .id-card-qr-box img {
+          aspect-ratio: 1 / 1 !important;
+          background-color: #FFFFFF !important;
+          shape-rendering: crispEdges !important;
+          image-rendering: pixelated !important;
+          image-rendering: crisp-edges !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+          filter: none !important;
+          opacity: 1 !important;
+        }
       }
     `;
   } else {
@@ -463,6 +477,19 @@ export function injectIdCardPrintStyles(format: 'a4-landscape' | 'cr80'): void {
         .id-card-sheet-a4-landscape:last-child {
           break-after: auto !important;
           page-break-after: auto !important;
+        }
+        .id-card-qr-box,
+        .id-card-qr-box svg,
+        .id-card-qr-box img {
+          aspect-ratio: 1 / 1 !important;
+          background-color: #FFFFFF !important;
+          shape-rendering: crispEdges !important;
+          image-rendering: pixelated !important;
+          image-rendering: crisp-edges !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+          filter: none !important;
+          opacity: 1 !important;
         }
       }
     `;

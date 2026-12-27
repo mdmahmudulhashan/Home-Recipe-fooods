@@ -160,7 +160,7 @@ export const IdCardViews: React.FC<IdCardViewsProps> = ({
     setCopiedJson(false);
     setSimulatorActive(false);
     const payload = buildOfflineIdCardData(emp, idSettings);
-    generateOfflineQrDataUrl(payload, { width: 320, margin: 2 }).then(setInspectQrDataUrl);
+    generateOfflineQrDataUrl(payload, { width: 1024, margin: 4, errorCorrectionLevel: 'M' }).then(setInspectQrDataUrl);
   };
 
 
