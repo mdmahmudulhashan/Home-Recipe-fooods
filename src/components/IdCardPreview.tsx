@@ -650,14 +650,20 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
               </div>
 
               {currentSettings.signatureVisibility !== false && (
-                <div className="mt-[6px] w-full text-center">
-                  <div className="h-[34px] flex items-end justify-center pb-[2px]">
+                <div
+                  className="mt-[5px] w-full bg-white rounded-[4px] px-[6px] pt-[4px] pb-[4px] text-center"
+                  style={{
+                    border: `1px solid rgba(30, 31, 35, 0.55)`,
+                    borderTop: `2px solid ${ORANGE}`,
+                  }}
+                >
+                  <div className="h-[34px] w-full flex items-center justify-center">
                     {currentSettings.authorizedSignatureUrl ? (
                       <img
                         src={currentSettings.authorizedSignatureUrl}
                         alt="Authorized Signature"
                         referrerPolicy="no-referrer"
-                        className="max-h-[32px] max-w-[110px] w-auto h-auto object-contain block mx-auto"
+                        className="max-h-[32px] max-w-[100px] w-auto h-auto object-contain block mx-auto"
                       />
                     ) : (
                       <div
@@ -669,12 +675,12 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                     )}
                   </div>
                   <div
-                    className="w-full mb-[2px]"
-                    style={{ borderTop: `1px solid ${CHARCOAL}` }}
+                    className="w-full mt-[2px] mb-[2px]"
+                    style={{ borderTop: '0.8px solid rgba(30, 31, 35, 0.65)' }}
                   />
                   {currentSettings.authorizedPersonName && (
                     <div
-                      className="text-[7.5px] font-semibold leading-[1.2] truncate"
+                      className="text-[7.2px] font-semibold leading-[1.2] text-center truncate"
                       style={{
                         color: CHARCOAL,
                         fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
@@ -684,7 +690,7 @@ export const IdCardPreview: React.FC<IdCardPreviewProps> = ({
                     </div>
                   )}
                   <div
-                    className="text-[6.4px] leading-[1.2] truncate text-[#4B4D52]"
+                    className="text-[6.1px] leading-[1.2] text-center truncate text-[#4B4D52]"
                     style={{
                       fontFamily: '"Times New Roman", "Georgia", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", serif',
                     }}
