@@ -126,9 +126,41 @@ service cloud.firestore {
       return incoming().diff(existing()).affectedKeys().hasOnly([
         'profilePhotoUrl', 'photoStoragePath', 'photoFileType', 'photoOriginalSize', 'photoCompressedSize',
         'bloodGroup', 'emergencyContact', 'mobile', 'currentAddress', 'permanentAddress',
-        'nid', 'dateOfBirth', 'officialEmployeeNumber', 'hasOfficialEmployeeNumber',
+        'nid', 'dateOfBirth',
         'branchName', 'profileCompletionStatus', 'missingFields', 'updatedBy', 'updatedAt'
       ]);
+    }
+
+    function isCanonicalEmployeeNumber(val) {
+      return val is string && val.matches('^HRF[0-9]{5,}$');
+    }
+
+    function hasSameEmployeeNumbers(prev, next) {
+      return next.employeeId == prev.employeeId &&
+        (('officialEmployeeNumber' in next) ? next.officialEmployeeNumber : '') ==
+          (('officialEmployeeNumber' in prev) ? prev.officialEmployeeNumber : '') &&
+        (('hasOfficialEmployeeNumber' in next) ? next.hasOfficialEmployeeNumber : false) ==
+          (('hasOfficialEmployeeNumber' in prev) ? prev.hasOfficialEmployeeNumber : false) &&
+        (('systemEmployeeId' in next) ? next.systemEmployeeId : '') ==
+          (('systemEmployeeId' in prev) ? prev.systemEmployeeId : '');
+    }
+
+    function isValidEmployeeNumberTransition(employeeDocId) {
+      let prev = existing();
+      let next = incoming();
+      return hasSameEmployeeNumbers(prev, next) || (
+        !isCanonicalEmployeeNumber(prev.employeeId) &&
+        isSuperAdmin() &&
+        isCanonicalEmployeeNumber(next.employeeId) &&
+        ('officialEmployeeNumber' in next) &&
+        next.officialEmployeeNumber == next.employeeId &&
+        ('hasOfficialEmployeeNumber' in next) &&
+        next.hasOfficialEmployeeNumber == true &&
+        (('systemEmployeeId' in next) ? next.systemEmployeeId : '') ==
+          (('systemEmployeeId' in prev) ? prev.systemEmployeeId : '') &&
+        existsAfter(/databases/$(database)/documents/employee_number_registry/$(next.employeeId)) &&
+        getAfter(/databases/$(database)/documents/employee_number_registry/$(next.employeeId)).data.employeeDocId == employeeDocId
+      );
     }
 
     function canMutateUserFields() {
@@ -615,6 +647,46 @@ service cloud.firestore {
         data.timestamp is timestamp;
     }
 
+    function isValidEmployeeNumberRegistry(data) {
+      return data.keys().hasAll([
+          'officialNumber', 'serialNumber', 'employeeDocId', 'employeeName',
+          'previousEmployeeId', 'previousOfficialNumber', 'status',
+          'assignedAt', 'deletedAt', 'createdBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'officialNumber', 'serialNumber', 'employeeDocId', 'employeeName',
+          'previousEmployeeId', 'previousOfficialNumber', 'status',
+          'assignedAt', 'deletedAt', 'createdBy', 'updatedAt'
+        ]) &&
+        isCanonicalEmployeeNumber(data.officialNumber) &&
+        data.serialNumber is int && data.serialNumber >= 100 && data.serialNumber <= 99999999 &&
+        data.employeeDocId is string && data.employeeDocId.size() >= 1 && data.employeeDocId.size() <= 128 &&
+        data.employeeName is string && data.employeeName.size() <= 200 &&
+        data.previousEmployeeId is string && data.previousEmployeeId.size() <= 100 &&
+        data.previousOfficialNumber is string && data.previousOfficialNumber.size() <= 100 &&
+        data.status is string && data.status in ['ACTIVE', 'DELETED', 'INACTIVE'] &&
+        data.assignedAt is timestamp &&
+        (data.deletedAt == null || data.deletedAt is timestamp) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSystemCounter(data) {
+      return data.keys().hasAll([
+          'prefix', 'padLength', 'startNumber', 'lastSerialNumber', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'prefix', 'padLength', 'startNumber', 'lastSerialNumber', 'updatedBy', 'updatedAt', 'migratedAt'
+        ]) &&
+        data.prefix is string && data.prefix == 'HRF' &&
+        data.padLength is int && data.padLength >= 5 && data.padLength <= 10 &&
+        data.startNumber is int && data.startNumber >= 100 && data.startNumber <= 999999 &&
+        data.lastSerialNumber is int && data.lastSerialNumber >= 99 && data.lastSerialNumber <= 99999999 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp &&
+        (!('migratedAt' in data) || data.migratedAt == null || data.migratedAt is timestamp);
+    }
+
     // =========================================================================
     // COLLECTION 1: /users/{userId}
     // Strictly enforces mdmahmudulhashan0@gmail.com as the ONLY SUPER_ADMIN
@@ -722,8 +794,16 @@ service cloud.firestore {
       allow get: if isValidId(employeeDocId);
       allow list: if resource == null || existing().size() >= 0;
       allow create: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
-        hasPerm('employees', 'add');
-      allow update: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) && (
+        hasPerm('employees', 'add') &&
+        isCanonicalEmployeeNumber(incoming().employeeId) &&
+        ('officialEmployeeNumber' in incoming()) &&
+        incoming().officialEmployeeNumber == incoming().employeeId &&
+        ('hasOfficialEmployeeNumber' in incoming()) &&
+        incoming().hasOfficialEmployeeNumber == true &&
+        existsAfter(/databases/$(database)/documents/employee_number_registry/$(incoming().employeeId)) &&
+        getAfter(/databases/$(database)/documents/employee_number_registry/$(incoming().employeeId)).data.employeeDocId == employeeDocId;
+      allow update: if isSignedIn() && isValidId(employeeDocId) && isValidEmployee(incoming()) &&
+        isValidEmployeeNumberTransition(employeeDocId) && (
         hasPerm('employees', 'edit') ||
         hasPerm('employee_profile', 'edit') ||
         hasPerm('salary_management', 'edit') ||
@@ -945,6 +1025,58 @@ service cloud.firestore {
       allow create: if isSignedIn() && (isSuperAdmin() || hasActiveUserDoc()) && isValidId(logId) &&
         isValidPermissionAuditLog(incoming()) && incoming().actorUid == request.auth.uid;
       allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION 20: /employee_number_registry/{officialNumber}
+    // Permanent non-reusable registry for canonical HRF00xxx numbers
+    // =========================================================================
+    match /employee_number_registry/{officialNumber} {
+      allow get: if isSignedIn() && isValidId(officialNumber) &&
+        (isSuperAdmin() || hasPerm('employees', 'view') || hasPerm('employee_profile', 'view') || hasPerm('id_card', 'view'));
+      allow list: if isSignedIn() &&
+        (isSuperAdmin() || hasPerm('employees', 'view') || hasPerm('employee_profile', 'view') || hasPerm('id_card', 'view'));
+      allow create: if isSignedIn() && isValidId(officialNumber) &&
+        isValidEmployeeNumberRegistry(incoming()) &&
+        incoming().officialNumber == officialNumber &&
+        incoming().status == 'ACTIVE' &&
+        incoming().createdBy == request.auth.uid &&
+        (isSuperAdmin() || hasPerm('employees', 'add'));
+      allow update: if isSignedIn() && isValidId(officialNumber) &&
+        isValidEmployeeNumberRegistry(incoming()) &&
+        (isSuperAdmin() || hasPerm('employees', 'delete')) &&
+        existing().status == 'ACTIVE' &&
+        incoming().status in ['DELETED', 'INACTIVE'] &&
+        incoming().officialNumber == existing().officialNumber &&
+        incoming().serialNumber == existing().serialNumber &&
+        incoming().employeeDocId == existing().employeeDocId &&
+        incoming().previousEmployeeId == existing().previousEmployeeId &&
+        incoming().previousOfficialNumber == existing().previousOfficialNumber &&
+        incoming().assignedAt == existing().assignedAt &&
+        incoming().createdBy == existing().createdBy;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION 21: /system_counters/{counterId}
+    // Monotonic atomic serial counters (never decremented or deleted)
+    // =========================================================================
+    match /system_counters/{counterId} {
+      allow get: if isSignedIn() && isValidId(counterId) &&
+        (isSuperAdmin() || hasPerm('employees', 'view') || hasPerm('employees', 'add'));
+      allow list: if isSignedIn() &&
+        (isSuperAdmin() || hasPerm('employees', 'view') || hasPerm('employees', 'add'));
+      allow create: if isSignedIn() && isValidId(counterId) &&
+        isValidSystemCounter(incoming()) &&
+        isSuperAdmin();
+      allow update: if isSignedIn() && isValidId(counterId) &&
+        isValidSystemCounter(incoming()) &&
+        (isSuperAdmin() || hasPerm('employees', 'add')) &&
+        incoming().prefix == existing().prefix &&
+        incoming().padLength == existing().padLength &&
+        incoming().startNumber == existing().startNumber &&
+        incoming().lastSerialNumber > existing().lastSerialNumber;
+      allow delete: if false;
     }
 
     // Connection validation probe path

@@ -24,6 +24,7 @@ import {
   updateDoc,
   deleteDoc,
   writeBatch,
+  runTransaction,
   serverTimestamp,
   query,
   where,
@@ -58,6 +59,22 @@ import {
   BulkImportRequestPayload,
   BulkImportRowOutcome,
 } from '../types/bulkImport.ts';
+import {
+  EMPLOYEE_NUMBER_COUNTER_DOC_ID,
+  EMPLOYEE_NUMBER_REGISTRY_COLLECTION,
+  OFFICIAL_NUMBER_PAD_LENGTH,
+  OFFICIAL_NUMBER_PREFIX,
+  OFFICIAL_NUMBER_START,
+  SYSTEM_COUNTERS_COLLECTION,
+  extractReliableTimestampMs,
+  formatOfficialNumber,
+  getCanonicalEmployeeNumber,
+  isCanonicalOfficialNumber,
+  parseOfficialNumberSerial,
+  type OfficialNumberIntegrityReport,
+  type OfficialNumberMigrationPreview,
+  type OfficialNumberMigrationRow,
+} from '../shared/employeeNumber.ts';
 import {
   PermissionActionMap,
   PermissionModuleKey,
@@ -488,18 +505,27 @@ async function fetchFirestoreEmployees(
       const deptId = Number(data.departmentId || 1);
       const desigId = Number(data.designationId || 1);
       const hasOfficialEmployeeNumber = data.hasOfficialEmployeeNumber !== false;
-      const officialEmployeeNumber =
+      const canonicalFromFields = getCanonicalEmployeeNumber({
+        officialEmployeeNumber: data.officialEmployeeNumber,
+        employeeCode: data.employeeId,
+        employeeId: data.employeeId,
+      });
+      const isCanonical = isCanonicalOfficialNumber(canonicalFromFields);
+      const rawOfficial =
         data.officialEmployeeNumber !== undefined
           ? String(data.officialEmployeeNumber || '')
           : hasOfficialEmployeeNumber
           ? String(data.employeeId || '')
           : '';
+      const unifiedCode = isCanonical ? canonicalFromFields : String(data.employeeId || d.id);
+      const officialEmployeeNumber = isCanonical ? canonicalFromFields : rawOfficial;
       const mapped = {
         id,
         docId: d.id,
-        employeeCode: data.employeeId || d.id,
+        employeeCode: unifiedCode,
+        employeeNumber: unifiedCode,
         officialEmployeeNumber,
-        hasOfficialEmployeeNumber,
+        hasOfficialEmployeeNumber: isCanonical ? true : hasOfficialEmployeeNumber,
         systemEmployeeId: data.systemEmployeeId || d.id,
         fullName: data.name || '',
         photoUrl: data.profilePhotoUrl || '',
@@ -1226,10 +1252,12 @@ export async function handleStandaloneApiRequest(
     );
 
     let targetDoc: any = null;
+    const codeLower = code.toLowerCase();
     for (const d of empsSnap.docs) {
       const data = d.data();
       const empCode = String(data.employeeId || d.id).trim().toLowerCase();
-      if (empCode === code.toLowerCase() || d.id.toLowerCase() === code.toLowerCase()) {
+      const offCode = String(data.officialEmployeeNumber || '').trim().toLowerCase();
+      if (empCode === codeLower || (offCode && offCode === codeLower) || d.id.toLowerCase() === codeLower) {
         targetDoc = { id: d.id, ...data };
         break;
       }
@@ -1261,7 +1289,14 @@ export async function handleStandaloneApiRequest(
       companyName: idSettings.companyName || 'Home Recipe Foods',
       companyLogo: idSettings.companyLogo || '',
       fullName: targetDoc.name,
-      employeeCode: targetDoc.employeeId || targetDoc.id,
+      employeeCode: getCanonicalEmployeeNumber({
+        officialEmployeeNumber: targetDoc.officialEmployeeNumber,
+        employeeCode: targetDoc.employeeId || targetDoc.id,
+      }),
+      officialEmployeeNumber: getCanonicalEmployeeNumber({
+        officialEmployeeNumber: targetDoc.officialEmployeeNumber,
+        employeeCode: targetDoc.employeeId || targetDoc.id,
+      }),
       photoUrl: targetDoc.profilePhotoUrl || '',
       departmentName: deptName,
       designationName: desigName,
@@ -1944,14 +1979,7 @@ export async function handleStandaloneApiRequest(
             updatedBy: currentUser.uid,
             updatedAt: serverTimestamp(),
           };
-          if (
-            (!ex.officialEmployeeNumber && ex.hasOfficialEmployeeNumber === false) &&
-            row.hasOfficialEmployeeNumber &&
-            row.officialEmployeeNumber
-          ) {
-            mergedFields.hasOfficialEmployeeNumber = true;
-            mergedFields.officialEmployeeNumber = row.officialEmployeeNumber;
-          }
+          // Preserve existing employee numbers strictly on merge — never overwrite permanent IDs
           const completeness = computeProfileCompleteness({
             ...mergedFields,
             fullName: mergedFields.name,
@@ -2019,7 +2047,7 @@ export async function handleStandaloneApiRequest(
         continue;
       }
 
-      // CREATE_NEW path — collision-safe numeric & docId generation
+      // CREATE_NEW path — canonical HRF00xxx serial numbers will be assigned atomically inside transaction
       const seqNum = nextNumericSeed++;
       let docId = `emp_${seqNum}`;
       while (usedDocIds.has(docId)) {
@@ -2027,19 +2055,7 @@ export async function handleStandaloneApiRequest(
       }
       usedDocIds.add(docId);
 
-      const hasOfficial = Boolean(row.hasOfficialEmployeeNumber && row.officialEmployeeNumber);
-      const offNum = hasOfficial ? String(row.officialEmployeeNumber).trim() : '';
       const systemEmployeeId = `SYS-${seqNum}`;
-
-      // Keep Firestore employeeId globally unique while separating Official Employee Number
-      let uniqueEmployeeCode = hasOfficial
-        ? `D${departmentId}-NO-${offNum.replace(/[^a-zA-Z0-9]/g, '')}`
-        : systemEmployeeId;
-      if (usedEmpCodes.has(uniqueEmployeeCode.toLowerCase())) {
-        uniqueEmployeeCode = `${uniqueEmployeeCode}-${seqNum}`;
-      }
-      usedEmpCodes.add(uniqueEmployeeCode.toLowerCase());
-
       const baseBasicSalary =
         payload.salaryImportMode === 'PROVISIONAL_REFERENCE'
           ? Math.max(0, Number(row.basicSalary || 0))
@@ -2055,12 +2071,12 @@ export async function handleStandaloneApiRequest(
         nid: row.nid,
         emergencyContact: row.emergencyContact,
         joiningDate: row.joiningDate,
-        hasOfficialEmployeeNumber: hasOfficial,
-        officialEmployeeNumber: offNum,
+        hasOfficialEmployeeNumber: true,
+        officialEmployeeNumber: 'PENDING',
       });
 
       const empPayload = {
-        employeeId: uniqueEmployeeCode.slice(0, 100),
+        employeeId: '', // Filled atomically with canonical HRF00xxx
         name: String(row.fullName).trim().slice(0, 200),
         profilePhotoUrl: '',
         mobile: String(row.mobile || '').trim().slice(0, 60),
@@ -2090,8 +2106,8 @@ export async function handleStandaloneApiRequest(
         fridayBonusPolicyVerified: false,
         currentAddress: String(row.currentAddress || '').trim().slice(0, 500),
         permanentAddress: String(row.permanentAddress || '').trim().slice(0, 500),
-        officialEmployeeNumber: offNum.slice(0, 64),
-        hasOfficialEmployeeNumber: hasOfficial,
+        officialEmployeeNumber: '', // Filled atomically with canonical HRF00xxx
+        hasOfficialEmployeeNumber: true,
         systemEmployeeId,
         branchName: String(row.branchName || '').trim().slice(0, 120),
         departmentRawName: dName.slice(0, 120),
@@ -2117,7 +2133,7 @@ export async function handleStandaloneApiRequest(
               employeeDocId: docId,
               employeeId: seqNum,
               employeeName: empPayload.name,
-              officialEmployeeNumber: offNum,
+              officialEmployeeNumber: '', // Filled atomically with canonical HRF00xxx
               departmentRawName: dName.slice(0, 120),
               branchName: empPayload.branchName,
               year: Number(row.historicalPayroll.year || 2026),
@@ -2152,75 +2168,174 @@ export async function handleStandaloneApiRequest(
       });
     }
 
-    // Step 3: Commit in safe Firestore writeBatch chunks (<= 150 employees per batch = <= 300 ops)
-    const CHUNK_SIZE = 150;
-    for (let i = 0; i < writeQueue.length; i += CHUNK_SIZE) {
-      const chunk = writeQueue.slice(i, i + CHUNK_SIZE);
-      const batch = writeBatch(firestoreDb);
+    // Pre-check counter before running bulk CREATE transactions
+    const createQueue = writeQueue.filter((item) => item.mode === 'CREATE');
+    const mergeQueue = writeQueue.filter((item) => item.mode === 'MERGE');
+    const counterRef = doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID);
 
-      for (const item of chunk) {
-        batch.set(doc(firestoreDb, 'employees', item.docId), item.empPayload);
-        if (item.histDocId && item.histPayload) {
-          batch.set(
-            doc(firestoreDb, 'historical_payroll_records', item.histDocId),
-            item.histPayload
+    if (createQueue.length > 0) {
+      const counterSnap = await getDoc(counterRef);
+      if (!counterSnap.exists()) {
+        if (empsList.length > 0) {
+          throw new Error(
+            'স্থায়ী কর্মচারী নম্বর সিস্টেম (HRF00100) এখনো মাইগ্রেট করা হয়নি। অনুগ্রহ করে প্রথমে সুপার অ্যাডমিন হিসেবে "স্থায়ী নম্বর মাইগ্রেশন" সম্পন্ন করুন।'
           );
         }
       }
+    }
 
+    // Step 3a: Commit MERGE items in safe writeBatch chunks (<= 150 employees)
+    const MERGE_CHUNK_SIZE = 150;
+    for (let i = 0; i < mergeQueue.length; i += MERGE_CHUNK_SIZE) {
+      const chunk = mergeQueue.slice(i, i + MERGE_CHUNK_SIZE);
+      const batch = writeBatch(firestoreDb);
+      for (const item of chunk) {
+        batch.set(doc(firestoreDb, 'employees', item.docId), item.empPayload);
+        if (item.histDocId && item.histPayload) {
+          batch.set(doc(firestoreDb, 'historical_payroll_records', item.histDocId), item.histPayload);
+        }
+      }
       try {
         await batch.commit();
         for (const item of chunk) {
-          if (item.mode === 'CREATE') createdCount++;
-          else mergedCount++;
+          mergedCount++;
           if (item.histDocId) historicalPayrollSavedCount++;
           outcomes.push({
             rowId: item.row.rowId,
             rowNumber: item.row.rowNumber,
             fullName: item.row.fullName,
             departmentRawName: item.row.departmentRawName,
-            officialEmployeeNumber: item.row.officialEmployeeNumber,
-            status: item.mode === 'CREATE' ? 'CREATED' : 'MERGED',
+            officialEmployeeNumber: String(item.empPayload.officialEmployeeNumber || item.empPayload.employeeId || ''),
+            status: 'MERGED',
             docId: item.docId,
             systemEmployeeId: item.systemEmployeeId,
           });
         }
-      } catch {
-        // Fallback per-row writes inside failed chunk so valid rows still commit and failed rows report cleanly
+      } catch (err: any) {
         for (const item of chunk) {
-          try {
-            await setDoc(doc(firestoreDb, 'employees', item.docId), item.empPayload);
-            if (item.histDocId && item.histPayload) {
-              await setDoc(
-                doc(firestoreDb, 'historical_payroll_records', item.histDocId),
-                item.histPayload
-              );
-              historicalPayrollSavedCount++;
+          failedCount++;
+          outcomes.push({
+            rowId: item.row.rowId,
+            rowNumber: item.row.rowNumber,
+            fullName: item.row.fullName,
+            departmentRawName: item.row.departmentRawName,
+            officialEmployeeNumber: item.row.officialEmployeeNumber,
+            status: 'FAILED',
+            errorMessage: err?.message || 'ফায়ারস্টোরে মার্জ ব্যর্থ হয়েছে',
+          });
+        }
+      }
+    }
+
+    // Step 3b: Commit CREATE items atomically via runTransaction chunks (<= 5 employees per tx to stay well below Firestore rules 20 getAfter/existsAfter lookup limit per batch)
+    const CREATE_CHUNK_SIZE = 5;
+    for (let i = 0; i < createQueue.length; i += CREATE_CHUNK_SIZE) {
+      const chunk = createQueue.slice(i, i + CREATE_CHUNK_SIZE);
+      try {
+        const assignedOutcomes = await runTransaction(firestoreDb, async (tx) => {
+          const cSnap = await tx.get(counterRef);
+          const counterExists = cSnap.exists();
+          if (!counterExists && empsList.length > 0) {
+            throw new Error('স্থায়ী কর্মচারী নম্বর কাউন্টার এখনো তৈরি হয়নি। প্রথমে মাইগ্রেশন সম্পন্ন করুন।');
+          }
+          const cData = counterExists ? cSnap.data() : null;
+          let serialCursor = counterExists
+            ? Number(cData?.lastSerialNumber ?? OFFICIAL_NUMBER_START - 1)
+            : OFFICIAL_NUMBER_START - 1;
+
+          const allocated: Array<{ item: QueuedWrite; canonical: string; serial: number }> = [];
+          for (const item of chunk) {
+            serialCursor += 1;
+            const canonical = formatOfficialNumber(serialCursor);
+            const regRef = doc(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION, canonical);
+            const regSnap = await tx.get(regRef);
+            if (regSnap.exists()) {
+              throw new Error(`নম্বর ${canonical} ইতিমধ্যেই রেজিস্ট্রিতে সংরক্ষিত আছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন।`);
             }
-            if (item.mode === 'CREATE') createdCount++;
-            else mergedCount++;
-            outcomes.push({
-              rowId: item.row.rowId,
-              rowNumber: item.row.rowNumber,
-              fullName: item.row.fullName,
-              departmentRawName: item.row.departmentRawName,
-              officialEmployeeNumber: item.row.officialEmployeeNumber,
-              status: item.mode === 'CREATE' ? 'CREATED' : 'MERGED',
-              docId: item.docId,
-              systemEmployeeId: item.systemEmployeeId,
+            allocated.push({ item, canonical, serial: serialCursor });
+          }
+
+          if (counterExists) {
+            tx.update(counterRef, {
+              lastSerialNumber: serialCursor,
+              updatedBy: String(currentUser.uid).slice(0, 128),
+              updatedAt: serverTimestamp(),
             });
-          } catch (rowErr: any) {
-            failedCount++;
-            outcomes.push({
-              rowId: item.row.rowId,
-              rowNumber: item.row.rowNumber,
-              fullName: item.row.fullName,
-              departmentRawName: item.row.departmentRawName,
-              officialEmployeeNumber: item.row.officialEmployeeNumber,
-              status: 'FAILED',
-              errorMessage: rowErr?.message || 'ফায়ারস্টোরে সংরক্ষণ ব্যর্থ হয়েছে',
+          } else {
+            tx.set(counterRef, {
+              prefix: OFFICIAL_NUMBER_PREFIX,
+              padLength: OFFICIAL_NUMBER_PAD_LENGTH,
+              startNumber: OFFICIAL_NUMBER_START,
+              lastSerialNumber: serialCursor,
+              updatedBy: String(currentUser.uid).slice(0, 128),
+              updatedAt: serverTimestamp(),
+              migratedAt: null,
             });
           }
+
+          for (const { item, canonical, serial } of allocated) {
+            const regRef = doc(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION, canonical);
+            tx.set(regRef, {
+              officialNumber: canonical,
+              serialNumber: serial,
+              employeeDocId: item.docId,
+              employeeName: String(item.empPayload.name || '').slice(0, 200),
+              previousEmployeeId: String(item.row.officialEmployeeNumber || '').slice(0, 100),
+              previousOfficialNumber: String(item.row.officialEmployeeNumber || '').slice(0, 100),
+              status: 'ACTIVE',
+              assignedAt: serverTimestamp(),
+              deletedAt: null,
+              createdBy: String(currentUser.uid).slice(0, 128),
+              updatedAt: serverTimestamp(),
+            });
+
+            tx.set(doc(firestoreDb, 'employees', item.docId), {
+              ...item.empPayload,
+              employeeId: canonical,
+              officialEmployeeNumber: canonical,
+              hasOfficialEmployeeNumber: true,
+            });
+
+            if (item.histDocId && item.histPayload) {
+              tx.set(doc(firestoreDb, 'historical_payroll_records', item.histDocId), {
+                ...item.histPayload,
+                officialEmployeeNumber: canonical,
+              });
+            }
+          }
+
+          return allocated.map(({ item, canonical }) => ({
+            item,
+            canonical,
+          }));
+        });
+
+        for (const { item, canonical } of assignedOutcomes) {
+          createdCount++;
+          if (item.histDocId) historicalPayrollSavedCount++;
+          outcomes.push({
+            rowId: item.row.rowId,
+            rowNumber: item.row.rowNumber,
+            fullName: item.row.fullName,
+            departmentRawName: item.row.departmentRawName,
+            officialEmployeeNumber: canonical,
+            status: 'CREATED',
+            docId: item.docId,
+            systemEmployeeId: item.systemEmployeeId,
+          });
+        }
+      } catch (chunkErr: any) {
+        for (const item of chunk) {
+          failedCount++;
+          outcomes.push({
+            rowId: item.row.rowId,
+            rowNumber: item.row.rowNumber,
+            fullName: item.row.fullName,
+            departmentRawName: item.row.departmentRawName,
+            officialEmployeeNumber: item.row.officialEmployeeNumber,
+            status: 'FAILED',
+            errorMessage: chunkErr?.message || 'অ্যাটমিক সিরিয়াল নম্বর বরাদ্দ ব্যর্থ হয়েছে',
+          });
         }
       }
     }
@@ -2478,42 +2593,12 @@ export async function handleStandaloneApiRequest(
         throw new Error('সঠিক পদবি নির্বাচন করুন।');
       }
 
-      const hasOfficialEmployeeNumber = body.hasOfficialEmployeeNumber !== false;
-      const officialEmployeeNumber = hasOfficialEmployeeNumber
-        ? String(body.officialEmployeeNumber ?? body.employeeCode ?? '').trim()
-        : '';
-      const explicitCode = String(body.employeeCode || officialEmployeeNumber || '').trim();
+      // Canonical permanent official employee number is ALWAYS auto-generated via Firestore Transaction.
+      // Any user-supplied employeeCode / officialEmployeeNumber is ignored to guarantee zero duplicates and strict sequence.
       const usedDocIds = new Set(empsList.map((e) => e.docId));
-      const usedCodes = new Set(empsList.map((e) => String(e.employeeCode || '').trim().toLowerCase()));
+      const usedNumericIds = new Set(empsList.map((e) => Number(e.id)));
+      const counterRef = doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID);
 
-      let cleanCode = explicitCode;
-      if (!cleanCode) {
-        let seq = 1001 + empsList.length;
-        while (
-          usedCodes.has(`hrf-${seq}`) ||
-          usedDocIds.has(`HRF-${seq}`)
-        ) {
-          seq += 1;
-        }
-        cleanCode = `HRF-${seq}`;
-      } else if (usedCodes.has(cleanCode.toLowerCase())) {
-        throw new Error('এই কর্মচারী আইডি/নম্বর ইতিমধ্যে অন্য কর্মচারীর জন্য ব্যবহৃত হয়েছে।');
-      }
-
-      let docId = cleanCode.replace(/[^a-zA-Z0-9_-]/g, '_');
-      if (!docId || /^_+$/.test(docId)) {
-        docId = `emp_${generateUniqueNumericId()}`;
-      } else {
-        const existingDoc = await getDoc(doc(firestoreDb, 'employees', docId)).catch(() => null);
-        if (existingDoc?.exists()) {
-          if (explicitCode) {
-            throw new Error('এই কর্মচারী আইডি ডকুমেন্টটি ইতিমধ্যেই বিদ্যমান। অনুগ্রহ করে ভিন্ন আইডি দিন।');
-          }
-          docId = `emp_${generateUniqueNumericId()}`;
-        }
-      }
-
-      const docRef = doc(firestoreDb, 'employees', docId);
       const joiningDateVal =
         body.joiningDate !== undefined ? String(body.joiningDate).trim().slice(0, 40) : todayStr;
       const mobileVal = String(body.mobile || '').trim().slice(0, 60);
@@ -2522,22 +2607,7 @@ export async function handleStandaloneApiRequest(
           ? Math.max(0, Math.round(safeFiniteNumber(body.monthlyBonus, 150)))
           : 150;
 
-      const completeness = computeProfileCompleteness({
-        fullName: cleanFullName,
-        mobile: mobileVal,
-        currentAddress: String(body.currentAddress || ''),
-        permanentAddress: String(body.permanentAddress || ''),
-        dateOfBirth: String(body.dateOfBirth || ''),
-        nid: String(body.nid || ''),
-        photoUrl: String(body.photoUrl || ''),
-        emergencyContact: String(body.emergencyContact || ''),
-        joiningDate: joiningDateVal,
-        hasOfficialEmployeeNumber,
-        officialEmployeeNumber: officialEmployeeNumber || cleanCode,
-      });
-
-      const firestorePayload = {
-        employeeId: cleanCode.slice(0, 100),
+      const basePayload = {
         name: cleanFullName,
         profilePhotoUrl: String(body.photoUrl || '').slice(0, 750000),
         mobile: mobileVal,
@@ -2571,13 +2641,8 @@ export async function handleStandaloneApiRequest(
           : {}),
         currentAddress: String(body.currentAddress || '').slice(0, 500),
         permanentAddress: String(body.permanentAddress || '').slice(0, 500),
-        officialEmployeeNumber: officialEmployeeNumber.slice(0, 64),
-        hasOfficialEmployeeNumber,
-        systemEmployeeId: String(body.systemEmployeeId || docId).slice(0, 128),
         branchName: String(body.branchName || '').trim().slice(0, 120),
         basicSalaryVerifiedByAdmin: body.basicSalaryVerifiedByAdmin !== false,
-        profileCompletionStatus: completeness.status,
-        missingFields: completeness.missingFields.slice(0, 20),
         biometricUserId: String(body.biometricUserId || '').trim().slice(0, 128),
         deviceEmployeeId: String(body.deviceEmployeeId || '').trim().slice(0, 128),
         assignedAttendanceLocation: String(body.assignedAttendanceLocation || '').trim().slice(0, 150),
@@ -2601,15 +2666,110 @@ export async function handleStandaloneApiRequest(
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(docRef, firestorePayload);
+      const txResult = await runTransaction(firestoreDb, async (tx) => {
+        const counterSnap = await tx.get(counterRef);
+        const counterExists = counterSnap.exists();
+        if (!counterExists && empsList.length > 0) {
+          throw new Error(
+            'স্থায়ী কর্মচারী নম্বর সিস্টেম (HRF00100) এখনো মাইগ্রেট করা হয়নি। অনুগ্রহ করে প্রথমে সুপার অ্যাডমিন হিসেবে "স্থায়ী নম্বর মাইগ্রেশন" সম্পন্ন করুন।'
+          );
+        }
+        const prevSerial = counterExists
+          ? Number(counterSnap.data()?.lastSerialNumber ?? OFFICIAL_NUMBER_START - 1)
+          : OFFICIAL_NUMBER_START - 1;
+        let nextSerial = prevSerial + 1;
+        let canonical = formatOfficialNumber(nextSerial);
+        let regRef = doc(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION, canonical);
+        let regSnap = await tx.get(regRef);
+        while (regSnap.exists()) {
+          nextSerial += 1;
+          canonical = formatOfficialNumber(nextSerial);
+          regRef = doc(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION, canonical);
+          regSnap = await tx.get(regRef);
+        }
+
+        let docId = canonical;
+        const candidateNumeric = extractNumericId(docId, nextSerial);
+        if (usedDocIds.has(docId) || usedNumericIds.has(candidateNumeric)) {
+          docId = `emp_${generateUniqueNumericId(usedNumericIds)}`;
+        }
+        const empRef = doc(firestoreDb, 'employees', docId);
+        const empExistsSnap = await tx.get(empRef);
+        if (empExistsSnap.exists()) {
+          docId = `emp_${generateUniqueNumericId(usedNumericIds)}`;
+        }
+        const finalEmpRef = doc(firestoreDb, 'employees', docId);
+
+        const completeness = computeProfileCompleteness({
+          fullName: cleanFullName,
+          mobile: mobileVal,
+          currentAddress: String(body.currentAddress || ''),
+          permanentAddress: String(body.permanentAddress || ''),
+          dateOfBirth: String(body.dateOfBirth || ''),
+          nid: String(body.nid || ''),
+          photoUrl: String(body.photoUrl || ''),
+          emergencyContact: String(body.emergencyContact || ''),
+          joiningDate: joiningDateVal,
+          hasOfficialEmployeeNumber: true,
+          officialEmployeeNumber: canonical,
+        });
+
+        const firestorePayload = {
+          ...basePayload,
+          employeeId: canonical,
+          officialEmployeeNumber: canonical,
+          hasOfficialEmployeeNumber: true,
+          systemEmployeeId: docId,
+          profileCompletionStatus: completeness.status,
+          missingFields: completeness.missingFields.slice(0, 20),
+        };
+
+        if (counterExists) {
+          tx.update(counterRef, {
+            lastSerialNumber: nextSerial,
+            updatedBy: String(currentUser.uid).slice(0, 128),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(counterRef, {
+            prefix: OFFICIAL_NUMBER_PREFIX,
+            padLength: OFFICIAL_NUMBER_PAD_LENGTH,
+            startNumber: OFFICIAL_NUMBER_START,
+            lastSerialNumber: nextSerial,
+            updatedBy: String(currentUser.uid).slice(0, 128),
+            updatedAt: serverTimestamp(),
+            migratedAt: null,
+          });
+        }
+
+        tx.set(regRef, {
+          officialNumber: canonical,
+          serialNumber: nextSerial,
+          employeeDocId: docId,
+          employeeName: cleanFullName,
+          previousEmployeeId: '',
+          previousOfficialNumber: '',
+          status: 'ACTIVE',
+          assignedAt: serverTimestamp(),
+          deletedAt: null,
+          createdBy: String(currentUser.uid).slice(0, 128),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(finalEmpRef, firestorePayload);
+
+        return { docId, canonical, completeness, firestorePayload };
+      });
+
+      const { docId, canonical: cleanCode, completeness, firestorePayload } = txResult;
 
       await writeActivityLog({
         user: currentUser,
-        action: 'নতুন কর্মচারী যুক্ত করেছেন',
+        action: 'নতুন কর্মচারী যুক্ত করেছেন (স্থায়ী নম্বর স্বয়ংক্রিয়ভাবে বরাদ্দ)',
         module: 'কর্মচারীগণ',
         recordId: docId,
         employeeId: cleanCode,
-        newValue: firestorePayload.name,
+        newValue: `${firestorePayload.name} (${cleanCode})`,
       });
 
       const id = extractNumericId(docId, empsList.length + 1);
@@ -2617,8 +2777,9 @@ export async function handleStandaloneApiRequest(
         id,
         docId,
         employeeCode: cleanCode,
-        officialEmployeeNumber: firestorePayload.officialEmployeeNumber,
-        hasOfficialEmployeeNumber: firestorePayload.hasOfficialEmployeeNumber,
+        employeeNumber: cleanCode,
+        officialEmployeeNumber: cleanCode,
+        hasOfficialEmployeeNumber: true,
         systemEmployeeId: firestorePayload.systemEmployeeId,
         branchName: firestorePayload.branchName,
         fullName: firestorePayload.name,
@@ -3199,24 +3360,14 @@ export async function handleStandaloneApiRequest(
         throw new Error('কর্মচারী খুঁজে পাওয়া যায়নি।');
       }
       const existingData = existingSnap.data();
-      const cleanCode = canFullEmpEdit
-        ? String(body.employeeCode ?? target.employeeCode).trim()
-        : String(existingData.employeeId ?? target.employeeCode).trim();
-      if (!cleanCode) {
-        throw new Error('কর্মচারী কোড প্রদান করা আবশ্যক।');
-      }
-      const hasOfficialEmployeeNumber =
-        body.hasOfficialEmployeeNumber !== undefined
-          ? Boolean(body.hasOfficialEmployeeNumber)
-          : existingData.hasOfficialEmployeeNumber !== false;
-      const officialEmployeeNumber = hasOfficialEmployeeNumber
-        ? String(
-            body.officialEmployeeNumber ??
-              existingData.officialEmployeeNumber ??
-              target.officialEmployeeNumber ??
-              cleanCode
-          ).trim()
-        : '';
+      // Strictly immutable: employeeId, officialEmployeeNumber, hasOfficialEmployeeNumber, and systemEmployeeId
+      // can NEVER be altered via normal edit (not even by Super Admin).
+      const cleanCode = String(existingData.employeeId ?? target.employeeCode).trim();
+      const hasOfficialEmployeeNumber = existingData.hasOfficialEmployeeNumber !== false;
+      const officialEmployeeNumber =
+        existingData.officialEmployeeNumber !== undefined
+          ? String(existingData.officialEmployeeNumber || '').trim()
+          : '';
 
       const nextName = canFullEmpEdit
         ? String(body.fullName ?? target.fullName).trim()
@@ -3538,16 +3689,38 @@ export async function handleStandaloneApiRequest(
 
     if (method === 'DELETE') {
       assertPerm(currentUser, 'employees', 'delete', 'আপনার কর্মচারী মুছে ফেলার অনুমতি নেই।');
-      await deleteDoc(docRef);
+      const existingSnap = await getDoc(docRef);
+      const existingData = existingSnap.exists() ? existingSnap.data() : null;
+      const canonical = getCanonicalEmployeeNumber({
+        officialEmployeeNumber: existingData?.officialEmployeeNumber ?? target.officialEmployeeNumber,
+        employeeCode: existingData?.employeeId ?? target.employeeCode,
+      });
+
+      const batch = writeBatch(firestoreDb);
+      batch.delete(docRef);
+      // Preserve number entry permanently as DELETED so it is NEVER reused and counter NEVER moves backward
+      if (isCanonicalOfficialNumber(canonical)) {
+        const regRef = doc(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION, canonical);
+        const regSnap = await getDoc(regRef).catch(() => null);
+        if (regSnap?.exists() && regSnap.data()?.status === 'ACTIVE') {
+          batch.update(regRef, {
+            status: 'DELETED',
+            deletedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+
       await writeActivityLog({
         user: currentUser,
-        action: 'কর্মচারী মুছে ফেলেছেন',
+        action: 'কর্মচারী মুছে ফেলেছেন (স্থায়ী নম্বর সংরক্ষিত ও পুনঃব্যবহার নিষিদ্ধ)',
         module: 'কর্মচারীগণ',
         recordId: target.docId,
-        employeeId: target.employeeCode,
+        employeeId: canonical || target.employeeCode,
         previousValue: target.fullName,
       });
-      return { message: 'কর্মচারীর তথ্য ফায়ারবেস থেকে সফলভাবে মুছে ফেলা হয়েছে।' };
+      return { message: 'কর্মচারীর তথ্য ফায়ারবেস থেকে মুছে ফেলা হয়েছে। স্থায়ী নম্বরটি ভবিষ্যতের জন্য সংরক্ষিত রয়েছে (পুনঃব্যবহৃত হবে না)।' };
     }
   }
 
@@ -5768,5 +5941,643 @@ export async function handleStandaloneApiRequest(
     }
   }
 
+  // 17. Permanent Official Employee Number System (Super Admin Migration, Backup & Integrity)
+  if (pathname === '/api/official-numbers/status' && method === 'GET') {
+    const counterSnap = await getDoc(
+      doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID)
+    ).catch(() => null);
+    const counterExists = Boolean(counterSnap?.exists());
+    const lastSerial = counterExists
+      ? Number(counterSnap!.data()?.lastSerialNumber ?? OFFICIAL_NUMBER_START - 1)
+      : null;
+    const canonicalCount = empsList.filter((e) =>
+      isCanonicalOfficialNumber(e.employeeCode) &&
+      e.officialEmployeeNumber === e.employeeCode &&
+      e.hasOfficialEmployeeNumber === true
+    ).length;
+    const nextSerial = counterExists && lastSerial !== null ? lastSerial + 1 : null;
+    return {
+      counterExists,
+      lastSerialNumber: lastSerial,
+      nextSerialNumber: nextSerial,
+      nextOfficialNumber: nextSerial !== null ? formatOfficialNumber(nextSerial) : null,
+      totalEmployees: empsList.length,
+      canonicalCount,
+      pendingMigrationCount: Math.max(0, empsList.length - canonicalCount),
+      migrated: counterExists && empsList.length > 0 && canonicalCount === empsList.length,
+    };
+  }
+
+  if (pathname === '/api/official-numbers/backup' && method === 'GET') {
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      throw new Error('শুধুমাত্র সুপার অ্যাডমিন ব্যাকআপ ডাউনলোড করতে পারবেন।');
+    }
+    const [rawEmpsSnap, regSnap, counterSnap] = await Promise.all([
+      getDocs(collection(firestoreDb, 'employees')),
+      getDocs(collection(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION)).catch(() => null),
+      getDoc(doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID)).catch(() => null),
+    ]);
+
+    const employeesBackup = rawEmpsSnap.docs
+      .map((d) => ({
+        docId: d.id,
+        ...d.data(),
+        createdAtMs: extractReliableTimestampMs(d.data().createdAt),
+      }))
+      .sort((a, b) => a.docId.localeCompare(b.docId));
+
+    return {
+      backupType: 'HRF_EMPLOYEES_OFFICIAL_NUMBER_BACKUP',
+      createdAt: new Date().toISOString(),
+      createdBy: currentUser.email,
+      projectId: firebaseConfig.projectId,
+      totalEmployees: employeesBackup.length,
+      counterExists: Boolean(counterSnap?.exists()),
+      counter: counterSnap?.exists() ? counterSnap.data() : null,
+      registryCount: regSnap ? regSnap.size : 0,
+      registry: regSnap ? regSnap.docs.map((d) => ({ docId: d.id, ...d.data() })) : [],
+      employees: employeesBackup,
+    };
+  }
+
+  if (pathname === '/api/official-numbers/preview' && method === 'GET') {
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      throw new Error('শুধুমাত্র সুপার অ্যাডমিন মাইগ্রেশন প্রিভিউ দেখতে পারবেন।');
+    }
+    const [rawEmpsSnap, regSnap, counterSnap] = await Promise.all([
+      getDocs(collection(firestoreDb, 'employees')),
+      getDocs(collection(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION)).catch(() => null),
+      getDoc(doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID)).catch(() => null),
+    ]);
+
+    const existingRegistryByDocId = new Map<string, string>();
+    const usedCanonicalInRegistry = new Map<string, string>();
+    let maxRegistrySerial = OFFICIAL_NUMBER_START - 1;
+    if (regSnap) {
+      regSnap.docs.forEach((d) => {
+        const rd = d.data();
+        const off = String(rd.officialNumber || d.id);
+        const s = parseOfficialNumberSerial(off);
+        if (s !== null && s > maxRegistrySerial) maxRegistrySerial = s;
+        if (rd.employeeDocId) existingRegistryByDocId.set(String(rd.employeeDocId), off);
+        usedCanonicalInRegistry.set(off, String(rd.employeeDocId || ''));
+      });
+    }
+
+    const rawEntries = rawEmpsSnap.docs.map((d) => {
+      const data = d.data();
+      const createdAtMs = extractReliableTimestampMs(data.createdAt);
+      const deptId = Number(data.departmentId || 0);
+      return {
+        docId: d.id,
+        fullName: String(data.name || ''),
+        departmentName: deptMap[deptId] || String(data.departmentRawName || ''),
+        joiningDate: String(data.joiningDate || ''),
+        createdAtMs,
+        createdAtDisplay: createdAtMs ? new Date(createdAtMs).toISOString().replace('T', ' ').slice(0, 19) : 'নেই',
+        oldEmployeeId: String(data.employeeId || ''),
+        oldOfficialEmployeeNumber: String(data.officialEmployeeNumber || ''),
+      };
+    });
+
+    // Sort deterministically by registration/creation order (createdAt ascending), tie-break by docId
+    rawEntries.sort((a, b) => {
+      if (a.createdAtMs !== null && b.createdAtMs !== null) {
+        if (a.createdAtMs !== b.createdAtMs) return a.createdAtMs - b.createdAtMs;
+        return a.docId.localeCompare(b.docId);
+      }
+      if (a.createdAtMs !== null && b.createdAtMs === null) return -1;
+      if (a.createdAtMs === null && b.createdAtMs !== null) return 1;
+      return a.docId.localeCompare(b.docId);
+    });
+
+    const tsCounts = new Map<number, number>();
+    let missingCreatedAtCount = 0;
+    for (const item of rawEntries) {
+      if (item.createdAtMs === null) {
+        missingCreatedAtCount++;
+      } else {
+        tsCounts.set(item.createdAtMs, (tsCounts.get(item.createdAtMs) || 0) + 1);
+      }
+    }
+    const tiedTimestampCount = rawEntries.filter(
+      (item) => item.createdAtMs !== null && (tsCounts.get(item.createdAtMs) || 0) > 1
+    ).length;
+
+    const currentLastSerial = counterSnap?.exists()
+      ? Number(counterSnap.data()?.lastSerialNumber ?? OFFICIAL_NUMBER_START - 1)
+      : null;
+
+    // Reserve already-assigned canonical numbers first so re-running preview is idempotent
+    let serialCursor = Math.max(
+      OFFICIAL_NUMBER_START - 1,
+      maxRegistrySerial,
+      currentLastSerial ?? OFFICIAL_NUMBER_START - 1
+    );
+    const assignedCanonicalSet = new Set<string>(usedCanonicalInRegistry.keys());
+    const conflicts: string[] = [];
+
+    // First pass: check employees already having canonical IDs
+    const alreadyAssignedByDoc = new Map<string, string>();
+    for (const item of rawEntries) {
+      if (isCanonicalOfficialNumber(item.oldEmployeeId)) {
+        const s = parseOfficialNumberSerial(item.oldEmployeeId);
+        if (alreadyAssignedByDoc.has(item.docId)) continue;
+        const regOwner = usedCanonicalInRegistry.get(item.oldEmployeeId);
+        if (regOwner && regOwner !== item.docId) {
+          conflicts.push(`নম্বর ${item.oldEmployeeId} একাধিক ডকুমেন্টে conflict করেছে (${regOwner} এবং ${item.docId})।`);
+        }
+        alreadyAssignedByDoc.set(item.docId, item.oldEmployeeId);
+        assignedCanonicalSet.add(item.oldEmployeeId);
+        if (s !== null && s > serialCursor) serialCursor = s;
+      }
+    }
+
+    // If zero employees are migrated yet and no registry exists, start cleanly at HRF00100
+    const allFresh = alreadyAssignedByDoc.size === 0 && usedCanonicalInRegistry.size === 0 && currentLastSerial === null;
+    if (allFresh) {
+      serialCursor = OFFICIAL_NUMBER_START - 1;
+    }
+
+    const rows: OfficialNumberMigrationRow[] = [];
+    let alreadyMigratedCount = 0;
+    let toMigrateCount = 0;
+    let maxSerial = allFresh ? OFFICIAL_NUMBER_START - 1 : serialCursor;
+
+    rawEntries.forEach((item, idx) => {
+      const existingCanonical = alreadyAssignedByDoc.get(item.docId);
+      const isAlreadyFullyUnified =
+        Boolean(existingCanonical) &&
+        item.oldEmployeeId === existingCanonical &&
+        item.oldOfficialEmployeeNumber === existingCanonical &&
+        existingRegistryByDocId.get(item.docId) === existingCanonical;
+
+      let assignedNumber = existingCanonical || '';
+      let assignedSerial = assignedNumber ? parseOfficialNumberSerial(assignedNumber) || 0 : 0;
+
+      if (!assignedNumber) {
+        serialCursor += 1;
+        assignedNumber = formatOfficialNumber(serialCursor);
+        while (assignedCanonicalSet.has(assignedNumber)) {
+          serialCursor += 1;
+          assignedNumber = formatOfficialNumber(serialCursor);
+        }
+        assignedSerial = serialCursor;
+        assignedCanonicalSet.add(assignedNumber);
+      }
+
+      if (assignedSerial > maxSerial) maxSerial = assignedSerial;
+
+      const conflictWarning =
+        usedCanonicalInRegistry.get(assignedNumber) &&
+        usedCanonicalInRegistry.get(assignedNumber) !== item.docId
+          ? `রেজিস্ট্রি কনফ্লিক্ট: ${usedCanonicalInRegistry.get(assignedNumber)}`
+          : '';
+
+      if (isAlreadyFullyUnified) alreadyMigratedCount++;
+      else toMigrateCount++;
+
+      rows.push({
+        serialIndex: idx + 1,
+        docId: item.docId,
+        fullName: item.fullName,
+        departmentName: item.departmentName,
+        joiningDate: item.joiningDate,
+        createdAtDisplay: item.createdAtDisplay,
+        createdAtMs: item.createdAtMs,
+        orderSource: item.createdAtMs !== null ? 'createdAt' : 'docId_fallback',
+        hasTimestampTie: item.createdAtMs !== null && (tsCounts.get(item.createdAtMs) || 0) > 1,
+        oldEmployeeId: item.oldEmployeeId,
+        oldOfficialEmployeeNumber: item.oldOfficialEmployeeNumber,
+        newCanonicalNumber: assignedNumber,
+        newSerialNumber: assignedSerial,
+        alreadyMigrated: isAlreadyFullyUnified,
+        conflictWarning,
+      });
+    });
+
+    const firstNum = rows[0]?.newCanonicalNumber || formatOfficialNumber(OFFICIAL_NUMBER_START);
+    const lastNum = rows[rows.length - 1]?.newCanonicalNumber || formatOfficialNumber(OFFICIAL_NUMBER_START);
+
+    const preview: OfficialNumberMigrationPreview = {
+      totalEmployees: rows.length,
+      alreadyMigratedCount,
+      toMigrateCount,
+      missingCreatedAtCount,
+      tiedTimestampCount,
+      orderReliable: missingCreatedAtCount === 0,
+      counterExists: Boolean(counterSnap?.exists()),
+      currentLastSerial,
+      proposedMaxSerial: Math.max(OFFICIAL_NUMBER_START - 1, maxSerial),
+      proposedNextSerial: Math.max(OFFICIAL_NUMBER_START, maxSerial + 1),
+      proposedRangeLabel: rows.length > 0 ? `${firstNum} – ${lastNum}` : 'কোনো কর্মচারী নেই',
+      hasBlockingConflict: conflicts.length > 0 || rows.some((r) => Boolean(r.conflictWarning)),
+      conflicts,
+      rows,
+      generatedAt: new Date().toISOString(),
+    };
+    return preview;
+  }
+
+  if (pathname === '/api/official-numbers/migrate' && method === 'POST') {
+    const requestedMappings: Array<{ docId: string; newCanonicalNumber: string }> = Array.isArray(body?.mappings)
+      ? body.mappings
+      : [];
+    return executeOfficialNumberMigrationWithProgress(currentUser, requestedMappings);
+  }
+
+  if (pathname === '/api/official-numbers/verify' && method === 'GET') {
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      throw new Error('শুধুমাত্র সুপার অ্যাডমিন ইন্টিগ্রিটি যাচাই করতে পারবেন।');
+    }
+    const [rawEmpsSnap, regSnap, counterSnap] = await Promise.all([
+      getDocs(collection(firestoreDb, 'employees')),
+      getDocs(collection(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION)).catch(() => null),
+      getDoc(doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID)).catch(() => null),
+    ]);
+
+    const regDocs = regSnap ? regSnap.docs : [];
+    const regByOfficial = new Map(regDocs.map((d) => [d.id, d.data()]));
+    const activeRegistryCount = regDocs.filter((d) => d.data().status === 'ACTIVE').length;
+    const deletedRegistryCount = regDocs.filter((d) => d.data().status === 'DELETED').length;
+
+    const seen = new Set<string>();
+    const duplicates: string[] = [];
+    const missingRegistryNumbers: string[] = [];
+    let canonicalCount = 0;
+    let nonCanonicalCount = 0;
+    let maxAssignedSerial: number | null = null;
+    let allUnified = true;
+
+    for (const d of rawEmpsSnap.docs) {
+      const data = d.data();
+      const empId = String(data.employeeId || '').trim();
+      const offNum = String(data.officialEmployeeNumber || '').trim();
+      const hasOff = data.hasOfficialEmployeeNumber === true;
+
+      if (isCanonicalOfficialNumber(empId) && empId === offNum && hasOff) {
+        canonicalCount++;
+        const s = parseOfficialNumberSerial(empId);
+        if (s !== null && (maxAssignedSerial === null || s > maxAssignedSerial)) {
+          maxAssignedSerial = s;
+        }
+        if (seen.has(empId)) {
+          duplicates.push(empId);
+        } else {
+          seen.add(empId);
+        }
+        const reg = regByOfficial.get(empId);
+        if (!reg || String(reg.employeeDocId) !== d.id) {
+          missingRegistryNumbers.push(empId);
+        }
+      } else {
+        nonCanonicalCount++;
+        allUnified = false;
+      }
+    }
+
+    for (const d of regDocs) {
+      const s = parseOfficialNumberSerial(d.id);
+      if (s !== null && (maxAssignedSerial === null || s > maxAssignedSerial)) {
+        maxAssignedSerial = s;
+      }
+    }
+
+    const counterExists = Boolean(counterSnap?.exists());
+    const lastSerialNumber = counterExists
+      ? Number(counterSnap!.data()?.lastSerialNumber ?? 0)
+      : null;
+    const counterValid =
+      counterExists &&
+      lastSerialNumber !== null &&
+      (maxAssignedSerial === null || lastSerialNumber >= maxAssignedSerial);
+
+    const report: OfficialNumberIntegrityReport = {
+      totalEmployees: rawEmpsSnap.size,
+      canonicalCount,
+      nonCanonicalCount,
+      duplicateCount: duplicates.length,
+      duplicates,
+      registryCount: regDocs.length,
+      activeRegistryCount,
+      deletedRegistryCount,
+      missingRegistryCount: missingRegistryNumbers.length,
+      missingRegistryNumbers,
+      counterExists,
+      lastSerialNumber,
+      nextSerialNumber: lastSerialNumber !== null ? lastSerialNumber + 1 : null,
+      nextOfficialNumber: lastSerialNumber !== null ? formatOfficialNumber(lastSerialNumber + 1) : null,
+      maxAssignedSerial,
+      counterValid,
+      allUnified,
+      healthy:
+        nonCanonicalCount === 0 &&
+        duplicates.length === 0 &&
+        missingRegistryNumbers.length === 0 &&
+        counterValid &&
+        allUnified,
+    };
+    return report;
+  }
+
   return {};
 }
+
+export interface OfficialNumberMigrationProgress {
+  processed: number;
+  total: number;
+  updatedEmployees: number;
+  createdRegistryEntries: number;
+  failedCount: number;
+}
+
+export interface OfficialNumberMigrationFailure {
+  docId: string;
+  employeeName: string;
+  canonicalNumber: string;
+  reason: string;
+}
+
+export async function executeOfficialNumberMigrationWithProgress(
+  currentUser: CloudUser | null,
+  requestedMappings: Array<{ docId: string; newCanonicalNumber: string }>,
+  onProgress?: (progress: OfficialNumberMigrationProgress) => void
+) {
+  const actor = currentUser || activeCloudUser || (await ensureFirestoreUserAndSeed());
+  if (actor.role !== 'SUPER_ADMIN') {
+    throw new Error('শুধুমাত্র সুপার অ্যাডমিন স্থায়ী নম্বর মাইগ্রেশন চালাতে পারবেন।');
+  }
+  const actorUid = String(auth.currentUser?.uid || actor.uid || '').slice(0, 128);
+  if (!actorUid) {
+    throw new Error('লগইন সেশন পাওয়া যায়নি। পুনরায় লগইন করুন।');
+  }
+  if (requestedMappings.length === 0) {
+    throw new Error('মাইগ্রেশনের জন্য কোনো কর্মচারী ম্যাপিং পাওয়া যায়নি।');
+  }
+
+  const seenNumbers = new Set<string>();
+  const seenDocIds = new Set<string>();
+  for (const m of requestedMappings) {
+    const canonical = String(m.newCanonicalNumber || '').trim();
+    const docId = String(m.docId || '').trim();
+    if (!docId || !isCanonicalOfficialNumber(canonical)) {
+      throw new Error(`অবৈধ নম্বর ফরম্যাট পাওয়া গেছে: ${canonical || '(খালি)'}`);
+    }
+    if (seenNumbers.has(canonical)) {
+      throw new Error(`ডুপ্লিকেট নম্বর সনাক্ত হয়েছে: ${canonical}`);
+    }
+    if (seenDocIds.has(docId)) {
+      throw new Error(`ডুপ্লিকেট কর্মচারী ডকুমেন্ট সনাক্ত হয়েছে: ${docId}`);
+    }
+    seenNumbers.add(canonical);
+    seenDocIds.add(docId);
+  }
+
+  const [rawEmpsSnap, regSnap, counterSnap] = await Promise.all([
+    getDocs(collection(firestoreDb, 'employees')),
+    getDocs(collection(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION)).catch(() => null),
+    getDoc(doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID)).catch(() => null),
+  ]);
+
+  const rawEmpMap = new Map(rawEmpsSnap.docs.map((d) => [d.id, d.data()]));
+  const existingRegMap = new Map(regSnap ? regSnap.docs.map((d) => [d.id, d.data()]) : []);
+  let counterInitialized = Boolean(counterSnap?.exists());
+  let currentCounterLast = counterInitialized
+    ? Number(counterSnap!.data()?.lastSerialNumber ?? OFFICIAL_NUMBER_START - 1)
+    : OFFICIAL_NUMBER_START - 1;
+
+  const pendingUpdates: Array<{
+    docId: string;
+    canonical: string;
+    serial: number;
+    existingData: DocumentData;
+    needsEmpUpdate: boolean;
+    needsRegCreate: boolean;
+  }> = [];
+
+  for (const m of requestedMappings) {
+    const docId = String(m.docId).trim();
+    const canonical = String(m.newCanonicalNumber).trim();
+    const serial = parseOfficialNumberSerial(canonical);
+    if (serial === null) {
+      throw new Error(`অবৈধ সিরিয়াল নম্বর: ${canonical}`);
+    }
+    const existingData = rawEmpMap.get(docId);
+    if (!existingData) {
+      throw new Error(`কর্মচারী ডকুমেন্ট পাওয়া যায়নি: ${docId}`);
+    }
+    const existingReg = existingRegMap.get(canonical);
+    if (existingReg && String(existingReg.employeeDocId) !== docId) {
+      throw new Error(`নম্বর ${canonical} ইতিমধ্যেই অন্য কর্মচারীর (${existingReg.employeeDocId}) জন্য সংরক্ষিত।`);
+    }
+
+    const needsEmpUpdate =
+      String(existingData.employeeId || '') !== canonical ||
+      String(existingData.officialEmployeeNumber || '') !== canonical ||
+      existingData.hasOfficialEmployeeNumber !== true;
+    const needsRegCreate = !existingReg;
+
+    if (needsEmpUpdate || needsRegCreate) {
+      pendingUpdates.push({
+        docId,
+        canonical,
+        serial,
+        existingData,
+        needsEmpUpdate,
+        needsRegCreate,
+      });
+    }
+  }
+
+  // Strictly sort by serial ascending so every batch advances system_counters monotonically
+  pendingUpdates.sort((a, b) => a.serial - b.serial);
+
+  const counterRef = doc(firestoreDb, SYSTEM_COUNTERS_COLLECTION, EMPLOYEE_NUMBER_COUNTER_DOC_ID);
+  const total = pendingUpdates.length;
+  // Firestore Security Rules caps get/exists/getAfter/existsAfter lookups at 20 per multi-doc batch.
+  // Keeping each atomic batch to 5 employees ensures <= 6 distinct rule lookups per commit.
+  const CHUNK_SIZE = 5;
+
+  let processed = 0;
+  let updatedEmployees = 0;
+  let createdRegistryEntries = 0;
+  const failures: OfficialNumberMigrationFailure[] = [];
+
+  const applyItemToBatch = (
+    batch: ReturnType<typeof writeBatch>,
+    item: (typeof pendingUpdates)[number]
+  ) => {
+    if (item.needsRegCreate) {
+      batch.set(doc(firestoreDb, EMPLOYEE_NUMBER_REGISTRY_COLLECTION, item.canonical), {
+        officialNumber: item.canonical,
+        serialNumber: item.serial,
+        employeeDocId: item.docId,
+        employeeName: String(item.existingData.name || '').slice(0, 200),
+        previousEmployeeId: String(item.existingData.employeeId || '').slice(0, 100),
+        previousOfficialNumber: String(item.existingData.officialEmployeeNumber || '').slice(0, 100),
+        status: 'ACTIVE',
+        assignedAt: serverTimestamp(),
+        deletedAt: null,
+        createdBy: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (item.needsEmpUpdate) {
+      batch.update(doc(firestoreDb, 'employees', item.docId), {
+        employeeId: item.canonical,
+        officialEmployeeNumber: item.canonical,
+        hasOfficialEmployeeNumber: true,
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  };
+
+  onProgress?.({ processed: 0, total, updatedEmployees: 0, createdRegistryEntries: 0, failedCount: 0 });
+
+  for (let i = 0; i < pendingUpdates.length; i += CHUNK_SIZE) {
+    const chunk = pendingUpdates.slice(i, i + CHUNK_SIZE);
+    const chunkMaxSerial = chunk.reduce((m, item) => Math.max(m, item.serial), currentCounterLast);
+    const batch = writeBatch(firestoreDb);
+
+    for (const item of chunk) {
+      applyItemToBatch(batch, item);
+    }
+
+    const willCreateCounter = !counterInitialized;
+    const willUpdateCounter = counterInitialized && chunkMaxSerial > currentCounterLast;
+    if (willCreateCounter) {
+      batch.set(counterRef, {
+        prefix: OFFICIAL_NUMBER_PREFIX,
+        padLength: OFFICIAL_NUMBER_PAD_LENGTH,
+        startNumber: OFFICIAL_NUMBER_START,
+        lastSerialNumber: chunkMaxSerial,
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+        migratedAt: serverTimestamp(),
+      });
+    } else if (willUpdateCounter) {
+      batch.update(counterRef, {
+        lastSerialNumber: chunkMaxSerial,
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+        migratedAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      await batch.commit();
+      if (willCreateCounter) counterInitialized = true;
+      if (chunkMaxSerial > currentCounterLast) currentCounterLast = chunkMaxSerial;
+      for (const item of chunk) {
+        if (item.needsEmpUpdate) updatedEmployees++;
+        if (item.needsRegCreate) createdRegistryEntries++;
+        processed++;
+      }
+      onProgress?.({
+        processed,
+        total,
+        updatedEmployees,
+        createdRegistryEntries,
+        failedCount: failures.length,
+      });
+    } catch {
+      // Fallback 1-by-1 atomic (registry + employee + counter) commits to isolate any single failing legacy doc
+      for (const item of chunk) {
+        const singleBatch = writeBatch(firestoreDb);
+        applyItemToBatch(singleBatch, item);
+
+        const singleCreateCounter = !counterInitialized;
+        const singleUpdateCounter = counterInitialized && item.serial > currentCounterLast;
+        if (singleCreateCounter) {
+          singleBatch.set(counterRef, {
+            prefix: OFFICIAL_NUMBER_PREFIX,
+            padLength: OFFICIAL_NUMBER_PAD_LENGTH,
+            startNumber: OFFICIAL_NUMBER_START,
+            lastSerialNumber: Math.max(currentCounterLast, item.serial),
+            updatedBy: actorUid,
+            updatedAt: serverTimestamp(),
+            migratedAt: serverTimestamp(),
+          });
+        } else if (singleUpdateCounter) {
+          singleBatch.update(counterRef, {
+            lastSerialNumber: item.serial,
+            updatedBy: actorUid,
+            updatedAt: serverTimestamp(),
+            migratedAt: serverTimestamp(),
+          });
+        }
+
+        try {
+          await singleBatch.commit();
+          if (singleCreateCounter) counterInitialized = true;
+          if (item.serial > currentCounterLast) currentCounterLast = item.serial;
+          if (item.needsEmpUpdate) updatedEmployees++;
+          if (item.needsRegCreate) createdRegistryEntries++;
+        } catch (singleErr: any) {
+          const code = singleErr?.code ? `[${singleErr.code}] ` : '';
+          failures.push({
+            docId: item.docId,
+            employeeName: String(item.existingData.name || ''),
+            canonicalNumber: item.canonical,
+            reason: `${code}${singleErr?.message || 'ফায়ারস্টোরে আপডেট ব্যর্থ হয়েছে'}`,
+          });
+        } finally {
+          processed++;
+          onProgress?.({
+            processed,
+            total,
+            updatedEmployees,
+            createdRegistryEntries,
+            failedCount: failures.length,
+          });
+        }
+      }
+    }
+  }
+
+  // Handle edge case where all employees were already unified and only counter doc was missing
+  if (!counterInitialized) {
+    const maxRequested = requestedMappings.reduce(
+      (m, r) => Math.max(m, parseOfficialNumberSerial(r.newCanonicalNumber) ?? OFFICIAL_NUMBER_START - 1),
+      OFFICIAL_NUMBER_START - 1
+    );
+    await setDoc(counterRef, {
+      prefix: OFFICIAL_NUMBER_PREFIX,
+      padLength: OFFICIAL_NUMBER_PAD_LENGTH,
+      startNumber: OFFICIAL_NUMBER_START,
+      lastSerialNumber: maxRequested,
+      updatedBy: actorUid,
+      updatedAt: serverTimestamp(),
+      migratedAt: serverTimestamp(),
+    });
+    currentCounterLast = maxRequested;
+  }
+
+  await writeActivityLog({
+    user: actor,
+    action: 'স্থায়ী কর্মচারী নম্বর (HRF00xxx) মাইগ্রেশন সম্পন্ন',
+    module: 'কর্মচারীগণ',
+    recordId: EMPLOYEE_NUMBER_COUNTER_DOC_ID,
+    newValue: `আপডেট: ${updatedEmployees} জন, রেজিস্ট্রি: ${createdRegistryEntries} টি, ব্যর্থ: ${failures.length} টি, শেষ সিরিয়াল: ${formatOfficialNumber(currentCounterLast)}, পরবর্তী: ${formatOfficialNumber(currentCounterLast + 1)}`,
+  });
+
+  if (failures.length > 0 && updatedEmployees === 0 && createdRegistryEntries === 0) {
+    const sample = failures[0];
+    throw new Error(
+      `মাইগ্রেশন ব্যর্থ (${failures.length} জন)। উদাহরণ: ${sample.employeeName} (${sample.docId} → ${sample.canonicalNumber}): ${sample.reason}`
+    );
+  }
+
+  return {
+    success: failures.length === 0,
+    updatedEmployees,
+    createdRegistryEntries,
+    failedCount: failures.length,
+    failures,
+    lastSerialNumber: currentCounterLast,
+    nextSerialNumber: currentCounterLast + 1,
+    nextOfficialNumber: formatOfficialNumber(currentCounterLast + 1),
+  };
+}
+

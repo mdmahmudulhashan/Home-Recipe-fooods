@@ -383,10 +383,6 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
         departmentId: Number(editForm.departmentId || e.departmentId),
         designationId: Number(editForm.designationId || e.designationId),
         branchName: editForm.branchName.trim(),
-        hasOfficialEmployeeNumber: editForm.hasOfficialEmployeeNumber,
-        officialEmployeeNumber: editForm.hasOfficialEmployeeNumber
-          ? editForm.officialEmployeeNumber.trim()
-          : '',
         basicSalary: Number(editForm.basicSalary || 0),
         fridayBonusEligible:
           editForm.fridayBonusEligible === 'YES'
@@ -1164,34 +1160,13 @@ export const EmployeeProfileModal: React.FC<EmployeeProfileModalProps> = ({
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
-                          <div className="bg-white border border-slate-200 rounded-lg p-2.5 space-y-2">
-                            <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={editForm.hasOfficialEmployeeNumber}
-                                onChange={(e) =>
-                                  setEditForm({
-                                    ...editForm,
-                                    hasOfficialEmployeeNumber: e.target.checked,
-                                  })
-                                }
-                              />
-                              <span>অফিসিয়াল নম্বর (নং) আছে</span>
-                            </label>
-                            {editForm.hasOfficialEmployeeNumber && (
-                              <input
-                                type="text"
-                                placeholder="কর্মচারী নম্বর লিখুন"
-                                value={editForm.officialEmployeeNumber}
-                                onChange={(e) =>
-                                  setEditForm({
-                                    ...editForm,
-                                    officialEmployeeNumber: e.target.value,
-                                  })
-                                }
-                                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono-num"
-                              />
-                            )}
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-1">
+                            <div className="text-[11px] font-semibold text-slate-600">
+                              স্থায়ী কর্মচারী নম্বর (অপরিবর্তনীয়)
+                            </div>
+                            <div className="font-mono-num text-sm font-bold text-[#14532D]">
+                              {data.employee.officialEmployeeNumber || data.employee.employeeCode || '—'}
+                            </div>
                           </div>
 
                           <div className="bg-white border border-slate-200 rounded-lg p-2.5 flex items-center">

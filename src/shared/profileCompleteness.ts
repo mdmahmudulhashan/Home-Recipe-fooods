@@ -133,6 +133,15 @@ export function formatEmployeeNumberDisplay(emp: {
   const code = String(emp.employeeCode || '').trim();
   const systemId = String(emp.systemEmployeeId || emp.docId || '').trim();
 
+  const canonicalMatch = [officialNum, code].find((v) => /^HRF\d{5,}$/.test(v));
+  if (canonicalMatch) {
+    return {
+      display: canonicalMatch,
+      isOfficial: true,
+      systemId: '',
+    };
+  }
+
   if (!isOfficial) {
     return {
       display: 'নম্বর নেই',

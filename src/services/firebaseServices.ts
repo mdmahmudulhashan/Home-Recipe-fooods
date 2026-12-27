@@ -354,7 +354,7 @@ export const employeeService = {
     let finalPhotoUrl = payload.photoUrl || '';
     if (finalPhotoUrl.startsWith('data:image/')) {
       finalPhotoUrl = await fileUploadService.uploadEmployeePhoto(
-        payload.employeeCode,
+        payload.employeeCode || `emp_${Date.now()}`,
         finalPhotoUrl
       );
     }
@@ -1024,3 +1024,47 @@ export const idCardService = {
   },
 };
 
+// ============================================================================
+// 14. PERMANENT OFFICIAL EMPLOYEE NUMBER SERVICE (HRF00xxx)
+// ============================================================================
+export const officialNumberService = {
+  async getStatus(apiFetch: ApiFetcher) {
+    return apiFetch<{
+      counterExists: boolean;
+      lastSerialNumber: number | null;
+      nextSerialNumber: number | null;
+      nextOfficialNumber: string | null;
+      totalEmployees: number;
+      canonicalCount: number;
+      pendingMigrationCount: number;
+      migrated: boolean;
+    }>('/api/official-numbers/status');
+  },
+
+  async exportBackup(apiFetch: ApiFetcher) {
+    return apiFetch<Record<string, any>>('/api/official-numbers/backup');
+  },
+
+  async getPreview(apiFetch: ApiFetcher) {
+    return apiFetch<import('../shared/employeeNumber.ts').OfficialNumberMigrationPreview>(
+      '/api/official-numbers/preview'
+    );
+  },
+
+  async executeMigration(
+    _apiFetch: ApiFetcher,
+    mappings: Array<{ docId: string; newCanonicalNumber: string }>,
+    onProgress?: (progress: import('./standaloneFirestoreEngine.ts').OfficialNumberMigrationProgress) => void
+  ) {
+    const { executeOfficialNumberMigrationWithProgress } = await import(
+      './standaloneFirestoreEngine.ts'
+    );
+    return executeOfficialNumberMigrationWithProgress(null, mappings, onProgress);
+  },
+
+  async verifyIntegrity(apiFetch: ApiFetcher) {
+    return apiFetch<import('../shared/employeeNumber.ts').OfficialNumberIntegrityReport>(
+      '/api/official-numbers/verify'
+    );
+  },
+};

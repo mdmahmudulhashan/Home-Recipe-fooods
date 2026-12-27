@@ -710,20 +710,10 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
                               className="w-full px-2 py-1 border border-[#D6D3D1] rounded bg-white text-[#1C1917] font-medium"
                             />
                           </td>
-                          <td className="py-2 px-3 w-24">
-                            <input
-                              type="text"
-                              value={row.officialEmployeeNumber}
-                              placeholder="নম্বর নেই"
-                              onChange={(e) =>
-                                updateRowField(
-                                  row.rowId,
-                                  'officialEmployeeNumber',
-                                  e.target.value
-                                )
-                              }
-                              className="w-full px-2 py-1 border border-[#D6D3D1] rounded bg-white text-[#1C1917] font-mono-num"
-                            />
+                          <td className="py-2 px-3 w-28">
+                            <div className="px-2 py-1 border border-[#E5E7EB] rounded bg-[#F5F4EF] text-[#57534E] font-mono-num text-[11px]" title="নতুন কর্মচারীর জন্য সংরক্ষণের সময় স্বয়ংক্রিয়ভাবে স্থায়ী HRF00xxx নম্বর বরাদ্দ হবে">
+                              {row.duplicateStatus === 'NEW' ? 'Auto HRF' : row.officialEmployeeNumber || 'Auto HRF'}
+                            </div>
                           </td>
                           <td className="py-2 px-3 min-w-[110px]">
                             <input
@@ -800,7 +790,7 @@ export const BulkEmployeeImportModal: React.FC<BulkEmployeeImportModalProps> = (
                               </span>
                             ) : (
                               <span className="text-[#15803D] font-medium">
-                                প্রস্তুত · {row.hasOfficialEmployeeNumber ? `নং ${row.officialEmployeeNumber}` : 'DB আইডি'}
+                                প্রস্তুত · স্বয়ংক্রিয় HRF নম্বর
                               </span>
                             )}
                           </td>

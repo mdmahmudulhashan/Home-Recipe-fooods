@@ -12,6 +12,7 @@ import {
   UserPlus,
   FileText,
   FileSpreadsheet,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
@@ -28,12 +29,15 @@ import { RehireModal } from '../components/RehireModal.tsx';
 import { OptimizedImageUploader } from '../components/OptimizedImageUploader.tsx';
 import { BulkEmployeeImportModal } from '../components/BulkEmployeeImportModal.tsx';
 import { BulkFridayPolicyModal } from '../components/BulkFridayPolicyModal.tsx';
+import { OfficialNumberMigrationModal } from '../components/OfficialNumberMigrationModal.tsx';
 import { formatEmployeeNumberDisplay } from '../shared/profileCompleteness.ts';
+import { isCanonicalOfficialNumber } from '../shared/employeeNumber.ts';
 import { getDhakaTodayYMD } from '../shared/dhakaCalendar.ts';
 import {
   employeeService,
   departmentService,
   designationService,
+  officialNumberService,
 } from '../services/firebaseServices.ts';
 
 interface EmployeesViewProps {
@@ -126,9 +130,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
-  // Bulk Import & Bulk Friday Policy Modals
+  // Bulk Import, Bulk Friday Policy & Permanent Official Number Migration Modals
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [bulkPolicyOpen, setBulkPolicyOpen] = useState(false);
+  const [migrationModalOpen, setMigrationModalOpen] = useState(false);
+  const [officialNumberStatus, setOfficialNumberStatus] = useState<{
+    counterExists: boolean;
+    nextOfficialNumber: string | null;
+    pendingMigrationCount: number;
+    migrated: boolean;
+  } | null>(null);
 
   // Add/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -149,14 +160,16 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const loadData = async () => {
     setLoading(true);
     try {
-      const [emps, depts, desigs] = await Promise.all([
+      const [emps, depts, desigs, statusInfo] = await Promise.all([
         employeeService.list(apiFetch),
         departmentService.list(apiFetch),
         designationService.list(apiFetch),
+        officialNumberService.getStatus(apiFetch).catch(() => null),
       ]);
       setEmployeesList(emps);
       setDepartmentsList(depts);
       setDesignationsList(desigs);
+      if (statusInfo) setOfficialNumberStatus(statusInfo);
     } catch (err: any) {
       showToast(err.message || 'তথ্য লোড করতে সমস্যা হয়েছে।', 'error');
     } finally {
@@ -408,6 +421,22 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
               {isSuperAdmin && (
                 <>
+                  <button
+                    onClick={() => setMigrationModalOpen(true)}
+                    className={`px-3.5 py-2 text-xs font-semibold border rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                      officialNumberStatus && !officialNumberStatus.migrated && officialNumberStatus.pendingMigrationCount > 0
+                        ? 'text-[#92400E] bg-[#FFFBEB] hover:bg-[#FEF3C7] border-[#FCD34D]'
+                        : 'text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border-[#D6D3D1]'
+                    }`}
+                  >
+                    <Lock className="w-4 h-4 text-[#14532D]" />
+                    <span>
+                      স্থায়ী নম্বর (HRF)
+                      {officialNumberStatus && officialNumberStatus.pendingMigrationCount > 0
+                        ? ` · ${officialNumberStatus.pendingMigrationCount}`
+                        : ''}
+                    </span>
+                  </button>
                   <button
                     onClick={() => setBulkPolicyOpen(true)}
                     className="px-3.5 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF9F6] hover:bg-[#F5F4EF] border border-[#D6D3D1] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
@@ -806,7 +835,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         >
                           {empNumInfo.display}
                         </div>
-                        {empNumInfo.systemId && (
+                        {empNumInfo.systemId && !isCanonicalOfficialNumber(emp.employeeCode) && (
                           <div className="text-[10px] text-[#57534E]">
                             DB: {empNumInfo.systemId}
                           </div>
@@ -1047,37 +1076,26 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">
-                      অফিসিয়াল নম্বর (নং)
+                    <label className="font-semibold text-slate-700 flex items-center gap-1">
+                      <Lock className="w-3 h-3 text-[#14532D]" />
+                      <span>স্থায়ী কর্মচারী নম্বর</span>
                     </label>
-                    <label className="flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={formData.hasOfficialEmployeeNumber}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            hasOfficialEmployeeNumber: e.target.checked,
-                          })
-                        }
-                      />
-                      <span>নম্বর আছে</span>
-                    </label>
+                    <span className="text-[10px] text-[#57534E]">
+                      {editingId ? 'অপরিবর্তনীয়' : 'স্বয়ংক্রিয়'}
+                    </span>
                   </div>
-                  <input
-                    type="text"
-                    disabled={!formData.hasOfficialEmployeeNumber}
-                    value={formData.hasOfficialEmployeeNumber ? formData.officialEmployeeNumber : ''}
-                    placeholder={formData.hasOfficialEmployeeNumber ? 'নম্বর লিখুন' : 'নম্বর নেই'}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        officialEmployeeNumber: e.target.value,
-                        employeeCode: editingId ? formData.employeeCode : e.target.value,
-                      })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono-num disabled:bg-slate-100"
-                  />
+                  <div className="w-full px-3 py-2 border border-[#D6D3D1] rounded-lg font-mono-num bg-[#F5F4EF] text-[#1C1917] font-semibold">
+                    {editingId
+                      ? formData.officialEmployeeNumber || formData.employeeCode || '—'
+                      : officialNumberStatus?.nextOfficialNumber
+                      ? `${officialNumberStatus.nextOfficialNumber} (স্বয়ংক্রিয়)`
+                      : 'সংরক্ষণের সময় স্বয়ংক্রিয়ভাবে বরাদ্দ হবে'}
+                  </div>
+                  {!editingId && officialNumberStatus && !officialNumberStatus.counterExists && employeesList.length > 0 && (
+                    <p className="text-[10px] text-[#B45309] mt-1">
+                      নতুন কর্মচারী যোগ করার আগে সুপার অ্যাডমিনকে প্রথমে &quot;স্থায়ী নম্বর (HRF)&quot; মাইগ্রেশন সম্পন্ন করতে হবে।
+                    </p>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-700 mb-1">
@@ -1579,6 +1597,13 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       {/* Bulk Employee Import & Bulk Friday Policy Modals (Super Admin Only) */}
       {isSuperAdmin && (
         <>
+          <OfficialNumberMigrationModal
+            open={migrationModalOpen}
+            onClose={() => setMigrationModalOpen(false)}
+            apiFetch={apiFetch}
+            onComplete={() => loadData()}
+            showToast={showToast}
+          />
           <BulkEmployeeImportModal
             open={bulkImportOpen}
             onClose={() => setBulkImportOpen(false)}

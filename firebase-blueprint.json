@@ -421,6 +421,40 @@
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "targetUid", "changeType", "summary", "timestamp"]
+    },
+    "EmployeeNumberRegistry": {
+      "title": "EmployeeNumberRegistry",
+      "description": "Permanent, immutable central registry reserving every assigned canonical HRF00xxx official employee number so deleted numbers are never reused.",
+      "type": "object",
+      "properties": {
+        "officialNumber": { "type": "string" },
+        "serialNumber": { "type": "number" },
+        "employeeDocId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "previousEmployeeId": { "type": "string" },
+        "previousOfficialNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "DELETED", "INACTIVE"] },
+        "assignedAt": { "type": "string", "format": "date-time" },
+        "deletedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["officialNumber", "serialNumber", "employeeDocId", "status", "assignedAt", "createdBy", "updatedAt"]
+    },
+    "SystemCounter": {
+      "title": "SystemCounter",
+      "description": "Atomic monotonic serial counter for permanent official employee numbers (never decremented).",
+      "type": "object",
+      "properties": {
+        "prefix": { "type": "string" },
+        "padLength": { "type": "number" },
+        "startNumber": { "type": "number" },
+        "lastSerialNumber": { "type": "number" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "migratedAt": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "required": ["prefix", "padLength", "startNumber", "lastSerialNumber", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -443,6 +477,14 @@
     "/employees/{employeeDocId}": {
       "schema": { "$ref": "#/entities/Employee" },
       "description": "Employee master records"
+    },
+    "/employee_number_registry/{officialNumber}": {
+      "schema": { "$ref": "#/entities/EmployeeNumberRegistry" },
+      "description": "Permanent non-reusable registry of assigned canonical HRF00xxx employee numbers"
+    },
+    "/system_counters/{counterId}": {
+      "schema": { "$ref": "#/entities/SystemCounter" },
+      "description": "Atomic monotonic system counters for sequential official employee numbers"
     },
     "/leaves/{leaveId}": {
       "schema": { "$ref": "#/entities/Leave" },
